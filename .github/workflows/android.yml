@@ -23,7 +23,10 @@ jobs:
       - name: Install Android SDK 34
         uses: android-actions/setup-android@v3
         with:
-          api-level: 34
+          packages: |
+            platform-tools
+            platforms;android-34
+            build-tools;34.0.0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4

@@ -2908,3 +2908,88 @@ def test_evidence_extraction_contract_is_typed_provenance_safe_and_non_mutating(
     assert before == after
     assert snapshot.evidence[0]["source_id"] == "source-1405"
     assert snapshot.claims[0]["evidence_ids"] == [1405]
+
+
+def test_password_reset_email_flow_rotates_password_and_invalidates_old_session(monkeypatch):
+    from urllib.parse import unquote
+
+    username, email = unique_identity("password_reset")
+    old_password = "OldStrongPass123!"
+    new_password = "NewStrongPass456!"
+    registered = client.post(
+        "/api/auth/register",
+        json={"username": username, "email": email, "password": old_password},
+    )
+    assert registered.status_code == 201
+    old_session_token = registered.json()["token"]
+
+    sent = {}
+
+    class FakeResendResponse:
+        status_code = 200
+
+        def raise_for_status(self):
+            return None
+
+    def fake_resend(url, headers, json, timeout):
+        sent.update(json)
+        assert headers["Authorization"] == "Bearer test-resend-key"
+        return FakeResendResponse()
+
+    monkeypatch.setenv("RESEND_API_KEY", "test-resend-key")
+    monkeypatch.setattr(main_module.httpx, "post", fake_resend)
+    requested = client.post("/api/auth/password-reset/request", json={"email": email})
+    assert requested.status_code == 200
+    assert "reset_token=" in sent["html"]
+    encoded_token = re.search(r"reset_token=([^\"]+)", sent["html"]).group(1)
+    reset_token = unquote(encoded_token)
+
+    confirmed = client.post(
+        "/api/auth/password-reset/confirm",
+        json={"token": reset_token, "password": new_password},
+    )
+    assert confirmed.status_code == 200
+
+    assert client.get(
+        "/api/search-history",
+        headers={"Authorization": f"Bearer {old_session_token}"},
+    ).status_code == 401
+    assert client.post(
+        "/api/auth/login",
+        json={"username": username, "password": old_password},
+    ).status_code == 401
+    assert client.post(
+        "/api/auth/login",
+        json={"username": username, "password": new_password},
+    ).status_code == 200
+
+    reused = client.post(
+        "/api/auth/password-reset/confirm",
+        json={"token": reset_token, "password": "AnotherPass789!"},
+    )
+    assert reused.status_code == 400
+
+
+def test_password_reset_request_does_not_disclose_unknown_email(monkeypatch):
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError("Email provider must not be called for an unknown account")
+
+    monkeypatch.setenv("RESEND_API_KEY", "test-resend-key")
+    monkeypatch.setattr(main_module.httpx, "post", fail_if_called)
+    response = client.post(
+        "/api/auth/password-reset/request",
+        json={"email": "not-registered@example.com"},
+    )
+    assert response.status_code == 200
+    assert response.json() == {
+        "message": "If the email is registered, a password-reset link has been sent."
+    }
+
+
+def test_password_reset_rejects_expired_or_invalid_tokens():
+    response = client.post(
+        "/api/auth/password-reset/confirm",
+        json={"token": "invalid-reset-token-value-long-enough", "password": "NewStrongPass123!"},
+    )
+    assert response.status_code == 400
+

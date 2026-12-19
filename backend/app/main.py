@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 from pathlib import Path
 import re
 import unicodedata
@@ -24,7 +25,13 @@ from app.database import (
     is_integrity_error,
     verify_database_connection,
 )
-from app.security import decode_token, decode_token_value
+from app.security import (
+    create_password_reset_token,
+    decode_password_reset_token,
+    verify_password_reset_fingerprint,
+    decode_token,
+    decode_token_value,
+)
 
 app = FastAPI(title="Research OS", version="1.4.0")
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
@@ -68,6 +75,15 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     username: str
     password: str
+
+
+class PasswordResetRequest(BaseModel):
+    email: str
+
+
+class PasswordResetConfirm(BaseModel):
+    token: str = Field(..., min_length=20)
+    password: str = Field(..., min_length=8)
 
 
 class UserProfile(BaseModel):
@@ -2425,6 +2441,66 @@ def login(payload: LoginRequest) -> Dict[str, Any]:
         "token": token,
         "user": {"id": user["id"], "username": user["username"], "email": user["email"]},
     }
+
+
+@app.post("/api/auth/password-reset/request")
+def request_password_reset(payload: PasswordResetRequest, request: Request) -> Dict[str, str]:
+    generic = {"message": "If the email is registered, a password-reset link has been sent."}
+    email = payload.email.strip().lower()
+    if not email or len(email) > 254:
+        return generic
+    with get_connection() as conn:
+        user = conn.execute(
+            "SELECT id, username, email, password_hash FROM users WHERE LOWER(email) = ?",
+            (email,),
+        ).fetchone()
+    if not user:
+        return generic
+    api_key = os.getenv("RESEND_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(status_code=503, detail="Password reset email is temporarily unavailable")
+    reset_token = create_password_reset_token(user["username"], user["email"], user["password_hash"])
+    reset_url = str(request.base_url).rstrip("/") + "/?reset_token=" + quote(reset_token, safe="")
+    sender = os.getenv("RESEND_FROM_EMAIL", "onboarding@resend.dev").strip()
+    try:
+        response = httpx.post(
+            "https://api.resend.com/emails",
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json={
+                "from": sender,
+                "to": [user["email"]],
+                "subject": "Reset your Research OS password",
+                "html": (
+                    "<p>A password reset was requested for your Research OS account.</p>"
+                    f'<p><a href="{reset_url}">Reset your password</a></p>'
+                    "<p>This link expires in 15 minutes. If you did not request it, ignore this email.</p>"
+                ),
+            },
+            timeout=10.0,
+        )
+        response.raise_for_status()
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail="Password reset email could not be sent. Check the email service configuration.") from exc
+    return generic
+
+
+@app.post("/api/auth/password-reset/confirm")
+def confirm_password_reset(payload: PasswordResetConfirm) -> Dict[str, str]:
+    claims = decode_password_reset_token(payload.token)
+    with get_connection() as conn:
+        user = conn.execute(
+            "SELECT id, username, email, password_hash FROM users WHERE username = ? AND LOWER(email) = ?",
+            (claims["sub"], claims["email"].lower()),
+        ).fetchone()
+        if not user or not verify_password_reset_fingerprint(user["password_hash"], claims.get("pwd", "")):
+            raise HTTPException(status_code=400, detail="Invalid or expired reset link")
+        new_hash = hash_password(payload.password)
+        new_api_token = generate_api_token(user["username"])
+        conn.execute(
+            "UPDATE users SET password_hash = ?, api_token = ? WHERE id = ?",
+            (new_hash, new_api_token, user["id"]),
+        )
+    return {"message": "Password updated. Please log in with your new password."}
 
 
 @app.get("/api/search-history")

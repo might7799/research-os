@@ -246,7 +246,7 @@ export default function App() {
             </form>
           )}
           {error && <div className="alert">{error}</div>}
-          {authMode === 'login' && <button className="text-button" onClick={() => { setAuthMode('forgot'); setError(''); }}>Forgot password?</button>}
+          {authMode === 'login' && <button type="button" className="text-button" style={{ display: 'block', width: '100%', margin: '12px 0', padding: '12px 14px', border: '1px solid #60a5fa', borderRadius: '10px', background: 'rgba(37, 99, 235, 0.18)', color: '#bfdbfe', fontWeight: 700, textAlign: 'center', cursor: 'pointer' }} onClick={() => { setAuthMode('forgot'); setError(''); }}>نسيت كلمة المرور؟ · Forgot password?</button>}
           <button className="text-button" onClick={() => { setAuthMode(authMode === 'login' ? 'register' : 'login'); setError(''); }}>
             {authMode === 'login' ? 'Need an account? Register' : authMode === 'register' ? 'Already have an account? Login' : 'Back to login'}
           </button>

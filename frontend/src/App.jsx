@@ -219,7 +219,7 @@ export default function App() {
     }
   };
 
-  if (!session) {
+  if (!session || authMode === 'reset' || authMode === 'forgot') {
     return (
       <main className="auth-shell">
         <section className="auth-card">

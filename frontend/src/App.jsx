@@ -12,7 +12,10 @@ function readSession() {
 
 export default function App() {
   const [session, setSession] = useState(readSession);
-  const [authMode, setAuthMode] = useState('login');
+  const [authMode, setAuthMode] = useState(() => new URLSearchParams(window.location.search).has('reset_token') ? 'reset' : 'login');
+  const [resetToken, setResetToken] = useState(() => new URLSearchParams(window.location.search).get('reset_token') || '');
+  const [resetEmail, setResetEmail] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [authForm, setAuthForm] = useState({ username: '', email: '', password: '' });
   const [authLoading, setAuthLoading] = useState(false);
   const [query, setQuery] = useState('AI');
@@ -63,6 +66,44 @@ export default function App() {
     } finally {
       setAuthLoading(false);
     }
+  };
+
+  const submitPasswordResetRequest = async (event) => {
+    event.preventDefault();
+    setAuthLoading(true);
+    setError('');
+    try {
+      const response = await fetch(`${API_ROOT}/auth/password-reset/request`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: resetEmail }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'Could not request password reset');
+      setError(data.message || 'If the email is registered, a reset link has been sent.');
+    } catch (err) {
+      setError(err.message || 'Could not request password reset');
+    } finally { setAuthLoading(false); }
+  };
+
+  const submitPasswordReset = async (event) => {
+    event.preventDefault();
+    setAuthLoading(true);
+    setError('');
+    try {
+      const response = await fetch(`${API_ROOT}/auth/password-reset/confirm`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: resetToken, password: newPassword }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'Could not reset password');
+      window.history.replaceState({}, '', window.location.pathname);
+      setResetToken('');
+      setNewPassword('');
+      setAuthMode('login');
+      setError(data.message || 'Password updated. Please log in.');
+    } catch (err) {
+      setError(err.message || 'Could not reset password');
+    } finally { setAuthLoading(false); }
   };
 
   const logout = () => {
@@ -178,23 +219,36 @@ export default function App() {
     }
   };
 
-  if (!session) {
+  if (!session || authMode === 'reset' || authMode === 'forgot') {
     return (
       <main className="auth-shell">
         <section className="auth-card">
           <div className="brand">Research OS</div>
           <p className="eyebrow">Academic Research Workspace</p>
-          <h1>{authMode === 'login' ? 'Welcome back' : 'Create your workspace'}</h1>
+          <h1>{authMode === 'login' ? 'Welcome back' : authMode === 'register' ? 'Create your workspace' : authMode === 'forgot' ? 'Reset your password' : 'Choose a new password'}</h1>
           <p className="auth-copy">Search trusted academic sources and keep your research organized.</p>
-          <form className="auth-form" onSubmit={submitAuth}>
-            <input required value={authForm.username} onChange={(e) => setAuthForm({ ...authForm, username: e.target.value })} placeholder="Username" />
-            {authMode === 'register' && <input required type="email" value={authForm.email} onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })} placeholder="Email" />}
-            <input required minLength={8} type="password" value={authForm.password} onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })} placeholder="Password (8+ characters)" />
-            <button className="primary" type="submit" disabled={authLoading}>{authLoading ? 'Please wait...' : authMode === 'login' ? 'Login' : 'Register'}</button>
-          </form>
+          {authMode === 'forgot' ? (
+            <form className="auth-form" onSubmit={submitPasswordResetRequest}>
+              <input required type="email" value={resetEmail} onChange={(e) => setResetEmail(e.target.value)} placeholder="Account email" />
+              <button className="primary" type="submit" disabled={authLoading}>{authLoading ? 'Please wait...' : 'Send reset link'}</button>
+            </form>
+          ) : authMode === 'reset' ? (
+            <form className="auth-form" onSubmit={submitPasswordReset}>
+              <input required type="password" minLength={8} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="New password (8+ characters)" />
+              <button className="primary" type="submit" disabled={authLoading}>{authLoading ? 'Please wait...' : 'Update password'}</button>
+            </form>
+          ) : (
+            <form className="auth-form" onSubmit={submitAuth}>
+              <input required value={authForm.username} onChange={(e) => setAuthForm({ ...authForm, username: e.target.value })} placeholder="Username" />
+              {authMode === 'register' && <input required type="email" value={authForm.email} onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })} placeholder="Email" />}
+              <input required minLength={8} type="password" value={authForm.password} onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })} placeholder="Password (8+ characters)" />
+              <button className="primary" type="submit" disabled={authLoading}>{authLoading ? 'Please wait...' : authMode === 'login' ? 'Login' : 'Register'}</button>
+            </form>
+          )}
           {error && <div className="alert">{error}</div>}
+          {authMode === 'login' && <button className="text-button" onClick={() => { setAuthMode('forgot'); setError(''); }}>Forgot password?</button>}
           <button className="text-button" onClick={() => { setAuthMode(authMode === 'login' ? 'register' : 'login'); setError(''); }}>
-            {authMode === 'login' ? 'Need an account? Register' : 'Already have an account? Login'}
+            {authMode === 'login' ? 'Need an account? Register' : authMode === 'register' ? 'Already have an account? Login' : 'Back to login'}
           </button>
         </section>
       </main>

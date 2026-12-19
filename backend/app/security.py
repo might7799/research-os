@@ -1,4 +1,5 @@
 import hmac
+import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -44,3 +45,44 @@ def decode_token_value(token: str) -> str:
 def decode_token(credentials: HTTPAuthorizationCredentials = Security(security)) -> str:
     decode_token_value(credentials.credentials)
     return credentials.credentials
+
+
+
+def _password_fingerprint(password_hash: str) -> str:
+    return hashlib.sha256(password_hash.encode("utf-8")).hexdigest()
+
+
+def create_password_reset_token(username: str, email: str, password_hash: str) -> str:
+    issued_at = datetime.now(timezone.utc)
+    return jwt.encode(
+        {
+            "sub": username,
+            "email": email.strip().lower(),
+            "purpose": "password_reset",
+            "pwd": _password_fingerprint(password_hash),
+            "iat": issued_at,
+            "exp": issued_at + timedelta(minutes=15),
+            "jti": secrets.token_urlsafe(16),
+        },
+        JWT_SECRET,
+        algorithm=JWT_ALGORITHM,
+    )
+
+
+def decode_password_reset_token(token: str) -> dict:
+    try:
+        payload = jwt.decode(
+            token,
+            JWT_SECRET,
+            algorithms=[JWT_ALGORITHM],
+            options={"require": ["exp", "iat", "jti", "sub", "email", "purpose", "pwd"]},
+        )
+        if payload["purpose"] != "password_reset":
+            raise ValueError("Invalid reset token")
+        return payload
+    except (jwt.PyJWTError, KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid or expired reset link") from exc
+
+
+def verify_password_reset_fingerprint(password_hash: str, fingerprint: str) -> bool:
+    return hmac.compare_digest(_password_fingerprint(password_hash), fingerprint)

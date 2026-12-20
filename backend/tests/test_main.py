@@ -19,7 +19,7 @@ import app.main as main_module
 from app.config import DATABASE_URL, JWT_ALGORITHM, JWT_SECRET
 import app.database as database_module
 from app.database import get_connection, insert_and_get_id, verify_database_connection
-from app.security import create_token, decode_token_value
+from app.security import _has_canonical_jwt_segments, create_token, decode_token_value
 from app.main import (
     CouncilInputContract,
     CrossrefClient,
@@ -256,6 +256,14 @@ def test_expired_access_token_is_rejected():
     with pytest.raises(HTTPException) as error:
         decode_token_value(token)
     assert error.value.status_code == 401
+
+
+def test_jwt_segments_must_use_canonical_base64url_encoding():
+    token = create_token("canonical-user")
+    header, payload, signature = token.split(".")
+    tampered_signature = f"{signature[:-1]}{'A' if signature[-1] != 'A' else 'B'}"
+    assert _has_canonical_jwt_segments(token)
+    assert not _has_canonical_jwt_segments(f"{header}.{payload}.{tampered_signature}")
 
 
 def test_tampered_access_token_is_rejected():

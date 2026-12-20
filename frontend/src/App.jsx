@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-const API_ROOT = '/api';
+const API_ROOT = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\\/$/, '');
 
 function readSession() {
   try {

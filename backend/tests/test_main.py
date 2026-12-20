@@ -261,7 +261,8 @@ def test_expired_access_token_is_rejected():
 def test_tampered_access_token_is_rejected():
     token = create_token("tampered-user")
     header, payload, signature = token.split(".")
-    tampered_token = f"{header}.{payload}.{signature[:-1]}{'A' if signature[-1] != 'A' else 'B'}"
+    tampered_signature = f"{'A' if signature[0] != 'A' else 'B'}{signature[1:]}"
+    tampered_token = f"{header}.{payload}.{tampered_signature}"
 
     with pytest.raises(HTTPException) as error:
         decode_token_value(tampered_token)

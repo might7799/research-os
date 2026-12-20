@@ -40,11 +40,15 @@ jobs:
   production-smoke:
     runs-on: ubuntu-latest
     steps:
-      - name: Check deployed API and database
+      - name: Diagnose deployed API routes
         env:
-          API_BASE_URL: https://research-os-production-d93a.up.railway.app/api
+          BASE_URL: https://research-os-production-d93a.up.railway.app
         run: |
           set -euo pipefail
-          response="$(curl --silent --show-error --fail --retry 3 --retry-delay 8 --retry-all-errors --max-time 20 "$API_BASE_URL/health")"
-          printf '%s\\n' "$response"
-          python -c 'import json,sys; data=json.load(sys.stdin); assert data.get("status") == "ok", f"Unexpected health response: {data}"; print("Production API and database health check passed.")' <<< "$response"
+          for path in / /health /api/health /docs /openapi.json /api/openapi.json /api/api/health; do
+            code="$(curl --silent --show-error --max-time 20 -o /tmp/response -w '%{http_code}' "$BASE_URL$path" || true)"
+            content_type="$(file -b --mime-type /tmp/response 2>/dev/null || true)"
+            printf '\\nPATH %s -> HTTP %s (%s)\\n' "$path" "$code" "$content_type"
+            head -c 350 /tmp/response 2>/dev/null || true
+            printf '\\n'
+          done

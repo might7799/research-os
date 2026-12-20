@@ -56,13 +56,13 @@ export default function App() {
         body: JSON.stringify(body),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || 'Authentication failed');
+      if (!response.ok) throw new Error(data.detail || 'فشل تسجيل الدخول أو إنشاء الحساب');
       const nextSession = { token: data.token, user: data.user };
       localStorage.setItem('research-os-session', JSON.stringify(nextSession));
       setSession(nextSession);
       setAuthForm({ username: '', email: '', password: '' });
     } catch (err) {
-      setError(err.message || 'Authentication failed');
+      setError(err.message || 'فشل تسجيل الدخول أو إنشاء الحساب');
     } finally {
       setAuthLoading(false);
     }
@@ -146,7 +146,7 @@ export default function App() {
 
   const startEvidence = (item) => {
     if (!currentClaim) {
-      setError('Create a claim before adding evidence.');
+      setError('إنشاء ادعاء بحثي before adding evidence.');
       setActiveView('claims');
       return;
     }
@@ -208,11 +208,11 @@ export default function App() {
       const headers = session?.token ? { Authorization: `Bearer ${session.token}` } : {};
       const response = await fetch(`${API_ROOT}/search?q=${encodeURIComponent(query)}`, { headers });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || 'Failed to fetch results');
+      if (!response.ok) throw new Error(data.detail || 'تعذر جلب نتائج البحث');
       setResults(data.results || []);
       if (session?.token) await loadHistory();
     } catch (err) {
-      setError(err.message || 'Unexpected error');
+      setError(err.message || 'حدث خطأ غير متوقع');
       setResults([]);
     } finally {
       setLoading(false);
@@ -246,9 +246,9 @@ export default function App() {
             </form>
           )}
           {error && <div className="alert">{error}</div>}
-          {authMode === 'login' && <button type="button" className="text-button" style={{ display: 'block', width: '100%', margin: '12px 0', padding: '12px 14px', border: '1px solid #60a5fa', borderRadius: '10px', background: 'rgba(37, 99, 235, 0.18)', color: '#bfdbfe', fontWeight: 700, textAlign: 'center', cursor: 'pointer' }} onClick={() => { setAuthMode('forgot'); setError(''); }}>نسيت كلمة المرور؟ · نسيت كلمة المرور؟</button>}
+          {authMode === 'login' && <button type="button" className="text-button" onClick={() => { setAuthMode('forgot'); setError(''); }}>نسيت كلمة المرور؟</button>}
           <button className="text-button" onClick={() => { setAuthMode(authMode === 'login' ? 'register' : 'login'); setError(''); }}>
-            {authMode === 'login' ? 'Need an account? إنشاء حساب' : authMode === 'register' ? 'Already have an account? تسجيل الدخول' : 'Back to login'}
+            {authMode === 'login' ? 'ليس لديك حساب؟ أنشئ حساباً' : authMode === 'register' ? 'لديك حساب؟ سجّل الدخول' : 'العودة إلى تسجيل الدخول'}
           </button>
         </section>
       </main>
@@ -296,7 +296,7 @@ export default function App() {
         <header className="topbar">
           <div>
             <p className="eyebrow">مساحة البحث العلمي</p>
-            <h1>{activeView === 'search' ? 'البحث and discover' : activeView === 'history' ? 'سجل أبحاثي' : 'الادعاءات والأدلة'}</h1>
+            <h1>{activeView === 'search' ? 'ابحث واكتشف' : activeView === 'history' ? 'سجل أبحاثي' : 'الادعاءات والأدلة'}</h1>
           </div>
           {activeView === 'search' && <button className="primary" onClick={exportCsv} disabled={!results.length}>تصدير النتائج</button>}
         </header>
@@ -304,8 +304,8 @@ export default function App() {
         {activeView === 'search' ? (
           <>
             <section className="search-panel">
-              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="البحث for a topic..." />
-              <button onClick={fetchResults} disabled={loading}>{loading ? 'البحثing...' : 'البحث'}</button>
+              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ابحث عن موضوع علمي أو عنوان دراسة..." />
+              <button onClick={fetchResults} disabled={loading}>{loading ? 'جارٍ البحث...' : 'البحث'}</button>
             </section>
 
             {error && <div className="alert">{error}</div>}
@@ -318,7 +318,7 @@ export default function App() {
                   {item.authors?.length > 0 && <p>{item.authors.join(', ')}</p>}
                   {item.year != null && <p>{item.year}</p>}
                   {item.abstract && <p>{item.abstract}</p>}
-                  {item.citation_count != null && <p>{item.citation_count} citations</p>}
+                  {item.citation_count != null && <p>{item.citation_count} استشهادات</p>}
                   {item.doi && <p>DOI: {item.doi}</p>}
                   {item.url && <a href={item.url} target="_blank" rel="noreferrer">فتح المصدر</a>}
                   <div className="result-actions">
@@ -337,8 +337,8 @@ export default function App() {
               return (
                 <article key={entry.id} className="result-item history-item">
                   <div><strong>{entry.query}</strong><span>{entry.created_at}</span></div>
-                  <p>{count} results saved</p>
-                  <button className="text-button" onClick={() => { setQuery(entry.query); setActiveView('search'); }}>البحث again</button>
+                  <p>{count} نتائج محفوظة</p>
+                  <button className="text-button" onClick={() => { setQuery(entry.query); setActiveView('search'); }}>إعادة البحث</button>
                 </article>
               );
             }) : <div className="empty-state">لا توجد عمليات بحث محفوظة بعد. نفّذ بحثاً لبناء سجلك.</div>}
@@ -347,58 +347,58 @@ export default function App() {
           <section className="evidence-workspace">
             {claimForm && (
               <form className="evidence-form" onSubmit={createClaim}>
-                <h2>Create a claim</h2>
+                <h2>إنشاء ادعاء بحثي</h2>
                 <p className="form-context">استناداً إلى: {claimForm.source.title}</p>
                 <textarea required value={claimForm.claim_text} onChange={(e) => setClaimForm({ ...claimForm, claim_text: e.target.value })} placeholder="اكتب الادعاء البحثي..." />
-                <button className="primary" type="submit" disabled={evidenceLoading}>{evidenceLoading ? 'Saving...' : 'إنشاء ادعاء'}</button>
+                <button className="primary" type="submit" disabled={evidenceLoading}>{evidenceLoading ? 'جارٍ الحفظ...' : 'إنشاء ادعاء'}</button>
               </form>
             )}
 
             {evidenceForm && (
               <form className="evidence-form" onSubmit={createEvidence}>
                 <h2>إضافة دليل</h2>
-                <p className="form-context">Source: {evidenceForm.source.title}</p>
+                <p className="form-context">المصدر: {evidenceForm.source.title}</p>
                 <label>
-                  Evidence type
+                  نوع الدليل
                   <select value={evidenceForm.evidence_type} onChange={(e) => setEvidenceForm({ ...evidenceForm, evidence_type: e.target.value })}>
-                    <option value="abstract">Abstract</option>
-                    <option value="full_text">Full text</option>
+                    <option value="abstract">ملخص</option>
+                    <option value="full_text">نص كامل</option>
                   </select>
                 </label>
                 <label>
-                  Relation to claim
+                  علاقة الدليل بالادعاء
                   <select value={evidenceForm.relation} onChange={(e) => setEvidenceForm({ ...evidenceForm, relation: e.target.value })}>
-                    <option value="supporting">Supporting</option>
-                    <option value="contradicting">Contradicting</option>
-                    <option value="uncertain">Uncertain</option>
+                    <option value="supporting">يدعم الادعاء</option>
+                    <option value="contradicting">يناقض الادعاء</option>
+                    <option value="uncertain">غير حاسم</option>
                   </select>
                 </label>
                 <label>
                   النص المقتبس أو الملخص بدقة
-                  <textarea required value={evidenceForm.excerpt} onChange={(e) => setEvidenceForm({ ...evidenceForm, excerpt: e.target.value })} placeholder="Paste the text that actually supports this evidence..." />
+                  <textarea required value={evidenceForm.excerpt} onChange={(e) => setEvidenceForm({ ...evidenceForm, excerpt: e.target.value })} placeholder="أدخل المقتطف الذي يستند إليه هذا الدليل..." />
                 </label>
                 <label>
-                  Confidence (optional, 0 to 1)
+                  درجة الثقة (اختياري، من 0 إلى 1)
                   <input type="number" min="0" max="1" step="0.01" value={evidenceForm.confidence} onChange={(e) => setEvidenceForm({ ...evidenceForm, confidence: e.target.value })} />
                 </label>
-                <button className="primary" type="submit" disabled={evidenceLoading}>{evidenceLoading ? 'Saving...' : 'حفظ الدليل وربطه'}</button>
+                <button className="primary" type="submit" disabled={evidenceLoading}>{evidenceLoading ? 'جارٍ الحفظ...' : 'حفظ الدليل وربطه'}</button>
               </form>
             )}
 
             {currentClaim ? (
               <article className="claim-panel">
-                <div className="badge">Claim · {currentClaim.status}</div>
+                <div className="badge">الادعاء · {currentClaim.status}</div>
                 <h2>{currentClaim.claim_text}</h2>
                 {currentClaim.evidence?.length ? currentClaim.evidence.map((item) => (
                   <div className="evidence-item" key={item.id}>
                     <div className="evidence-meta">
-                      <strong>{item.evidence_type === 'abstract' ? 'Abstract evidence' : 'Full-text evidence'}</strong>
+                      <strong>{item.evidence_type === 'abstract' ? 'دليل من الملخص' : 'دليل من النص الكامل'}</strong>
                       <span>{item.relation}</span>
                     </div>
                     <p>{item.excerpt}</p>
                     <small>{item.source_title}{item.year ? ` · ${item.year}` : ''}{item.confidence != null ? ` · confidence ${item.confidence}` : ''}</small>
                   </div>
-                )) : <p className="empty-state">No evidence linked yet. Create evidence from a search result.</p>}
+                )) : <p className="empty-state">لا توجد أدلة مرتبطة بعد. أضف دليلاً من إحدى نتائج البحث.</p>}
               </article>
             ) : <div className="empty-state">أنشئ ادعاءً من إحدى نتائج البحث لبدء تتبع الأدلة.</div>}
           </section>

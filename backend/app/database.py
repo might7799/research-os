@@ -1,5 +1,6 @@
 import sqlite3
 from pathlib import Path
+import time
 
 import psycopg
 from psycopg.rows import dict_row
@@ -31,7 +32,25 @@ class PostgresConnection:
 
 def get_connection():
     if DATABASE_URL.startswith("postgresql://"):
-        return PostgresConnection(psycopg.connect(DATABASE_URL, row_factory=dict_row))
+        last_error = None
+        for attempt in range(3):
+            try:
+                return PostgresConnection(
+                    psycopg.connect(
+                        DATABASE_URL,
+                        row_factory=dict_row,
+                        connect_timeout=10,
+                        keepalives=1,
+                        keepalives_idle=30,
+                        keepalives_interval=10,
+                        keepalives_count=3,
+                    )
+                )
+            except psycopg.OperationalError as exc:
+                last_error = exc
+                if attempt < 2:
+                    time.sleep(0.5 * (2 ** attempt))
+        raise last_error
 
     if not DATABASE_URL.startswith("sqlite:///") or APP_ENV in PRODUCTION_ENVS:
         raise RuntimeError("SQLite connections are disabled in production")

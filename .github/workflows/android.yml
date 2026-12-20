@@ -46,6 +46,8 @@ jobs:
 
       - name: Build frontend
         working-directory: frontend
+        env:
+          VITE_API_BASE_URL: https://research-os-production-d93a.up.railway.app/api
         run: npm run build
 
       - name: Sync Capacitor

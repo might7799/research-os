@@ -12,9 +12,9 @@ function readSession() {
 
 export default function App() {
   const [session, setSession] = useState(readSession);
-  const [authMode, setAuthMode] = useState(() => new URLSearchParams(window.location.search).has('reset_token') ? 'reset' : 'login');
-  const [resetToken, setResetToken] = useState(() => new URLSearchParams(window.location.search).get('reset_token') || '');
-  const [resetEmail, setResetEmail] = useState('');
+  const [authMode, setAuthMode] = useState(() => new URLالبحثParams(window.location.search).has('reset_token') ? 'reset' : 'login');
+  const [resetToken, setResetToken] = useState(() => new URLالبحثParams(window.location.search).get('reset_token') || '');
+  const [resetالبريد الإلكتروني, setResetالبريد الإلكتروني] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [authForm, setAuthForm] = useState({ username: '', email: '', password: '' });
   const [authLoading, setAuthLoading] = useState(false);
@@ -75,7 +75,7 @@ export default function App() {
     try {
       const response = await fetch(`${API_ROOT}/auth/password-reset/request`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: resetEmail }),
+        body: JSON.stringify({ email: resetالبريد الإلكتروني }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Could not request password reset');
@@ -224,31 +224,31 @@ export default function App() {
       <main className="auth-shell">
         <section className="auth-card">
           <div className="brand">Research OS</div>
-          <p className="eyebrow">Academic Research Workspace</p>
-          <h1>{authMode === 'login' ? 'Welcome back' : authMode === 'register' ? 'Create your workspace' : authMode === 'forgot' ? 'Reset your password' : 'Choose a new password'}</h1>
-          <p className="auth-copy">Search trusted academic sources and keep your research organized.</p>
+          <p className="eyebrow">مساحة البحث العلمي</p>
+          <h1>{authMode === 'login' ? 'مرحباً بعودتك' : authMode === 'register' ? 'أنشئ مساحة بحثك' : authMode === 'forgot' ? 'استعادة كلمة المرور' : 'تعيين كلمة مرور جديدة'}</h1>
+          <p className="auth-copy">ابحث في المصادر الأكاديمية الموثوقة ونظّم أدلتك ونتائجك في مساحة واحدة.</p>
           {authMode === 'forgot' ? (
             <form className="auth-form" onSubmit={submitPasswordResetRequest}>
-              <input required type="email" value={resetEmail} onChange={(e) => setResetEmail(e.target.value)} placeholder="Account email" />
-              <button className="primary" type="submit" disabled={authLoading}>{authLoading ? 'Please wait...' : 'Send reset link'}</button>
+              <input required type="email" value={resetالبريد الإلكتروني} onChange={(e) => setResetالبريد الإلكتروني(e.target.value)} placeholder="البريد الإلكتروني" />
+              <button className="primary" type="submit" disabled={authLoading}>{authLoading ? 'يرجى الانتظار...' : 'إرسال رابط الاستعادة'}</button>
             </form>
           ) : authMode === 'reset' ? (
             <form className="auth-form" onSubmit={submitPasswordReset}>
-              <input required type="password" minLength={8} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="New password (8+ characters)" />
-              <button className="primary" type="submit" disabled={authLoading}>{authLoading ? 'Please wait...' : 'Update password'}</button>
+              <input required type="password" minLength={8} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="كلمة المرور الجديدة (8 أحرف على الأقل)" />
+              <button className="primary" type="submit" disabled={authLoading}>{authLoading ? 'يرجى الانتظار...' : 'تحديث كلمة المرور'}</button>
             </form>
           ) : (
             <form className="auth-form" onSubmit={submitAuth}>
-              <input required value={authForm.username} onChange={(e) => setAuthForm({ ...authForm, username: e.target.value })} placeholder="Username" />
-              {authMode === 'register' && <input required type="email" value={authForm.email} onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })} placeholder="Email" />}
-              <input required minLength={8} type="password" value={authForm.password} onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })} placeholder="Password (8+ characters)" />
-              <button className="primary" type="submit" disabled={authLoading}>{authLoading ? 'Please wait...' : authMode === 'login' ? 'Login' : 'Register'}</button>
+              <input required value={authForm.username} onChange={(e) => setAuthForm({ ...authForm, username: e.target.value })} placeholder="اسم المستخدم" />
+              {authMode === 'register' && <input required type="email" value={authForm.email} onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })} placeholder="البريد الإلكتروني" />}
+              <input required minLength={8} type="password" value={authForm.password} onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })} placeholder="كلمة المرور (8 أحرف على الأقل)" />
+              <button className="primary" type="submit" disabled={authLoading}>{authLoading ? 'يرجى الانتظار...' : authMode === 'login' ? 'تسجيل الدخول' : 'إنشاء حساب'}</button>
             </form>
           )}
           {error && <div className="alert">{error}</div>}
-          {authMode === 'login' && <button type="button" className="text-button" style={{ display: 'block', width: '100%', margin: '12px 0', padding: '12px 14px', border: '1px solid #60a5fa', borderRadius: '10px', background: 'rgba(37, 99, 235, 0.18)', color: '#bfdbfe', fontWeight: 700, textAlign: 'center', cursor: 'pointer' }} onClick={() => { setAuthMode('forgot'); setError(''); }}>نسيت كلمة المرور؟ · Forgot password?</button>}
+          {authMode === 'login' && <button type="button" className="text-button" style={{ display: 'block', width: '100%', margin: '12px 0', padding: '12px 14px', border: '1px solid #60a5fa', borderRadius: '10px', background: 'rgba(37, 99, 235, 0.18)', color: '#bfdbfe', fontWeight: 700, textAlign: 'center', cursor: 'pointer' }} onClick={() => { setAuthMode('forgot'); setError(''); }}>نسيت كلمة المرور؟ · نسيت كلمة المرور؟</button>}
           <button className="text-button" onClick={() => { setAuthMode(authMode === 'login' ? 'register' : 'login'); setError(''); }}>
-            {authMode === 'login' ? 'Need an account? Register' : authMode === 'register' ? 'Already have an account? Login' : 'Back to login'}
+            {authMode === 'login' ? 'Need an account? إنشاء حساب' : authMode === 'register' ? 'Already have an account? تسجيل الدخول' : 'Back to login'}
           </button>
         </section>
       </main>
@@ -281,31 +281,31 @@ export default function App() {
       <aside className="sidebar">
         <div className="brand">Research OS</div>
         <nav>
-          <button className={`nav-item ${activeView === 'search' ? 'active' : ''}`} onClick={() => setActiveView('search')}>Search</button>
-          <button className={`nav-item ${activeView === 'history' ? 'active' : ''}`} onClick={() => setActiveView('history')}>My Research History</button>
-          <button className={`nav-item ${activeView === 'claims' ? 'active' : ''}`} onClick={() => setActiveView('claims')}>Claims and Evidence</button>
+          <button className={`nav-item ${activeView === 'search' ? 'active' : ''}`} onClick={() => setActiveView('search')}>البحث</button>
+          <button className={`nav-item ${activeView === 'history' ? 'active' : ''}`} onClick={() => setActiveView('history')}>سجل أبحاثي</button>
+          <button className={`nav-item ${activeView === 'claims' ? 'active' : ''}`} onClick={() => setActiveView('claims')}>الادعاءات والأدلة</button>
         </nav>
         <div className="user-box">
           <strong>{session.user.username}</strong>
           <small>{session.user.email}</small>
-          <button className="text-button" onClick={logout}>Log out</button>
+          <button className="text-button" onClick={logout}>تسجيل الخروج</button>
         </div>
       </aside>
 
       <main className="content">
         <header className="topbar">
           <div>
-            <p className="eyebrow">Academic Research Workspace</p>
-            <h1>{activeView === 'search' ? 'Search and discover' : activeView === 'history' ? 'My Research History' : 'Claims and Evidence'}</h1>
+            <p className="eyebrow">مساحة البحث العلمي</p>
+            <h1>{activeView === 'search' ? 'البحث and discover' : activeView === 'history' ? 'سجل أبحاثي' : 'الادعاءات والأدلة'}</h1>
           </div>
-          {activeView === 'search' && <button className="primary" onClick={exportCsv} disabled={!results.length}>Export CSV</button>}
+          {activeView === 'search' && <button className="primary" onClick={exportCsv} disabled={!results.length}>تصدير النتائج</button>}
         </header>
 
         {activeView === 'search' ? (
           <>
             <section className="search-panel">
-              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search for a topic..." />
-              <button onClick={fetchResults} disabled={loading}>{loading ? 'Searching...' : 'Search'}</button>
+              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="البحث for a topic..." />
+              <button onClick={fetchResults} disabled={loading}>{loading ? 'البحثing...' : 'البحث'}</button>
             </section>
 
             {error && <div className="alert">{error}</div>}
@@ -320,13 +320,13 @@ export default function App() {
                   {item.abstract && <p>{item.abstract}</p>}
                   {item.citation_count != null && <p>{item.citation_count} citations</p>}
                   {item.doi && <p>DOI: {item.doi}</p>}
-                  {item.url && <a href={item.url} target="_blank" rel="noreferrer">Open source</a>}
+                  {item.url && <a href={item.url} target="_blank" rel="noreferrer">فتح المصدر</a>}
                   <div className="result-actions">
-                    <button className="secondary" onClick={() => startClaim(item)}>Create claim</button>
-                    <button className="text-button" onClick={() => startEvidence(item)}>Add evidence</button>
+                    <button className="secondary" onClick={() => startClaim(item)}>إنشاء ادعاء</button>
+                    <button className="text-button" onClick={() => startEvidence(item)}>إضافة دليل</button>
                   </div>
                 </article>
-              )) : <div className="empty-state">No results yet. Try searching for a keyword.</div>}
+              )) : <div className="empty-state">لا توجد نتائج بعد. ابدأ بكتابة موضوع البحث.</div>}
             </section>
           </>
         ) : activeView === 'history' ? (
@@ -338,25 +338,25 @@ export default function App() {
                 <article key={entry.id} className="result-item history-item">
                   <div><strong>{entry.query}</strong><span>{entry.created_at}</span></div>
                   <p>{count} results saved</p>
-                  <button className="text-button" onClick={() => { setQuery(entry.query); setActiveView('search'); }}>Search again</button>
+                  <button className="text-button" onClick={() => { setQuery(entry.query); setActiveView('search'); }}>البحث again</button>
                 </article>
               );
-            }) : <div className="empty-state">No saved searches yet. Run a search to build your history.</div>}
+            }) : <div className="empty-state">لا توجد عمليات بحث محفوظة بعد. نفّذ بحثاً لبناء سجلك.</div>}
           </section>
         ) : (
           <section className="evidence-workspace">
             {claimForm && (
               <form className="evidence-form" onSubmit={createClaim}>
                 <h2>Create a claim</h2>
-                <p className="form-context">Based on: {claimForm.source.title}</p>
-                <textarea required value={claimForm.claim_text} onChange={(e) => setClaimForm({ ...claimForm, claim_text: e.target.value })} placeholder="Write the research claim..." />
-                <button className="primary" type="submit" disabled={evidenceLoading}>{evidenceLoading ? 'Saving...' : 'Create claim'}</button>
+                <p className="form-context">استناداً إلى: {claimForm.source.title}</p>
+                <textarea required value={claimForm.claim_text} onChange={(e) => setClaimForm({ ...claimForm, claim_text: e.target.value })} placeholder="اكتب الادعاء البحثي..." />
+                <button className="primary" type="submit" disabled={evidenceLoading}>{evidenceLoading ? 'Saving...' : 'إنشاء ادعاء'}</button>
               </form>
             )}
 
             {evidenceForm && (
               <form className="evidence-form" onSubmit={createEvidence}>
-                <h2>Add evidence</h2>
+                <h2>إضافة دليل</h2>
                 <p className="form-context">Source: {evidenceForm.source.title}</p>
                 <label>
                   Evidence type
@@ -374,14 +374,14 @@ export default function App() {
                   </select>
                 </label>
                 <label>
-                  Exact excerpt or abstract
+                  النص المقتبس أو الملخص بدقة
                   <textarea required value={evidenceForm.excerpt} onChange={(e) => setEvidenceForm({ ...evidenceForm, excerpt: e.target.value })} placeholder="Paste the text that actually supports this evidence..." />
                 </label>
                 <label>
                   Confidence (optional, 0 to 1)
                   <input type="number" min="0" max="1" step="0.01" value={evidenceForm.confidence} onChange={(e) => setEvidenceForm({ ...evidenceForm, confidence: e.target.value })} />
                 </label>
-                <button className="primary" type="submit" disabled={evidenceLoading}>{evidenceLoading ? 'Saving...' : 'Save and link evidence'}</button>
+                <button className="primary" type="submit" disabled={evidenceLoading}>{evidenceLoading ? 'Saving...' : 'حفظ الدليل وربطه'}</button>
               </form>
             )}
 
@@ -400,7 +400,7 @@ export default function App() {
                   </div>
                 )) : <p className="empty-state">No evidence linked yet. Create evidence from a search result.</p>}
               </article>
-            ) : <div className="empty-state">Create a claim from a search result to begin tracing evidence.</div>}
+            ) : <div className="empty-state">أنشئ ادعاءً من إحدى نتائج البحث لبدء تتبع الأدلة.</div>}
           </section>
         )}
       </main>

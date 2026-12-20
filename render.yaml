@@ -3,4 +3,5 @@ services:
     name: research-os
     env: docker
     dockerfilePath: ./Dockerfile
-    autoDeploy: false
+    healthCheckPath: /api/health
+    autoDeploy: true

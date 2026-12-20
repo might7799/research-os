@@ -315,11 +315,11 @@ export default function App() {
                 <article key={`${item.source_id || item.doi || item.title}-${index}`} className="result-item">
                   <div className="badge">{item.source}</div>
                   <h3>{item.title}</h3>
-                  {item.authors?.length > 0 && <p>{item.authors.join(', ')}</p>}
+                  {item.authors?.length > 0 && <p>{item.authors.join('، ')}</p>}
                   {item.year != null && <p>{item.year}</p>}
                   {item.abstract && <p>{item.abstract}</p>}
                   {item.citation_count != null && <p>{item.citation_count} استشهادات</p>}
-                  {item.doi && <p>DOI: {item.doi}</p>}
+                  {item.doi && <p>المعرّف الرقمي DOI: {item.doi}</p>}
                   {item.url && <a href={item.url} target="_blank" rel="noreferrer">فتح المصدر</a>}
                   <div className="result-actions">
                     <button className="secondary" onClick={() => startClaim(item)}>إنشاء ادعاء</button>
@@ -387,16 +387,16 @@ export default function App() {
 
             {currentClaim ? (
               <article className="claim-panel">
-                <div className="badge">الادعاء · {currentClaim.status}</div>
+                <div className="badge">الادعاء · {{ draft: 'مسودة', active: 'نشط', resolved: 'محسوم', disputed: 'محل خلاف' }[currentClaim.status] || currentClaim.status}</div>
                 <h2>{currentClaim.claim_text}</h2>
                 {currentClaim.evidence?.length ? currentClaim.evidence.map((item) => (
                   <div className="evidence-item" key={item.id}>
                     <div className="evidence-meta">
                       <strong>{item.evidence_type === 'abstract' ? 'دليل من الملخص' : 'دليل من النص الكامل'}</strong>
-                      <span>{item.relation}</span>
+                      <span>{{ supporting: 'يدعم الادعاء', contradicting: 'يناقض الادعاء', uncertain: 'غير حاسم' }[item.relation] || item.relation}</span>
                     </div>
                     <p>{item.excerpt}</p>
-                    <small>{item.source_title}{item.year ? ` · ${item.year}` : ''}{item.confidence != null ? ` · confidence ${item.confidence}` : ''}</small>
+                    <small>{item.source_title}{item.year ? ` · ${item.year}` : ''}{item.confidence != null ? ` · درجة الثقة ${item.confidence}` : ''}</small>
                   </div>
                 )) : <p className="empty-state">لا توجد أدلة مرتبطة بعد. أضف دليلاً من إحدى نتائج البحث.</p>}
               </article>

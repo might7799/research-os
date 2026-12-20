@@ -2993,3 +2993,87 @@ def test_password_reset_rejects_expired_or_invalid_tokens():
     )
     assert response.status_code == 400
 
+
+
+def test_crossref_rejects_invalid_doi_without_network(monkeypatch):
+    def unexpected_client(*args, **kwargs):
+        raise AssertionError("Crossref must not be called for an invalid DOI")
+
+    monkeypatch.setattr(main_module.httpx, "Client", unexpected_client)
+    result = CrossrefClient().fetch("")
+    assert result.status == "not_checked"
+    assert result.request_target is None
+    assert "valid DOI" in result.error
+
+
+def test_crossref_jats_abstract_is_plain_text():
+    cleaned = main_module.clean_jats_abstract(
+        "<jats:p>First <jats:italic>important</jats:italic> result.</jats:p>"
+        "<jats:p>Second &amp; final result.</jats:p>"
+    )
+    assert cleaned == "First important result. Second & final result."
+
+
+def test_registration_stores_token_digest_and_legacy_token_migrates():
+    username, email = unique_identity("token_digest")
+    response = client.post(
+        "/api/auth/register",
+        json={"username": username, "email": email, "password": "StrongPass123!"},
+    )
+    assert response.status_code == 201
+    token = response.json()["token"]
+    with get_connection() as conn:
+        stored = conn.execute(
+            "SELECT api_token FROM users WHERE username = ?", (username,)
+        ).fetchone()["api_token"]
+    assert stored == main_module.token_digest(token)
+    assert stored != token
+
+    with get_connection() as conn:
+        conn.execute("UPDATE users SET api_token = ? WHERE username = ?", (token, username))
+    user = main_module.get_user_by_api_token(token)
+    assert user is not None
+    with get_connection() as conn:
+        migrated = conn.execute(
+            "SELECT api_token FROM users WHERE username = ?", (username,)
+        ).fetchone()["api_token"]
+    assert migrated == main_module.token_digest(token)
+
+
+def test_workspace_view_reuses_database_connection_for_claim_details(monkeypatch):
+    username, email = unique_identity("workspace_batch")
+    registration = client.post(
+        "/api/auth/register",
+        json={"username": username, "email": email, "password": "StrongPass123!"},
+    )
+    token = registration.json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    workspace = client.post(
+        "/api/workspaces",
+        headers=headers,
+        json={"title": "Batch test", "research_question": "Connection reuse"},
+    )
+    assert workspace.status_code == 201
+    workspace_id = workspace.json()["id"]
+    for number in range(3):
+        created = client.post(
+            "/api/claims",
+            headers=headers,
+            json={"claim_text": f"Claim {number}", "workspace_id": workspace_id},
+        )
+        assert created.status_code == 201
+
+    original_get_connection = main_module.get_connection
+    opened = {"count": 0}
+
+    def counted_get_connection():
+        opened["count"] += 1
+        return original_get_connection()
+
+    monkeypatch.setattr(main_module, "get_connection", counted_get_connection)
+    result = main_module.workspace_response(
+        main_module.get_user_by_api_token(token)["id"], workspace_id
+    )
+    assert len(result["claims"]) == 3
+    # One connection for ownership validation and one for all workspace/claim data.
+    assert opened["count"] == 2

@@ -2,6 +2,18 @@ import { useEffect, useState } from 'react';
 
 const API_ROOT = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
 
+async function readApiResponse(response) {
+  const contentType = response.headers.get('content-type') || '';
+  if (!contentType.toLowerCase().includes('application/json')) {
+    const body = await response.text();
+    if (body.trimStart().startsWith('<')) {
+      throw new Error('تعذر الوصول إلى خادم API: أعاد الخادم صفحة HTML بدلاً من JSON. تحقق من عنوان الخادم أو حالة النشر.');
+    }
+    throw new Error(`استجابة غير متوقعة من الخادم (HTTP ${response.status}).`);
+  }
+  return response.json();
+}
+
 function readSession() {
   try {
     return JSON.parse(localStorage.getItem('research-os-session'));
@@ -34,7 +46,7 @@ export default function App() {
     const response = await fetch(`${API_ROOT}/search-history`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    if (response.ok) setHistory(await response.json());
+    if (response.ok) setHistory(await readApiResponse(response));
   };
 
   useEffect(() => {
@@ -55,7 +67,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      const data = await response.json();
+      const data = await readApiResponse(response);
       if (!response.ok) throw new Error(data.detail || 'فشل تسجيل الدخول أو إنشاء الحساب');
       const nextSession = { token: data.token, user: data.user };
       localStorage.setItem('research-os-session', JSON.stringify(nextSession));
@@ -77,7 +89,7 @@ export default function App() {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: resetEmail }),
       });
-      const data = await response.json();
+      const data = await readApiResponse(response);
       if (!response.ok) throw new Error(data.detail || 'Could not request password reset');
       setError(data.message || 'If the email is registered, a reset link has been sent.');
     } catch (err) {
@@ -94,7 +106,7 @@ export default function App() {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token: resetToken, password: newPassword }),
       });
-      const data = await response.json();
+      const data = await readApiResponse(response);
       if (!response.ok) throw new Error(data.detail || 'Could not reset password');
       window.history.replaceState({}, '', window.location.pathname);
       setResetToken('');
@@ -132,7 +144,7 @@ export default function App() {
         headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ claim_text: claimForm.claim_text, status: 'draft' }),
       });
-      const data = await response.json();
+      const data = await readApiResponse(response);
       if (!response.ok) throw new Error(data.detail || 'Failed to create claim');
       setCurrentClaim(data);
       setClaimForm(null);
@@ -181,7 +193,7 @@ export default function App() {
           confidence: evidenceForm.confidence === '' ? null : Number(evidenceForm.confidence),
         }),
       });
-      const evidence = await evidenceResponse.json();
+      const evidence = await readApiResponse(evidenceResponse);
       if (!evidenceResponse.ok) throw new Error(evidence.detail || 'Failed to create evidence');
 
       const linkResponse = await fetch(`${API_ROOT}/claims/${evidenceForm.claimId}/evidence`, {
@@ -207,7 +219,7 @@ export default function App() {
     try {
       const headers = session?.token ? { Authorization: `Bearer ${session.token}` } : {};
       const response = await fetch(`${API_ROOT}/search?q=${encodeURIComponent(query)}`, { headers });
-      const data = await response.json();
+      const data = await readApiResponse(response);
       if (!response.ok) throw new Error(data.detail || 'تعذر جلب نتائج البحث');
       setResults(data.results || []);
       if (session?.token) await loadHistory();

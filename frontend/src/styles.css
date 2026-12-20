@@ -137,3 +137,9 @@ h1 { margin: 8px 0 0; font-size: clamp(2rem, 3vw, 2.8rem); }
   .auth-card { animation: card-in .55s ease-out both; }
   @keyframes card-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
 }
+/* Arabic-first layout */
+.app-shell, .content, .sidebar { direction: rtl; }
+.nav-item { text-align: right; }
+.result-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.history-item > div { flex-direction: row; }
+.user-box .text-button { text-align: right; }

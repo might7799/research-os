@@ -12,9 +12,9 @@ function readSession() {
 
 export default function App() {
   const [session, setSession] = useState(readSession);
-  const [authMode, setAuthMode] = useState(() => new URLالبحثParams(window.location.search).has('reset_token') ? 'reset' : 'login');
-  const [resetToken, setResetToken] = useState(() => new URLالبحثParams(window.location.search).get('reset_token') || '');
-  const [resetالبريد الإلكتروني, setResetالبريد الإلكتروني] = useState('');
+  const [authMode, setAuthMode] = useState(() => new URLSearchParams(window.location.search).has('reset_token') ? 'reset' : 'login');
+  const [resetToken, setResetToken] = useState(() => new URLSearchParams(window.location.search).get('reset_token') || '');
+  const [resetEmail, setResetالبريد الإلكتروني] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [authForm, setAuthForm] = useState({ username: '', email: '', password: '' });
   const [authLoading, setAuthLoading] = useState(false);
@@ -75,7 +75,7 @@ export default function App() {
     try {
       const response = await fetch(`${API_ROOT}/auth/password-reset/request`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: resetالبريد الإلكتروني }),
+        body: JSON.stringify({ email: resetEmail }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'Could not request password reset');
@@ -229,7 +229,7 @@ export default function App() {
           <p className="auth-copy">ابحث في المصادر الأكاديمية الموثوقة ونظّم أدلتك ونتائجك في مساحة واحدة.</p>
           {authMode === 'forgot' ? (
             <form className="auth-form" onSubmit={submitPasswordResetRequest}>
-              <input required type="email" value={resetالبريد الإلكتروني} onChange={(e) => setResetالبريد الإلكتروني(e.target.value)} placeholder="البريد الإلكتروني" />
+              <input required type="email" value={resetEmail} onChange={(e) => setResetالبريد الإلكتروني(e.target.value)} placeholder="البريد الإلكتروني" />
               <button className="primary" type="submit" disabled={authLoading}>{authLoading ? 'يرجى الانتظار...' : 'إرسال رابط الاستعادة'}</button>
             </form>
           ) : authMode === 'reset' ? (

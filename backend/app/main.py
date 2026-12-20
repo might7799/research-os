@@ -1,7 +1,12 @@
 import asyncio
+import hashlib
 import json
+import logging
 import os
+import sqlite3
 from pathlib import Path
+from contextlib import nullcontext
+from html.parser import HTMLParser
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -10,6 +15,7 @@ from typing import Any, Dict, List, Literal
 from urllib.parse import quote, urlparse
 
 import httpx
+import psycopg
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -33,6 +39,8 @@ from app.security import (
     decode_token,
     decode_token_value,
 )
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Research OS", version="1.4.1")
 
@@ -68,7 +76,10 @@ else:
 
 
 async def database_error_handler(request: Request, exc: Exception) -> JSONResponse:
-    return JSONResponse(status_code=503, content={"detail": "Database unavailable"})
+    logger.exception("Database operation failed", exc_info=(type(exc), exc, exc.__traceback__))
+    if isinstance(exc, (sqlite3.OperationalError, psycopg.OperationalError)):
+        return JSONResponse(status_code=503, content={"detail": "Database unavailable"})
+    return JSONResponse(status_code=500, content={"detail": "Database operation failed"})
 
 
 for database_error in DATABASE_ERRORS:
@@ -525,8 +536,15 @@ class CrossrefClient:
 
     def fetch(self, doi: str) -> ExternalProviderResult:
         canonical_doi = normalize_doi(doi)
-        request_target = f"{self.base_url}{quote(canonical_doi, safe='')}"
         checked_at = datetime.now(timezone.utc).isoformat()
+        if not canonical_doi or not DOI_PATTERN.fullmatch(canonical_doi):
+            return ExternalProviderResult(
+                status="not_checked", provider=self.provider,
+                provider_record="DOI metadata record", request_target=None,
+                checked_at=checked_at, metadata={},
+                error="A valid DOI is required for Crossref lookup.",
+            )
+        request_target = f"{self.base_url}{quote(canonical_doi, safe='')}"
         try:
             with httpx.Client(timeout=self.timeout, follow_redirects=False) as client:
                 response = client.get(
@@ -588,6 +606,7 @@ class CrossrefClient:
                     "year": date_parts[0][0] if date_parts and date_parts[0] else None,
                     "container_title": (message.get("container-title") or [None])[0],
                     "publisher": message.get("publisher"),
+                    "abstract": clean_jats_abstract(message.get("abstract")),
                 },
             )
         except httpx.TimeoutException:
@@ -644,7 +663,44 @@ def normalize_doi(value: str | None) -> str:
         flags=re.IGNORECASE,
     )
     normalized = re.sub(r"^doi:", "", normalized, flags=re.IGNORECASE)
-    return normalized.lower()
+    return normalized.lower().strip()
+
+
+class _JATSAbstractParser(HTMLParser):
+    _BLOCK_TAGS = {"p", "jats:p", "sec", "jats:sec", "title", "jats:title", "div", "br"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts: List[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() in self._BLOCK_TAGS:
+            self.parts.append(" ")
+
+    def handle_endtag(self, tag):
+        if tag.lower() in self._BLOCK_TAGS:
+            self.parts.append(" ")
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+
+def clean_jats_abstract(value: str | None) -> str | None:
+    if not value:
+        return None
+    parser = _JATSAbstractParser()
+    try:
+        parser.feed(value)
+        parser.close()
+        cleaned = re.sub(r"\s+", " ", " ".join(parser.parts)).strip()
+        return cleaned or None
+    except Exception:
+        logger.exception("Failed to parse Crossref JATS abstract")
+        return re.sub(r"<[^>]*>", " ", value).strip() or None
+
+
+def token_digest(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def deduplicate_results(results: List[SearchResult]) -> List[SearchResult]:
@@ -737,7 +793,7 @@ async def fetch_semantic_scholar(query: str) -> List[SearchResult]:
             url=url,
             authors=[author.get("name") for author in item.get("authors", []) if author.get("name")],
             doi=doi,
-            abstract=item.get("abstract"),
+            abstract=clean_jats_abstract(item.get("abstract")),
             citation_count=item.get("citationCount"),
             source_id=item.get("paperId"),
         ))
@@ -755,7 +811,8 @@ async def fetch_crossref(query: str) -> List[SearchResult]:
 
     results: List[SearchResult] = []
     for item in payload.get("message", {}).get("items", [])[:5]:
-        title = item.get("title", ["Untitled"])[0]
+        titles = item.get("title") or []
+        title = (titles[0] if titles and titles[0] else "Untitled")
         doi = normalize_doi(item.get("DOI")) or None
         url = item.get("URL") or (f"https://doi.org/{doi}" if doi else None)
         issued = item.get("issued", {})
@@ -780,6 +837,7 @@ async def fetch_source_safely(source_name: str, fetcher, query: str) -> tuple[st
     try:
         return source_name, await fetcher(query), None
     except Exception:
+        logger.exception("External research source failed: %s", source_name)
         return source_name, [], "Source unavailable"
 
 
@@ -802,11 +860,23 @@ def get_user_by_email(email: str) -> Dict[str, Any] | None:
 
 
 def get_user_by_api_token(token: str) -> Dict[str, Any] | None:
+    digest = token_digest(token)
     with get_connection() as conn:
         row = conn.execute(
             "SELECT * FROM users WHERE api_token = ?",
-            (token,),
+            (digest,),
         ).fetchone()
+        if not row:
+            # One-time compatibility path: migrate legacy plaintext tokens on use.
+            row = conn.execute(
+                "SELECT * FROM users WHERE api_token = ?",
+                (token,),
+            ).fetchone()
+            if row:
+                conn.execute(
+                    "UPDATE users SET api_token = ? WHERE id = ? AND api_token = ?",
+                    (digest, row["id"], token),
+                )
     return dict(row) if row else None
 
 
@@ -845,8 +915,9 @@ def evidence_from_row(row: Any) -> Dict[str, Any]:
     return item
 
 
-def claim_response(user_id: int, claim_id: int) -> Dict[str, Any]:
-    with get_connection() as conn:
+def claim_response(user_id: int, claim_id: int, conn=None) -> Dict[str, Any]:
+    connection_context = get_connection() if conn is None else nullcontext(conn)
+    with connection_context as conn:
         claim = conn.execute(
             "SELECT id, claim_text, status, workspace_id, created_at FROM claims WHERE id = ? AND user_id = ?",
             (claim_id, user_id),
@@ -903,17 +974,17 @@ def workspace_response(user_id: int, workspace_id: int) -> Dict[str, Any]:
             (user_id, workspace_id),
         ).fetchall()
 
-    claims = []
-    for row in claim_rows:
-        claim_id = row["id"]
-        claim = claim_response(user_id, claim_id)
-        claim["relations"] = [
-            claim_relation_response(relation)
-            for relation in relation_rows
-            if relation["source_claim_id"] == claim_id or relation["target_claim_id"] == claim_id
-        ]
-        claim["critic"] = claim_critic_response(user_id, claim_id)
-        claims.append(claim)
+        claims = []
+        for row in claim_rows:
+            claim_id = row["id"]
+            claim = claim_response(user_id, claim_id, conn=conn)
+            claim["relations"] = [
+                claim_relation_response(relation)
+                for relation in relation_rows
+                if relation["source_claim_id"] == claim_id or relation["target_claim_id"] == claim_id
+            ]
+            claim["critic"] = claim_critic_response(user_id, claim_id, conn=conn)
+            claims.append(claim)
 
     return {
         **workspace,
@@ -2301,8 +2372,9 @@ def council_foundation_response(user_id: int, workspace_id: int) -> CouncilFound
     )
 
 
-def claim_critic_response(user_id: int, claim_id: int) -> Dict[str, Any]:
-    with get_connection() as conn:
+def claim_critic_response(user_id: int, claim_id: int, conn=None) -> Dict[str, Any]:
+    connection_context = get_connection() if conn is None else nullcontext(conn)
+    with connection_context as conn:
         claim = conn.execute(
             "SELECT id, claim_text, status, created_at FROM claims WHERE id = ? AND user_id = ?",
             (claim_id, user_id),
@@ -2434,7 +2506,7 @@ def register(payload: RegisterRequest) -> Dict[str, Any]:
             user_id = insert_and_get_id(
                 conn,
                 "INSERT INTO users (username, email, password_hash, api_token) VALUES (?, ?, ?, ?)",
-                (payload.username, payload.email, password_hash, token),
+                (payload.username, payload.email, password_hash, token_digest(token)),
             )
     except Exception as exc:
         if is_integrity_error(exc):
@@ -2456,7 +2528,7 @@ def login(payload: LoginRequest) -> Dict[str, Any]:
 
     token = generate_api_token(payload.username)
     with get_connection() as conn:
-        conn.execute("UPDATE users SET api_token = ? WHERE id = ?", (token, user["id"]))
+        conn.execute("UPDATE users SET api_token = ? WHERE id = ?", (token_digest(token), user["id"]))
 
     return {
         "token": token,
@@ -2519,7 +2591,7 @@ def confirm_password_reset(payload: PasswordResetConfirm) -> Dict[str, str]:
         new_api_token = generate_api_token(user["username"])
         conn.execute(
             "UPDATE users SET password_hash = ?, api_token = ? WHERE id = ?",
-            (new_hash, new_api_token, user["id"]),
+            (new_hash, token_digest(new_api_token), user["id"]),
         )
     return {"message": "Password updated. Please log in with your new password."}
 

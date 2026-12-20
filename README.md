@@ -1,4 +1,4 @@
-# Research OS v1.3
+# Research OS v1.4.0
 
 نظام ويب عربي للبحث الأكاديمي يجمع نتائج البحث من OpenAlex وSemantic Scholar وCrossref، ثم يزيل التكرار ويعرض النتائج في واجهة بسيطة ومباشرة.
 
@@ -57,7 +57,7 @@ pytest backend/tests -q
 ## تشغيل Docker
 ```bash
 docker build -t research-os .
-docker run -p 8000:8000 research-os
+docker run -p 8000:10000 research-os
 ```
 
 ## النشر على Render

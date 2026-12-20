@@ -3063,6 +3063,7 @@ def test_workspace_view_reuses_database_connection_for_claim_details(monkeypatch
         )
         assert created.status_code == 201
 
+    user_id = main_module.get_user_by_api_token(token)["id"]
     original_get_connection = main_module.get_connection
     opened = {"count": 0}
 
@@ -3071,9 +3072,7 @@ def test_workspace_view_reuses_database_connection_for_claim_details(monkeypatch
         return original_get_connection()
 
     monkeypatch.setattr(main_module, "get_connection", counted_get_connection)
-    result = main_module.workspace_response(
-        main_module.get_user_by_api_token(token)["id"], workspace_id
-    )
+    result = main_module.workspace_response(user_id, workspace_id)
     assert len(result["claims"]) == 3
     # One connection for ownership validation and one for all workspace/claim data.
     assert opened["count"] == 2

@@ -1,3 +1,4 @@
+import base64
 import hmac
 import hashlib
 import secrets
@@ -27,8 +28,27 @@ def create_token(subject: str) -> str:
     )
 
 
+def _has_canonical_jwt_segments(token: str) -> bool:
+    parts = token.split(".")
+    if len(parts) != 3:
+        return False
+    for part in parts:
+        if not part or "=" in part:
+            return False
+        try:
+            decoded = base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))
+        except (ValueError, TypeError):
+            return False
+        canonical = base64.urlsafe_b64encode(decoded).rstrip(b"=").decode("ascii")
+        if not hmac.compare_digest(canonical, part):
+            return False
+    return True
+
+
 def decode_token_value(token: str) -> str:
     try:
+        if not _has_canonical_jwt_segments(token):
+            raise ValueError("Non-canonical JWT encoding")
         payload = jwt.decode(
             token,
             JWT_SECRET,

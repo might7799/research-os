@@ -33,7 +33,11 @@ class PostgresConnection:
 def get_connection():
     if DATABASE_URL.startswith("postgresql://"):
         last_error = None
-        for attempt in range(3):
+        # Railway may need several seconds to wake a sleeping PostgreSQL
+        # deployment after the first connection attempt. Retry long enough for
+        # the database container to become ready without falling back to SQLite.
+        max_attempts = 10
+        for attempt in range(max_attempts):
             try:
                 return PostgresConnection(
                     psycopg.connect(
@@ -48,8 +52,8 @@ def get_connection():
                 )
             except psycopg.OperationalError as exc:
                 last_error = exc
-                if attempt < 2:
-                    time.sleep(0.5 * (2 ** attempt))
+                if attempt < max_attempts - 1:
+                    time.sleep(min(5.0, 1.0 * (2 ** attempt)))
         raise last_error
 
     if not DATABASE_URL.startswith("sqlite:///") or APP_ENV in PRODUCTION_ENVS:

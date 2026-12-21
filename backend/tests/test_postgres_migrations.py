@@ -20,6 +20,8 @@ class FakeConnection(AbstractContextManager):
 
     def execute(self, query, params=None):
         normalized = " ".join(query.split())
+        if normalized.startswith("SELECT pg_advisory_xact_lock("):
+            return FakeCursor([])
         if "current_database()" in normalized:
             return FakeCursor([{"database_name": "research", "schema_name": "public"}])
         if "FROM information_schema.tables" in normalized and "table_schema <> current_schema()" in normalized:

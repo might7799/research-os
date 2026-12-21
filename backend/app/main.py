@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -125,6 +126,12 @@ class PasswordResetRequest(BaseModel):
 class PasswordResetConfirm(BaseModel):
     token: str = Field(..., min_length=20)
     password: str = Field(..., min_length=8)
+
+
+class AccountRecoveryRequest(BaseModel):
+    recovery_key: str = Field(..., min_length=32, max_length=256)
+    username: str = Field(..., min_length=3, max_length=40)
+    new_password: str = Field(..., min_length=8, max_length=256)
 
 
 class UserProfile(BaseModel):
@@ -2603,6 +2610,34 @@ def confirm_password_reset(payload: PasswordResetConfirm) -> Dict[str, str]:
             (new_hash, token_digest(new_api_token), user["id"]),
         )
     return {"message": "Password updated. Please log in with your new password."}
+
+
+@app.post("/api/admin/recover-account")
+def recover_account_access(payload: AccountRecoveryRequest) -> Dict[str, str]:
+    """Temporarily recover the single owner account using an out-of-band Railway secret."""
+    configured_key = os.getenv("RESEARCH_OS_ACCOUNT_RECOVERY_KEY", "").strip()
+    if not configured_key or len(configured_key) < 32:
+        raise HTTPException(status_code=404, detail="Not found")
+    if not hmac.compare_digest(configured_key, payload.recovery_key):
+        raise HTTPException(status_code=404, detail="Not found")
+    # This emergency path is deliberately restricted to the confirmed project-owner account.
+    if payload.username != "might7799":
+        raise HTTPException(status_code=404, detail="Not found")
+
+    with get_connection() as conn:
+        user = conn.execute(
+            "SELECT id FROM users WHERE username = ?",
+            ("might7799",),
+        ).fetchone()
+        if not user:
+            raise HTTPException(status_code=404, detail="Account not found")
+        new_hash = hash_password(payload.new_password)
+        new_api_token = generate_api_token("might7799")
+        conn.execute(
+            "UPDATE users SET password_hash = ?, api_token = ? WHERE id = ?",
+            (new_hash, token_digest(new_api_token), user["id"]),
+        )
+    return {"message": "Account password updated. Remove RESEARCH_OS_ACCOUNT_RECOVERY_KEY from Railway now."}
 
 
 @app.get("/api/search-history")

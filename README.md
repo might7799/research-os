@@ -73,10 +73,9 @@ docker run -p 8000:10000 research-os
 
 ## PostgreSQL production schema bootstrap
 
-The production API normally verifies its PostgreSQL schema and fails closed if
-required tables are missing. For a first-time or incomplete installation, the
-non-destructive bootstrap can be explicitly enabled by setting
-`RESEARCH_OS_AUTO_MIGRATE_POSTGRES=1` on the API service and redeploying.
+The production API runs a non-destructive PostgreSQL bootstrap on startup.
+It can be disabled by setting `RESEARCH_OS_AUTO_MIGRATE_POSTGRES=0` on the
+API service.
 
 The bootstrap creates only missing Research OS tables in the active PostgreSQL
 schema. It does not drop, truncate, rename, or alter existing tables. It stops

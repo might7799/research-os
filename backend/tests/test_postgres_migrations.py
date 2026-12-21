@@ -99,3 +99,13 @@ def test_migration_stops_if_application_tables_exist_in_another_schema(monkeypat
         migrations.migrate_postgres_schema()
 
     assert connection.created == []
+
+def test_migration_refuses_nonempty_schema_without_research_os_tables(monkeypatch):
+    connection = FakeConnection(existing_tables={"unrelated_table"})
+    monkeypatch.setattr(migrations, "get_connection", lambda: connection)
+    monkeypatch.setattr(migrations, "verify_database_connection", lambda: None)
+
+    with pytest.raises(RuntimeError, match="no Research OS tables"):
+        migrations.migrate_postgres_schema()
+
+    assert connection.created == []

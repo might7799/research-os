@@ -127,6 +127,14 @@ def migrate_postgres_schema() -> dict:
             """
         ).fetchall()
         existing_tables = {row["table_name"] for row in existing_rows}
+        application_tables = existing_tables & REQUIRED_COLUMNS.keys()
+        unrelated_tables = existing_tables - REQUIRED_COLUMNS.keys()
+        if not application_tables and unrelated_tables:
+            names = ", ".join(sorted(unrelated_tables))
+            raise RuntimeError(
+                "The active schema contains tables but no Research OS tables "
+                f"({names}); refusing to initialize a possibly incorrect database"
+            )
 
         # Do not silently create a second, empty schema if the application's
         # tables already exist in another user schema.

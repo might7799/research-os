@@ -126,6 +126,27 @@ def migrate_postgres_schema() -> dict:
         ).fetchall()
         existing_tables = {row["table_name"] for row in existing_rows}
 
+        # Do not silently create a second, empty schema if the application's
+        # tables already exist in another user schema.
+        elsewhere = conn.execute(
+            """
+            SELECT table_schema, table_name
+            FROM information_schema.tables
+            WHERE table_name = ANY(%s)
+              AND table_schema NOT IN ('pg_catalog', 'information_schema')
+              AND table_schema <> current_schema()
+            """,
+            (list(REQUIRED_COLUMNS),),
+        ).fetchall()
+        if elsewhere:
+            locations = ", ".join(
+                f'{row["table_schema"]}.{row["table_name"]}' for row in elsewhere
+            )
+            raise RuntimeError(
+                "Research OS tables exist outside the active schema "
+                f"({locations}); no schema changes were applied"
+            )
+
         # Fail closed before DDL if any required existing table is incomplete.
         for table_name in sorted(existing_tables & REQUIRED_COLUMNS.keys()):
             column_rows = conn.execute(

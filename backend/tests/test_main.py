@@ -102,6 +102,7 @@ def test_postgresql_connection_failure_does_not_fall_back_to_sqlite(monkeypatch)
 
     monkeypatch.setattr(database_module, "DATABASE_URL", "postgresql://db.invalid/research")
     monkeypatch.setattr(database_module.psycopg, "connect", fail_connection)
+    monkeypatch.setattr(database_module.time, "sleep", lambda _seconds: None)
 
     with pytest.raises(psycopg.OperationalError, match="connection failed"):
         database_module.get_connection()
@@ -112,6 +113,34 @@ def test_postgresql_schema_initialization_requires_explicit_migration(monkeypatc
 
     with pytest.raises(RuntimeError, match="applied explicitly"):
         database_module.init_db()
+
+
+def test_postgresql_connection_retries_long_enough_for_sleeping_database(monkeypatch):
+    attempts = {"count": 0}
+    delays = []
+
+    class Connected:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            return False
+
+    def connect(*args, **kwargs):
+        attempts["count"] += 1
+        if attempts["count"] < 4:
+            raise psycopg.OperationalError("database is waking")
+        return Connected()
+
+    monkeypatch.setattr(database_module, "DATABASE_URL", "postgresql://db.invalid/research")
+    monkeypatch.setattr(database_module.psycopg, "connect", connect)
+    monkeypatch.setattr(database_module.time, "sleep", lambda seconds: delays.append(seconds))
+
+    connection = database_module.get_connection()
+
+    assert isinstance(connection, database_module.PostgresConnection)
+    assert attempts["count"] == 4
+    assert delays == [1.0, 2.0, 4.0]
 
 
 def test_database_verification_detects_missing_schema_without_creating_it(monkeypatch, tmp_path):

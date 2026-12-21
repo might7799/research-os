@@ -110,6 +110,8 @@ CREATE_TABLES = (
 def migrate_postgres_schema() -> dict:
     """Create missing initial tables in the active PostgreSQL schema only."""
     with get_connection() as conn:
+        # Serialize concurrent application instances attempting the same bootstrap.
+        conn.execute("SELECT pg_advisory_xact_lock(734921680214)")
         database = conn.execute(
             "SELECT current_database() AS database_name, current_schema() AS schema_name"
         ).fetchone()

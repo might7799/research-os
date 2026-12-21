@@ -70,3 +70,20 @@ docker run -p 8000:10000 research-os
 - `GET /` — الصفحة الرئيسية
 - `GET /api/health` — فحص الخدمة
 - `GET /api/search?q=AI` — البحث الأكاديمي
+
+## PostgreSQL production schema bootstrap
+
+The production API normally verifies its PostgreSQL schema and fails closed if
+required tables are missing. For a first-time or incomplete installation, the
+non-destructive bootstrap can be explicitly enabled by setting
+`RESEARCH_OS_AUTO_MIGRATE_POSTGRES=1` on the API service and redeploying.
+
+The bootstrap creates only missing Research OS tables in the active PostgreSQL
+schema. It does not drop, truncate, rename, or alter existing tables. It stops
+before issuing DDL if a required existing table is incomplete or if Research OS
+tables are found in another user schema. After creation it verifies all columns
+required by application startup. Remove the opt-in variable after a successful
+bootstrap if you do not want the check to run at subsequent startups.
+
+Never recreate the PostgreSQL service or its persistent volume to resolve a
+missing-table error.

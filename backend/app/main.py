@@ -32,6 +32,7 @@ from app.database import (
     is_integrity_error,
     verify_database_connection,
 )
+from app.postgres_migrations import migrate_postgres_schema
 from app.security import (
     create_password_reset_token,
     decode_password_reset_token,
@@ -70,6 +71,14 @@ app.mount(
     name="frontend-assets",
 )
 if APP_ENV in PRODUCTION_ENVS or DATABASE_URL.startswith("postgresql://"):
+    if os.getenv("RESEARCH_OS_AUTO_MIGRATE_POSTGRES", "").strip().lower() in {"1", "true", "yes"}:
+        if not DATABASE_URL.startswith("postgresql://"):
+            raise RuntimeError("Explicit PostgreSQL migration requires a PostgreSQL DATABASE_URL")
+        migration_result = migrate_postgres_schema()
+        logger.info(
+            "PostgreSQL schema migration checked; created tables: %s",
+            migration_result["created_tables"],
+        )
     verify_database_connection()
 else:
     init_db()

@@ -71,7 +71,7 @@ app.mount(
     name="frontend-assets",
 )
 if APP_ENV in PRODUCTION_ENVS or DATABASE_URL.startswith("postgresql://"):
-    if os.getenv("RESEARCH_OS_AUTO_MIGRATE_POSTGRES", "").strip().lower() in {"1", "true", "yes"}:
+    if os.getenv("RESEARCH_OS_AUTO_MIGRATE_POSTGRES", "1").strip().lower() in {"1", "true", "yes"}:
         if not DATABASE_URL.startswith("postgresql://"):
             raise RuntimeError("Explicit PostgreSQL migration requires a PostgreSQL DATABASE_URL")
         migration_result = migrate_postgres_schema()

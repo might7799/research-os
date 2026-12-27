@@ -23,6 +23,10 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from fastapi.staticfiles import StaticFiles
 
+from app.agent_platform import (
+    AgentTaskError, IdempotencyConflict, cancel_task, create_task, get_task,
+    list_agents, list_tasks, seed_default_agents,
+)
 from app.auth import generate_api_token, hash_password, verify_password
 from app.config import APP_ENV, DATABASE_URL, PRODUCTION_ENVS
 from app.database import (
@@ -90,6 +94,8 @@ if APP_ENV in PRODUCTION_ENVS or DATABASE_URL.startswith("postgresql://"):
 else:
     init_db()
 
+seed_default_agents()
+
 
 async def database_error_handler(request: Request, exc: Exception) -> JSONResponse:
     logger.exception("Database operation failed", exc_info=(type(exc), exc, exc.__traceback__))
@@ -145,6 +151,14 @@ class AiChatSessionUpdate(BaseModel):
 
 class AiChatMessageCreate(BaseModel):
     content: str = Field(..., min_length=1, max_length=6000)
+
+
+class AgentTaskCreate(BaseModel):
+    agent_id: str = Field(default="research_orchestrator", min_length=1, max_length=80)
+    task_type: str = Field(default="general_research", min_length=1, max_length=80)
+    objective: str = Field(..., min_length=1, max_length=4000)
+    context: Dict[str, Any] = Field(default_factory=dict)
+    idempotency_key: Optional[str] = Field(default=None, min_length=1, max_length=128)
 
 
 class PasswordResetRequest(BaseModel):
@@ -2881,6 +2895,65 @@ async def gemini_research_chat(
 def health_check() -> Dict[str, str]:
     verify_database_connection()
     return {"status": "ok", "service": "research-os"}
+
+
+@app.get("/api/agents")
+def get_agents(current_user: Dict[str, Any] = Depends(get_current_user)) -> List[Dict[str, Any]]:
+    return list_agents()
+
+
+@app.post("/api/agent-tasks", status_code=202)
+def submit_agent_task(
+    payload: AgentTaskCreate,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    try:
+        return create_task(
+            user_id=current_user["id"],
+            agent_id=payload.agent_id,
+            task_type=payload.task_type,
+            objective=payload.objective,
+            context=payload.context,
+            idempotency_key=payload.idempotency_key,
+        )
+    except IdempotencyConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except AgentTaskError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/agent-tasks")
+def get_agent_tasks(
+    status: Optional[str] = Query(default=None, max_length=32),
+    limit: int = Query(default=20, ge=1, le=50),
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> List[Dict[str, Any]]:
+    allowed = {"queued", "running", "awaiting_review", "succeeded", "failed", "cancelled", "expired", "rejected"}
+    if status and status not in allowed:
+        raise HTTPException(status_code=422, detail="Invalid task status")
+    return list_tasks(current_user["id"], limit=limit, status=status)
+
+
+@app.get("/api/agent-tasks/{task_id}")
+def get_agent_task(
+    task_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    task = get_task(current_user["id"], task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return task
+
+
+@app.post("/api/agent-tasks/{task_id}/cancel")
+def cancel_agent_task(
+    task_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    task = cancel_task(current_user["id"], task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return task
 
 
 @app.post("/api/auth/register", status_code=201)

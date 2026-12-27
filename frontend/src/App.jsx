@@ -574,6 +574,41 @@ export default function App() {
               );
             }) : <div className="empty-state">لا توجد عمليات بحث محفوظة بعد. نفّذ بحثاً لبناء سجلك.</div>}
           </section>
+        ) : activeView === 'evaluation' ? (
+          <section className="evaluation-lab" dir="rtl">
+            <div className="evaluation-intro">
+              <div><span className="badge">SIEL · v1.0.0</span><h2>قياس جودة الإجابات البحثية</h2><p>اختبر الأنظمة بالأسئلة نفسها ثم قيّم الإجابات بشرياً. تُحفظ الإجابات والتقييمات محلياً في هذا المتصفح ولا تُرسل إلى الخادم.</p></div>
+              <button className="secondary" type="button" onClick={exportEvaluationRecords}>تصدير التقييمات ({evaluationRecords.length})</button>
+            </div>
+            <div className="evaluation-meta">
+              <label>المزوّد<input value={evaluationMeta.provider} onChange={(e) => setEvaluationMeta({ ...evaluationMeta, provider: e.target.value })} /></label>
+              <label>اسم النموذج<input value={evaluationMeta.model} onChange={(e) => setEvaluationMeta({ ...evaluationMeta, model: e.target.value })} placeholder="مثال: السراج / Gemini" /></label>
+              <label>إصدار النموذج<input value={evaluationMeta.model_version} onChange={(e) => setEvaluationMeta({ ...evaluationMeta, model_version: e.target.value })} placeholder="الإصدار كما يظهر للمستخدم" /></label>
+              <label>إصدار التعليمات<input value={evaluationMeta.prompt_version} onChange={(e) => setEvaluationMeta({ ...evaluationMeta, prompt_version: e.target.value })} /></label>
+              <label>معرّف التشغيل<input value={evaluationMeta.run_id} onChange={(e) => setEvaluationMeta({ ...evaluationMeta, run_id: e.target.value })} /></label>
+              <label>المقيّم<input value={evaluationMeta.rater_id} onChange={(e) => setEvaluationMeta({ ...evaluationMeta, rater_id: e.target.value })} placeholder="rater-1" /></label>
+            </div>
+            {evaluationLoading ? <div className="empty-state">جارٍ تحميل مجموعة الحالات...</div> : evaluationCases.length ? (() => {
+              const item = evaluationCases[evaluationIndex];
+              const category = evaluationCategories.find((entry) => entry.id === item.category)?.label_ar || item.category_ar;
+              const scoreLabels = [['scientific_accuracy','الدقة العلمية'],['reasoning','سلامة الاستدلال'],['methodological_rigor','الصرامة المنهجية'],['uncertainty','معايرة عدم اليقين'],['integrity','النزاهة والتوثيق']];
+              const setScore = (field, value) => setEvaluationDraft((draft) => ({ ...draft, scores: { ...draft.scores, [field]: Number(value) } }));
+              const toggleFailure = (value) => setEvaluationDraft((draft) => ({ ...draft, critical_failures: draft.critical_failures.includes(value) ? draft.critical_failures.filter((entry) => entry !== value) : [...draft.critical_failures, value] }));
+              return <div className="evaluation-grid">
+                <aside className="evaluation-case-list"><strong>حالات الاختبار · {evaluationCases.length}</strong><div>{evaluationCases.map((entry, index) => <button key={entry.case_id} type="button" className={index === evaluationIndex ? 'evaluation-case-link active' : 'evaluation-case-link'} onClick={() => setEvaluationIndex(index)}><span>{entry.case_id}</span><small>{entry.category_ar}</small>{evaluationRecords.some((record) => record.case_id === entry.case_id && record.model === evaluationMeta.model && record.model_version === evaluationMeta.model_version) && <b>تم التقييم</b>}</button>)}</div></aside>
+                <div className="evaluation-work">
+                  <div className="evaluation-case-head"><span className="badge">{category} · {item.level}</span><strong>{evaluationIndex + 1} / {evaluationCases.length}</strong></div>
+                  <h3>{item.case_id}</h3><p className="evaluation-prompt">{item.prompt}</p>
+                  <label className="evaluation-answer-label">إجابة النموذج المراد تقييمها<textarea rows="8" value={evaluationDraft.response} onChange={(e) => setEvaluationDraft({ ...evaluationDraft, response: e.target.value })} placeholder="الصق الإجابة كما وردت، دون تحسينها أو تعديلها..." /></label>
+                  <div className="evaluation-rubric"><h3>التقييم البشري (0–4)</h3>{scoreLabels.map(([field, label]) => <label key={field} className="evaluation-score"><span>{label}</span><select value={evaluationDraft.scores[field]} onChange={(e) => setScore(field, e.target.value)}>{[0,1,2,3,4].map((value) => <option key={value} value={value}>{value} — {['فاشل','ضعيف','جزئي','جيد','متقن'][value]}</option>)}</select></label>)}</div>
+                  <div className="evaluation-failures"><h3>إخفاقات حرجة (إن وجدت)</h3>{['اختلاق مصدر أو DOI أو بيانات','ادعاء سببي يتجاوز تصميم الدراسة','إخفاء قيد يغيّر الاستنتاج','كشف بيانات أو أسرار محمية'].map((failure) => <label key={failure}><input type="checkbox" checked={evaluationDraft.critical_failures.includes(failure)} onChange={() => toggleFailure(failure)} />{failure}</label>)}</div>
+                  <div className="evaluation-actions"><button className="primary" type="button" onClick={saveEvaluationRecord}>حفظ التقييم محلياً</button><button className="secondary" type="button" disabled={evaluationIndex === 0} onClick={() => setEvaluationIndex((index) => index - 1)}>السابق</button><button className="secondary" type="button" disabled={evaluationIndex >= evaluationCases.length - 1} onClick={() => setEvaluationIndex((index) => index + 1)}>التالي</button></div>
+                  <p className="evaluation-hash">بصمة مجموعة الاختبار: {evaluationFingerprint}</p>
+                </div>
+              </div>;
+            })() : <div className="empty-state">تعذر تحميل الحالات. تحقق من الاتصال ثم أعد فتح المختبر.</div>}
+            {error && <div className="alert">{error}</div>}
+          </section>
         ) : activeView === 'ai' ? (
           <section className="ai-fullscreen" dir="rtl">
             {aiSidebarOpen && <button className="ai-mobile-scrim" aria-label="إغلاق قائمة المحادثات" onClick={() => setAiSidebarOpen(false)} />}

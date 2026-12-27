@@ -47,7 +47,7 @@ def test_middleware_limits_only_configured_post_paths():
             (middleware._RULES[-1][0], 1, 60),
         )
 
-        async def invoke(path, method="POST"):
+        async def invoke(path, method="POST", headers=None):
             sent = []
 
             async def receive():
@@ -62,6 +62,7 @@ def test_middleware_limits_only_configured_post_paths():
                     "method": method,
                     "path": path,
                     "client": ("192.0.2.10", 1234),
+                    "headers": headers or [],
                 },
                 receive,
                 send,
@@ -80,5 +81,82 @@ def test_middleware_limits_only_configured_post_paths():
         assert dynamic_first[0]["status"] == 204
         assert dynamic_second[0]["status"] == 429
         assert unrelated[0]["status"] == 204
+
+    asyncio.run(scenario())
+
+
+def test_middleware_uses_valid_railway_real_ip_to_separate_clients():
+    class Downstream:
+        async def __call__(self, scope, receive, send):
+            await send({"type": "http.response.start", "status": 204, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+    async def scenario():
+        middleware = SensitiveRouteRateLimitMiddleware(Downstream())
+        middleware._RULES = ((middleware._RULES[0][0], 1, 60),)
+
+        async def invoke(real_ip):
+            sent = []
+
+            async def receive():
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+            async def send(message):
+                sent.append(message)
+
+            await middleware(
+                {
+                    "type": "http",
+                    "method": "POST",
+                    "path": "/api/auth/login",
+                    "client": ("100.64.0.2", 1234),
+                    "headers": [(b"x-real-ip", real_ip)],
+                },
+                receive,
+                send,
+            )
+            return sent[0]["status"]
+
+        assert await invoke(b"198.51.100.10") == 204
+        assert await invoke(b"198.51.100.11") == 204
+        assert await invoke(b"198.51.100.10") == 429
+
+    asyncio.run(scenario())
+
+
+def test_invalid_or_duplicate_real_ip_falls_back_to_socket_peer():
+    class Downstream:
+        async def __call__(self, scope, receive, send):
+            await send({"type": "http.response.start", "status": 204, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+    async def scenario():
+        middleware = SensitiveRouteRateLimitMiddleware(Downstream())
+        middleware._RULES = ((middleware._RULES[0][0], 1, 60),)
+
+        async def invoke(headers):
+            sent = []
+
+            async def receive():
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+            async def send(message):
+                sent.append(message)
+
+            await middleware(
+                {
+                    "type": "http",
+                    "method": "POST",
+                    "path": "/api/auth/login",
+                    "client": ("192.0.2.10", 1234),
+                    "headers": headers,
+                },
+                receive,
+                send,
+            )
+            return sent[0]["status"]
+
+        assert await invoke([(b"x-real-ip", b"not-an-ip")]) == 204
+        assert await invoke([(b"x-real-ip", b"198.51.100.1"), (b"x-real-ip", b"198.51.100.2")]) == 429
 
     asyncio.run(scenario())

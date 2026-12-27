@@ -160,3 +160,44 @@ def test_invalid_or_duplicate_real_ip_falls_back_to_socket_peer():
         assert await invoke([(b"x-real-ip", b"198.51.100.1"), (b"x-real-ip", b"198.51.100.2")]) == 429
 
     asyncio.run(scenario())
+
+
+def test_middleware_limits_search_get_and_agent_task_post_separately():
+    class Downstream:
+        async def __call__(self, scope, receive, send):
+            await send({"type": "http.response.start", "status": 204, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+    async def scenario():
+        middleware = SensitiveRouteRateLimitMiddleware(Downstream())
+        middleware._GET_RULES = ((middleware._GET_RULES[0][0], 1, 60),)
+        middleware._RULES = ((middleware._RULES[-1][0], 1, 60),)
+
+        async def invoke(path, method):
+            sent = []
+
+            async def receive():
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+            async def send(message):
+                sent.append(message)
+
+            await middleware(
+                {
+                    "type": "http",
+                    "method": method,
+                    "path": path,
+                    "client": ("192.0.2.30", 1234),
+                    "headers": [],
+                },
+                receive,
+                send,
+            )
+            return sent[0]["status"]
+
+        assert await invoke("/api/search", "GET") == 204
+        assert await invoke("/api/search", "GET") == 429
+        assert await invoke("/api/agent-tasks", "POST") == 204
+        assert await invoke("/api/agent-tasks", "POST") == 429
+
+    asyncio.run(scenario())

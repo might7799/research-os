@@ -662,7 +662,13 @@ export default function App() {
                   <h3>بيانات النموذج الذي اختبرته</h3>
                   <div className="evaluation-controls">
                     <label>النظام
-                      <select value={evaluationProvider} onChange={(event) => setEvaluationProvider(event.target.value)}>
+                      <select value={evaluationProvider} onChange={(event) => {
+                        const provider = event.target.value;
+                        setEvaluationProvider(provider);
+                        setEvaluationModel(provider === 'research_os' ? 'Research OS · السراج' : provider.startsWith('gemini') ? 'Gemini' : provider === 'chatgpt_direct' ? 'ChatGPT' : 'Other model');
+                        setEvaluationModelVersion('');
+                        setEvaluationPromptVersion(provider === 'research_os' || provider === 'gemini_research_os' ? 'research-os-prompt-v1' : provider === 'other' ? 'unspecified' : 'direct-default-prompt');
+                      }}>
                         <option value="research_os">السراج داخل Research OS</option>
                         <option value="gemini_direct">Gemini مباشرة</option>
                         <option value="gemini_research_os">Gemini مع تعليمات Research OS</option>

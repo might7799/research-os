@@ -39,6 +39,9 @@ export default function App() {
   const [evidenceForm, setEvidenceForm] = useState(null);
   const [currentClaim, setCurrentClaim] = useState(null);
   const [evidenceLoading, setEvidenceLoading] = useState(false);
+  const [aiMessages, setAiMessages] = useState([]);
+  const [aiInput, setAiInput] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
   const [error, setError] = useState('');
 
   const loadHistory = async (token = session?.token) => {
@@ -212,6 +215,30 @@ export default function App() {
     }
   };
 
+  const sendAiMessage = async (event) => {
+    event.preventDefault();
+    const prompt = aiInput.trim();
+    if (!prompt || aiLoading) return;
+    const nextMessages = [...aiMessages, { role: 'user', content: prompt }];
+    setAiMessages(nextMessages);
+    setAiInput('');
+    setAiLoading(true);
+    setError('');
+    try {
+      const response = await fetch(`${API_ROOT}/ai/chat`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: nextMessages.slice(-12) }),
+      });
+      const data = await readApiResponse(response);
+      if (!response.ok) throw new Error(data.detail || 'تعذر الاتصال بالمساعد البحثي');
+      setAiMessages([...nextMessages, { role: 'assistant', content: data.answer }]);
+    } catch (err) {
+      setError(err.message || 'حدث خطأ أثناء الاتصال بالمساعد البحثي');
+    } finally {
+      setAiLoading(false);
+    }
+  };
   const fetchResults = async () => {
     if (!query.trim()) return;
     setLoading(true);
@@ -296,6 +323,7 @@ export default function App() {
           <button className={`nav-item ${activeView === 'search' ? 'active' : ''}`} onClick={() => setActiveView('search')}>البحث</button>
           <button className={`nav-item ${activeView === 'history' ? 'active' : ''}`} onClick={() => setActiveView('history')}>سجل أبحاثي</button>
           <button className={`nav-item ${activeView === 'claims' ? 'active' : ''}`} onClick={() => setActiveView('claims')}>الادعاءات والأدلة</button>
+          <button className={`nav-item ${activeView === 'ai' ? 'active' : ''}`} onClick={() => { setActiveView('ai'); setError(''); }}>المساعد البحثي</button>
         </nav>
         <div className="user-box">
           <strong>{session.user.username}</strong>
@@ -308,7 +336,7 @@ export default function App() {
         <header className="topbar">
           <div>
             <p className="eyebrow">مساحة البحث العلمي</p>
-            <h1>{activeView === 'search' ? 'ابحث واكتشف' : activeView === 'history' ? 'سجل أبحاثي' : 'الادعاءات والأدلة'}</h1>
+            <h1>{activeView === 'search' ? 'ابحث واكتشف' : activeView === 'history' ? 'سجل أبحاثي' : activeView === 'ai' ? 'المساعد البحثي' : 'الادعاءات والأدلة'}</h1>
           </div>
           {activeView === 'search' && <button className="primary" onClick={exportCsv} disabled={!results.length}>تصدير النتائج</button>}
         </header>
@@ -354,6 +382,27 @@ export default function App() {
                 </article>
               );
             }) : <div className="empty-state">لا توجد عمليات بحث محفوظة بعد. نفّذ بحثاً لبناء سجلك.</div>}
+          </section>
+        ) : activeView === 'ai' ? (
+          <section className="ai-workspace">
+            <div className="ai-notice">المساعد يعتمد على Gemini. لا ترسل كلمات مرور أو بيانات شخصية أو مواد بحثية سرية؛ قد تستخدم Google المدخلات والمخرجات وفق شروط الخدمة.</div>
+            <div className="ai-transcript" aria-live="polite">
+              {aiMessages.length ? aiMessages.map((message, index) => (
+                <article key={index} className={`ai-message ${message.role}`}>
+                  <strong>{message.role === 'user' ? 'أنت' : 'المساعد البحثي'}</strong>
+                  <p>{message.content}</p>
+                </article>
+              )) : <div className="empty-state">ابدأ بسؤال بحثي: حلّل فرضية، ناقش منهجية، أو اختبر تفسيراً علمياً.</div>}
+              {aiLoading && <div className="ai-thinking">يُعدّ الإجابة...</div>}
+            </div>
+            <form className="ai-composer" onSubmit={sendAiMessage}>
+              <textarea value={aiInput} onChange={(event) => setAiInput(event.target.value)} maxLength={6000} rows={3} placeholder="اكتب سؤالك البحثي هنا..." required />
+              <div className="ai-composer-actions">
+                <button className="secondary" type="button" onClick={() => { setAiMessages([]); setError(''); }} disabled={aiLoading || !aiMessages.length}>محادثة جديدة</button>
+                <button className="primary" type="submit" disabled={aiLoading || !aiInput.trim()}>{aiLoading ? 'جارٍ الإرسال...' : 'إرسال'}</button>
+              </div>
+            </form>
+            {error && <div className="alert">{error}</div>}
           </section>
         ) : (
           <section className="evidence-workspace">

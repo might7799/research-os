@@ -1638,6 +1638,16 @@ def test_evidence_assessment_is_structural_traceable_and_isolated():
         "evidence_id": evidence_ids[0],
         "claim_ids": [claim_a_id, claim_b_id],
         "source_id": "assessment-support",
+        "source_location": {
+            "page_start": None,
+            "page_end": None,
+            "section": None,
+            "paragraph": None,
+            "locator": None,
+            "status": "missing",
+            "method": None,
+            "recorded_at": None,
+        },
     }
     assert assessments[evidence_ids[0]]["source_reference"]["source_id"] == "assessment-support"
     assert client.get(f"/api/claims/{claim_a_id}/critic", headers=owner_headers).json()["audit_status"] == "conflicting"

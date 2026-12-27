@@ -6,11 +6,11 @@ The claim critic is a deterministic metadata and reported-relation screen. It is
 
 ## Status vocabulary
 
-- \`unsupported\`: no evidence records are linked to the claim.
-- \`conflicting\`: at least one linked record is marked as contradicting the claim. This flags a conflict; it does not determine which side is correct.
-- \`uncertain\`: evidence records exist, but none is marked as supporting. Uncertain records are not counted as support or refutation.
-- \`abstract_only\`: at least one record is marked supporting, and all linked evidence records are abstracts.
-- \`supporting_evidence_present\`: at least one record is marked supporting and at least one record is classified as full text. This reports the recorded relation and evidence type only; it does **not** mean the claim is established or scientifically supported.
+- `unsupported`: no evidence records are linked to the claim.
+- `conflicting`: at least one linked record is marked as contradicting the claim. This flags a conflict; it does not determine which side is correct.
+- `uncertain`: evidence records exist, but none is marked as supporting. Uncertain records are not counted as support or refutation.
+- `abstract_only`: at least one record is marked supporting, and all linked evidence records are abstracts.
+- `supporting_evidence_present`: at least one record is marked supporting and at least one record is classified as full text. This reports the recorded relation and evidence type only; it does **not** mean the claim is established or scientifically supported.
 
 ## Confidence values
 

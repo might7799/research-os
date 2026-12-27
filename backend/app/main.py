@@ -2763,7 +2763,7 @@ async def gemini_research_chat(
          "parts": [{"text": message.content}]}
         for message in payload.messages
     ]
-    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+    model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash"
     system_instruction = (
         "أنت مساعد بحث علمي داخل Research OS. أجب بالعربية افتراضياً، "
         "وبمنهج نقدي دقيق. ميّز بين الحقائق والفرضيات والاستنتاجات، "

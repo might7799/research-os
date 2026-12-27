@@ -599,20 +599,46 @@ export default function App() {
               const item = evaluationCases[evaluationIndex];
               const category = evaluationCategories.find((entry) => entry.id === item.category)?.label_ar || item.category_ar;
               const scoreLabels = [['scientific_accuracy','الدقة العلمية'],['reasoning','سلامة الاستدلال'],['methodological_rigor','الصرامة المنهجية'],['uncertainty','معايرة عدم اليقين'],['integrity','النزاهة والتوثيق']];
+              const evaluationGroups = Object.values(evaluationRecords.reduce((groups, record) => {
+                const groupKey = [record.provider, record.model, record.model_version, record.prompt_version, record.rater_id || 'rater-1'].join('::');
+                if (!groups[groupKey]) groups[groupKey] = { key: groupKey, label: record.provider + ' / ' + record.model, version: record.model_version, prompt: record.prompt_version, rater: record.rater_id || 'rater-1', scores: [], critical: 0, byCase: {} };
+                const scoreValues = scoreLabels.map(([field]) => Number(record.scores?.[field] ?? 0));
+                const caseMean = scoreValues.reduce((sum, value) => sum + value, 0) / scoreValues.length;
+                groups[groupKey].scores.push(caseMean);
+                groups[groupKey].byCase[record.case_id] = caseMean;
+                if ((record.critical_failures || []).length) groups[groupKey].critical += 1;
+                return groups;
+              }, {})).map((group) => ({
+                ...group,
+                coverage: Object.keys(group.byCase).length,
+                mean100: group.scores.length ? group.scores.reduce((sum, value) => sum + value, 0) / group.scores.length * 25 : 0,
+              }));
+              const evaluationComparisons = evaluationGroups.flatMap((group, index) => evaluationGroups.slice(index + 1).map((other) => {
+                const shared = Object.keys(group.byCase).filter((caseId) => Object.prototype.hasOwnProperty.call(other.byCase, caseId));
+                const difference = shared.length ? shared.reduce((sum, caseId) => sum + group.byCase[caseId] - other.byCase[caseId], 0) / shared.length * 25 : null;
+                return { first: group.label, second: other.label, matched: shared.length, difference };
+              }));
               const setScore = (field, value) => setEvaluationDraft((draft) => ({ ...draft, scores: { ...draft.scores, [field]: Number(value) } }));
               const toggleFailure = (value) => setEvaluationDraft((draft) => ({ ...draft, critical_failures: draft.critical_failures.includes(value) ? draft.critical_failures.filter((entry) => entry !== value) : [...draft.critical_failures, value] }));
-              return <div className="evaluation-grid">
+              return <>
+                <div className="evaluation-summary">
+                  <div className="evaluation-summary-head"><div><h3>ملخص المقارنة</h3><p>متوسط وصفي لمتوسط الأبعاد الخمسة، وليس تقديراً لاحتمال صحة الإجابة. لا يثبت التفوق الإحصائي.</p></div><strong>{evaluationRecords.length} تقييم محفوظ</strong></div>
+                  {evaluationGroups.length ? <div className="evaluation-table-wrap"><table className="evaluation-table"><thead><tr><th>النظام</th><th>الإصدار</th><th>التغطية</th><th>المتوسط /100</th><th>إخفاقات حرجة</th><th>المقيّم</th></tr></thead><tbody>{evaluationGroups.map((group) => <tr key={group.key}><td>{group.label}</td><td>{group.version}</td><td>{group.coverage}/60</td><td>{group.mean100.toFixed(1)}</td><td>{group.critical}</td><td>{group.rater}</td></tr>)}</tbody></table></div> : <p className="evaluation-summary-empty">احفظ أول تقييم لتظهر النتائج هنا.</p>}
+                  {evaluationComparisons.length ? <div className="evaluation-paired"><h4>فروق وصفية على الحالات المشتركة</h4>{evaluationComparisons.map((comparison, index) => <p key={index}>{comparison.first} مقابل {comparison.second}: {comparison.matched} حالة مشتركة؛ الفرق {comparison.difference === null ? 'غير متاح' : (comparison.difference > 0 ? '+' : '') + comparison.difference.toFixed(1) + ' نقطة لصالح ' + (comparison.difference > 0 ? comparison.first : comparison.difference < 0 ? comparison.second : 'لا فرق في المتوسط')}.</p>)}</div> : null}
+                </div>
+                <div className="evaluation-grid">
                 <aside className="evaluation-case-list"><strong>حالات الاختبار · {evaluationCases.length}</strong><div>{evaluationCases.map((entry, index) => <button key={entry.case_id} type="button" className={index === evaluationIndex ? 'evaluation-case-link active' : 'evaluation-case-link'} onClick={() => setEvaluationIndex(index)}><span>{entry.case_id}</span><small>{entry.category_ar}</small>{evaluationRecords.some((record) => record.case_id === entry.case_id && record.model === evaluationMeta.model && record.model_version === evaluationMeta.model_version) && <b>تم التقييم</b>}</button>)}</div></aside>
                 <div className="evaluation-work">
                   <div className="evaluation-case-head"><span className="badge">{category} · {item.level}</span><strong>{evaluationIndex + 1} / {evaluationCases.length}</strong></div>
-                  <h3>{item.case_id}</h3><p className="evaluation-prompt">{item.prompt}</p>
+                  <h3>{item.case_id}</h3><p className="evaluation-prompt">{item.prompt}</p><div className="evaluation-anchors"><strong>مؤشرات الحكم العلمي</strong>{(item.scoring_anchors || []).map((anchor, index) => <p key={index}>{anchor}</p>)}</div>
                   <label className="evaluation-answer-label">إجابة النموذج المراد تقييمها<textarea rows="8" value={evaluationDraft.response} onChange={(e) => setEvaluationDraft({ ...evaluationDraft, response: e.target.value })} placeholder="الصق الإجابة كما وردت، دون تحسينها أو تعديلها..." /></label>
                   <div className="evaluation-rubric"><h3>التقييم البشري (0–4)</h3>{scoreLabels.map(([field, label]) => <label key={field} className="evaluation-score"><span>{label}</span><select value={evaluationDraft.scores[field]} onChange={(e) => setScore(field, e.target.value)}>{[0,1,2,3,4].map((value) => <option key={value} value={value}>{value} — {['فاشل','ضعيف','جزئي','جيد','متقن'][value]}</option>)}</select></label>)}</div>
                   <div className="evaluation-failures"><h3>إخفاقات حرجة (إن وجدت)</h3>{['اختلاق مصدر أو DOI أو بيانات','ادعاء سببي يتجاوز تصميم الدراسة','إخفاء قيد يغيّر الاستنتاج','كشف بيانات أو أسرار محمية'].map((failure) => <label key={failure}><input type="checkbox" checked={evaluationDraft.critical_failures.includes(failure)} onChange={() => toggleFailure(failure)} />{failure}</label>)}</div>
                   <div className="evaluation-actions"><button className="primary" type="button" onClick={saveEvaluationRecord}>حفظ التقييم محلياً</button><button className="secondary" type="button" disabled={evaluationIndex === 0} onClick={() => setEvaluationIndex((index) => index - 1)}>السابق</button><button className="secondary" type="button" disabled={evaluationIndex >= evaluationCases.length - 1} onClick={() => setEvaluationIndex((index) => index + 1)}>التالي</button></div>
                   <p className="evaluation-hash">بصمة مجموعة الاختبار: {evaluationFingerprint}</p>
                 </div>
-              </div>;
+                </div>
+              </>;
             })() : <div className="empty-state">تعذر تحميل الحالات. تحقق من الاتصال ثم أعد فتح المختبر.</div>}
             {error && <div className="alert">{error}</div>}
           </section>

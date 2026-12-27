@@ -55,7 +55,6 @@ jobs:
           cases = load_cases()
           print(f"case_count={len(cases)}")
           print(f"sha256={dataset_fingerprint(cases)}")
-          print("SIEL dataset structure: valid")
           PY
 
       - name: Check Python dependency consistency

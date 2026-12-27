@@ -64,7 +64,7 @@ export default function App() {
   });
   const [evaluationCriticalFailures, setEvaluationCriticalFailures] = useState('');
   const [evaluationResults, setEvaluationResults] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('research-os-evaluation-results-v1') || '[]'); }
+    try { const stored = JSON.parse(localStorage.getItem('research-os-evaluation-results-v1') || '[]'); return Array.isArray(stored) ? stored : []; }
     catch { return []; }
   });
   const [evaluationLoading, setEvaluationLoading] = useState(false);
@@ -637,13 +637,13 @@ export default function App() {
                 <article className="evaluation-card">
                   <div className="evaluation-controls">
                     <label>مجال الاختبار
-                      <select value={evaluationCategory} onChange={(event) => { setEvaluationCategory(event.target.value); setEvaluationSelectedCaseId(''); }}>
+                      <select value={evaluationCategory} onChange={(event) => { setEvaluationCategory(event.target.value); setEvaluationSelectedCaseId(''); setEvaluationResponse(''); setEvaluationCriticalFailures(''); setEvaluationScores({ scientific_accuracy: null, reasoning: null, methodological_rigor: null, uncertainty: null, integrity: null }); }}>
                         <option value="all">جميع المجالات</option>
                         {[...new Map(evaluationCases.map((item) => [item.category, item.category_ar])).entries()].map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                       </select>
                     </label>
                     <label>الحالة
-                      <select value={activeEvaluationCase?.case_id || ''} onChange={(event) => setEvaluationSelectedCaseId(event.target.value)}>
+                      <select value={activeEvaluationCase?.case_id || ''} onChange={(event) => { setEvaluationSelectedCaseId(event.target.value); setEvaluationResponse(''); setEvaluationCriticalFailures(''); setEvaluationScores({ scientific_accuracy: null, reasoning: null, methodological_rigor: null, uncertainty: null, integrity: null }); }}>
                         {filteredEvaluationCases.map((item) => <option key={item.case_id} value={item.case_id}>{item.case_id} · {item.level}</option>)}
                       </select>
                     </label>

@@ -2746,6 +2746,45 @@ async def send_ai_chat_message(
     }
 
 
+@app.post("/api/ai/chat")
+async def gemini_research_chat(
+    payload: GeminiChatRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, str]:
+    """Backward-compatible bounded chat endpoint for older clients."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(status_code=503, detail="AI assistant is not configured")
+    if sum(len(message.content) for message in payload.messages) > 16000:
+        raise HTTPException(status_code=413, detail="Conversation is too long")
+
+    contents = [
+        {"role": "model" if message.role == "assistant" else "user",
+         "parts": [{"text": message.content}]}
+        for message in payload.messages
+    ]
+    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+    system_instruction = (
+        "أنت مساعد بحث علمي داخل Research OS. أجب بالعربية افتراضياً، "
+        "وبمنهج نقدي دقيق. ميّز بين الحقائق والفرضيات والاستنتاجات، "
+        "ولا تختلق مصادر أو نتائج. لا تدّعِ أنك أجريت بحثاً أو تحققت من مصدر لم تفعل."
+    )
+    try:
+        answer = await _gemini_generate(api_key, model, contents, system_instruction)
+        return {"answer": answer, "model": model}
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        if status == 429:
+            raise HTTPException(status_code=429, detail="AI usage limit reached; try again later") from exc
+        if status in {401, 403, 404}:
+            raise HTTPException(status_code=502, detail="Gemini rejected the configured key or model") from exc
+        raise HTTPException(status_code=502, detail="AI provider is temporarily unavailable") from exc
+    except (httpx.TimeoutException, httpx.RequestError) as exc:
+        raise HTTPException(status_code=504, detail="AI provider timed out; try again") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail="AI provider returned an invalid response") from exc
+
+
 @app.get("/api/health")
 def health_check() -> Dict[str, str]:
     verify_database_connection()

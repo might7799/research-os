@@ -28,3 +28,8 @@ The current screen does not assess:
 - whether a source identifier, DOI, URL, page, or quotation has been independently verified.
 
 A future evidence appraisal workflow must capture these dimensions explicitly and preserve the source locator and excerpt used for each judgment. Do not convert this screen into a scientific conclusion without that additional review.
+
+
+## Decision and synthesis vocabulary
+
+The decision and synthesis pipeline uses `supporting_relation_recorded` when one or more linked evidence records are labelled as supporting and no conflict is detected. This is deliberately a record of the entered relation labels, not a finding that evidence supports the claim scientifically. It does not establish source authenticity, source-content verification, study independence, methodological quality, risk of bias, or evidential sufficiency. A missing source reference remains a traceability defect and must be surfaced separately; it must never be interpreted as verified support.

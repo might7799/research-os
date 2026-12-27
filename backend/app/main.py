@@ -2898,7 +2898,8 @@ def get_evaluation_cases(current_user: Dict[str, Any] = Depends(get_current_user
     cases = load_cases()
     return {
         "dataset_id": "research-os-siel-v1",
-        "version": "1.1.0",
+        "version": "1.0.0",
+        "rubric_version": SCORING_RUBRIC["version"],
         "case_count": len(cases),
         "scoring_rubric": SCORING_RUBRIC,
         "fingerprint_sha256": dataset_fingerprint(cases),

@@ -28,7 +28,7 @@ from app.agent_platform import (
     list_agents, list_task_events, list_tasks, seed_default_agents,
 )
 from app.auth import generate_api_token, hash_password, verify_password
-from app.config import APP_ENV, DATABASE_URL, PRODUCTION_ENVS
+from app.config import APP_ENV, DATABASE_URL, PRODUCTION_ENVS, PUBLIC_APP_URL
 from app.database import (
     DATABASE_ERRORS,
     get_connection,
@@ -3043,7 +3043,7 @@ def login(payload: LoginRequest) -> Dict[str, Any]:
 
 
 @app.post("/api/auth/password-reset/request")
-def request_password_reset(payload: PasswordResetRequest, request: Request) -> Dict[str, str]:
+def request_password_reset(payload: PasswordResetRequest) -> Dict[str, str]:
     generic = {"message": "If the email is registered, a password-reset link has been sent."}
     email = payload.email.strip().lower()
     if not email or len(email) > 254:
@@ -3059,7 +3059,7 @@ def request_password_reset(payload: PasswordResetRequest, request: Request) -> D
     if not api_key:
         raise HTTPException(status_code=503, detail="Password reset email is temporarily unavailable")
     reset_token = create_password_reset_token(user["username"], user["email"], user["password_hash"])
-    reset_url = str(request.base_url).rstrip("/") + "/?reset_token=" + quote(reset_token, safe="")
+    reset_url = PUBLIC_APP_URL + "/?reset_token=" + quote(reset_token, safe="")
     sender = os.getenv("RESEND_FROM_EMAIL", "onboarding@resend.dev").strip()
     try:
         response = httpx.post(

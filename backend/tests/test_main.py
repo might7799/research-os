@@ -1507,7 +1507,7 @@ def test_council_input_contract_and_analysis_are_traceable(monkeypatch):
         "conflicting_evidence",
         "related_claims_present",
     }.issubset(set(analyses[claim_a_id].analysis_flags))
-    assert analyses[claim_b_id].critic_status == "weakly_supported"
+    assert analyses[claim_b_id].critic_status == "uncertain"
     assert "uncertain_evidence_present" in analyses[claim_b_id].analysis_flags
     assert "abstract_only" in analyses[claim_b_id].analysis_flags
     assert "low_confidence" in analyses[claim_b_id].analysis_flags

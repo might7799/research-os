@@ -33,7 +33,7 @@ class FakeConnection(AbstractContextManager):
             return FakeCursor(
                 [{"column_name": name} for name in self.existing_columns.get(table_name, set())]
             )
-        if normalized.startswith("CREATE TABLE") or normalized.startswith("CREATE INDEX"):
+        if normalized.startswith("CREATE TABLE") or normalized.startswith("CREATE INDEX") or normalized.startswith("ALTER TABLE"):
             self.created.append(normalized)
             return FakeCursor([])
         raise AssertionError(f"Unexpected SQL in migration test: {normalized}")
@@ -76,6 +76,15 @@ def test_migration_creates_all_nine_missing_tables_without_altering_existing(mon
     }
     assert "REFERENCES users(id)" in connection.created[1]
     assert "REFERENCES research_workspaces(id)" in connection.created[2]
+
+
+def test_migration_adds_archived_column_to_legacy_sessions_table(monkeypatch):
+    legacy_columns = set(migrations.REQUIRED_COLUMNS["ai_chat_sessions"])
+    connection = FakeConnection(existing_tables={"users", "ai_chat_sessions"}, existing_columns={"users": migrations.REQUIRED_COLUMNS["users"], "ai_chat_sessions": legacy_columns})
+    monkeypatch.setattr(migrations, "get_connection", lambda: connection)
+    monkeypatch.setattr(migrations, "verify_database_connection", lambda: None)
+    migrations.migrate_postgres_schema()
+    assert any(statement.startswith("ALTER TABLE ai_chat_sessions ADD COLUMN IF NOT EXISTS archived") for statement in connection.created)
 
 
 def test_migration_stops_before_ddl_when_existing_table_is_incomplete(monkeypatch):

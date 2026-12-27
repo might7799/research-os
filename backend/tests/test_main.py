@@ -2375,7 +2375,7 @@ def test_synthesis_is_deterministic_conservative_traceable_and_isolated():
     assert "structural_assessment_only" in syntheses[empty_id]["limitations"]
     assert "لا تتوفر أدلة مرتبطة" in syntheses[empty_id]["synthesis_statement"]
     assert syntheses[support_id]["synthesis_status"] == "supporting_relation_recorded"
-    assert "ليس إثباتًا علميًا" in syntheses[support_id]["synthesis_statement"]
+    assert "لا يثبت صحة الادعاء أو جودة الأدلة" in syntheses[support_id]["synthesis_statement"]
     assert syntheses[uncertain_id]["synthesis_status"] == "unsupported"
     assert "uncertain_evidence_present" in syntheses[uncertain_id]["limitations"]
     assert syntheses[conflict_id]["synthesis_status"] == "supported_with_conflict"

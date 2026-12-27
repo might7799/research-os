@@ -1,6 +1,6 @@
 # Request-rate limiting
 
-Research OS applies process-local sliding-window limits to public POST endpoints
+In production, Research OS applies process-local sliding-window limits to public POST endpoints
 that can be abused for credential guessing, email flooding, emergency account
 recovery, or model-provider quota consumption.
 
@@ -13,7 +13,7 @@ recovery, or model-provider quota consumption.
 | Emergency owner recovery | 2 | 1 hour |
 | AI chat endpoints | 12 | 10 minutes |
 
-The limiter keys requests by the ASGI client's peer IP and returns HTTP 429 with
+Set `RESEARCH_OS_RATE_LIMIT_ENABLED=1` to enable the middleware explicitly in a non-production environment; it is enabled by default when `APP_ENV=production` (or `prod`). Set it to `0` only for controlled local testing. The limiter keys requests by the ASGI client's peer IP and returns HTTP 429 with
 a `Retry-After` header when the limit is exceeded. It does not inspect or log
 credentials, email addresses, request bodies, or authorization tokens.
 

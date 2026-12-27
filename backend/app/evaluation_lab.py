@@ -134,6 +134,111 @@ def paired_comparison(rows_a, rows_b, cases=None) -> dict[str, Any]:
     }
 
 
+
+def quadratic_weighted_cohen_kappa(scores_a: list[int], scores_b: list[int]) -> dict[str, Any]:
+    """Return quadratic-weighted Cohen's kappa for paired ordinal 0–4 ratings."""
+    if len(scores_a) != len(scores_b) or not scores_a:
+        raise EvaluationDataError("Paired rating lists must be non-empty and equal in length")
+    for value in [*scores_a, *scores_b]:
+        if isinstance(value, bool) or not isinstance(value, int) or value not in range(5):
+            raise EvaluationDataError("Ordinal agreement scores must be integers from 0 to 4")
+
+    n = len(scores_a)
+    observed = [[0 for _ in range(5)] for _ in range(5)]
+    marginal_a = [0] * 5
+    marginal_b = [0] * 5
+    exact = 0
+    for a, b in zip(scores_a, scores_b):
+        observed[a][b] += 1
+        marginal_a[a] += 1
+        marginal_b[b] += 1
+        exact += int(a == b)
+
+    denominator = (5 - 1) ** 2
+    weights = [[((i - j) ** 2) / denominator for j in range(5)] for i in range(5)]
+    observed_disagreement = sum(
+        (observed[i][j] / n) * weights[i][j]
+        for i in range(5) for j in range(5)
+    )
+    expected_disagreement = sum(
+        ((marginal_a[i] / n) * (marginal_b[j] / n)) * weights[i][j]
+        for i in range(5) for j in range(5)
+    )
+    kappa = (
+        None if expected_disagreement == 0
+        else 1 - observed_disagreement / expected_disagreement
+    )
+    return {
+        "n": n,
+        "exact_agreement": round(exact / n, 4),
+        "quadratic_weighted_cohen_kappa": None if kappa is None else round(kappa, 4),
+        "status": "undefined_zero_expected_disagreement" if kappa is None else "estimated",
+    }
+
+
+def inter_rater_agreement(
+    rows: Iterable[dict[str, Any]], rater_a: str, rater_b: str, cases=None
+) -> dict[str, Any]:
+    """Compare two raters on the exact same model output and ordinal scale."""
+    if not rater_a or not rater_b or rater_a == rater_b:
+        raise EvaluationDataError("Two distinct, non-empty rater IDs are required")
+    case_list = cases if cases is not None else load_cases()
+    data = validate_records(rows, case_list, require_scores=True)
+
+    def output_key(row):
+        return (
+            row["provider"], row["model"], row["model_version"],
+            row["prompt_version"], row["run_id"], row["case_id"],
+        )
+
+    selected = [row for row in data if row.get("rater_id") in {rater_a, rater_b}]
+    indexed = {rater_a: {}, rater_b: {}}
+    for row in selected:
+        rater = row.get("rater_id")
+        key = output_key(row)
+        if key in indexed[rater]:
+            raise EvaluationDataError("Duplicate rating for the same output and rater")
+        indexed[rater][key] = row
+
+    shared = sorted(set(indexed[rater_a]) & set(indexed[rater_b]))
+    if not shared:
+        raise EvaluationDataError("No identical model outputs are rated by both raters")
+
+    for key in shared:
+        left, right = indexed[rater_a][key], indexed[rater_b][key]
+        if left["response"] != right["response"]:
+            raise EvaluationDataError(
+                "Raters must score the exact same response for a matched model output"
+            )
+        left_fp = left.get("dataset_fingerprint_sha256")
+        right_fp = right.get("dataset_fingerprint_sha256")
+        if left_fp and right_fp and left_fp != right_fp:
+            raise EvaluationDataError("Dataset fingerprints differ between raters")
+
+    dimensions = {}
+    for field in SCORE_FIELDS:
+        left_scores = [indexed[rater_a][key]["scores"][field] for key in shared]
+        right_scores = [indexed[rater_b][key]["scores"][field] for key in shared]
+        if any(not isinstance(value, int) or isinstance(value, bool) for value in left_scores + right_scores):
+            raise EvaluationDataError("Inter-rater ordinal scores must be integers from 0 to 4")
+        dimensions[field] = quadratic_weighted_cohen_kappa(left_scores, right_scores)
+
+    return {
+        "dataset_id": "research-os-siel-v1",
+        "rater_a": rater_a,
+        "rater_b": rater_b,
+        "matched_outputs": len(shared),
+        "unmatched_rater_a": len(set(indexed[rater_a]) - set(indexed[rater_b])),
+        "unmatched_rater_b": len(set(indexed[rater_b]) - set(indexed[rater_a])),
+        "dimensions": dimensions,
+        "interpretation_warning": (
+            "Agreement estimates are descriptive point estimates. Kappa may be undefined "
+            "when expected disagreement is zero. No confidence intervals or claims of "
+            "rater reliability are produced; interpret with sample size and case mix."
+        ),
+    }
+
+
 def load_jsonl(path: str | Path) -> list[dict[str, Any]]:
     rows = []
     for line_no, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):

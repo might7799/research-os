@@ -3169,10 +3169,12 @@ def test_password_reset_email_flow_rotates_password_and_invalidates_old_session(
         return FakeResendResponse()
 
     monkeypatch.setenv("RESEND_API_KEY", "test-resend-key")
+    monkeypatch.setattr(main_module, "PUBLIC_APP_URL", "https://research-os.example")
     monkeypatch.setattr(main_module.httpx, "post", fake_resend)
     requested = client.post("/api/auth/password-reset/request", json={"email": email})
     assert requested.status_code == 200
-    assert "reset_token=" in sent["html"]
+    assert "https://research-os.example/?reset_token=" in sent["html"]
+    assert "testserver" not in sent["html"]
     encoded_token = re.search(r"reset_token=([^\"]+)", sent["html"]).group(1)
     reset_token = unquote(encoded_token)
 
@@ -3216,6 +3218,52 @@ def test_password_reset_request_does_not_disclose_unknown_email(monkeypatch):
     assert response.json() == {
         "message": "If the email is registered, a password-reset link has been sent."
     }
+
+
+def test_password_reset_request_returns_generic_response_when_email_delivery_is_unconfigured(monkeypatch):
+    username, email = unique_identity("password_reset_unconfigured")
+    registered = client.post(
+        "/api/auth/register",
+        json={"username": username, "email": email, "password": "StrongPass123!"},
+    )
+    assert registered.status_code == 201
+
+    monkeypatch.delenv("RESEND_API_KEY", raising=False)
+    known = client.post("/api/auth/password-reset/request", json={"email": email})
+    unknown = client.post(
+        "/api/auth/password-reset/request",
+        json={"email": "not-registered-unconfigured@example.com"},
+    )
+    expected = {
+        "message": "If the email is registered, a password-reset link has been sent."
+    }
+    assert known.status_code == unknown.status_code == 200
+    assert known.json() == unknown.json() == expected
+
+
+def test_agent_task_queue_is_bounded_per_account():
+    username, email = unique_identity("agent_task_limit")
+    registered = client.post(
+        "/api/auth/register",
+        json={"username": username, "email": email, "password": "StrongPass123!"},
+    )
+    headers = {"Authorization": f"Bearer {registered.json()['token']}"}
+
+    for index in range(5):
+        response = client.post(
+            "/api/agent-tasks",
+            headers=headers,
+            json={"objective": f"Bounded queue task {index}"},
+        )
+        assert response.status_code == 202
+
+    rejected = client.post(
+        "/api/agent-tasks",
+        headers=headers,
+        json={"objective": "Sixth queued task"},
+    )
+    assert rejected.status_code == 422
+    assert "5 queued or running tasks" in rejected.json()["detail"]
 
 
 def test_password_reset_rejects_expired_or_invalid_tokens():

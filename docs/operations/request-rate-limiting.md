@@ -13,9 +13,13 @@ recovery, or model-provider quota consumption.
 | Emergency owner recovery | 2 | 1 hour |
 | AI chat endpoints | 12 | 10 minutes |
 
-Set `RESEARCH_OS_RATE_LIMIT_ENABLED=1` to enable the middleware explicitly in a non-production environment; it is enabled by default when `APP_ENV=production` (or `prod`) or when the configured database URL is PostgreSQL. Set it to `0` only for controlled local testing. The limiter keys requests by the ASGI client's peer IP and returns HTTP 429 with
-a `Retry-After` header when the limit is exceeded. It does not inspect or log
-credentials, email addresses, request bodies, or authorization tokens.
+Set `RESEARCH_OS_RATE_LIMIT_ENABLED=1` to enable the middleware explicitly in a non-production environment; it is enabled by default when `APP_ENV=production` (or `prod`) or when the configured database URL is PostgreSQL. Set it to `0` only for controlled local testing. The limiter returns HTTP 429 with a `Retry-After` header when the limit is exceeded. It does not inspect or log credentials, email addresses, request bodies, or authorization tokens.
+
+## Client IP and Railway ingress
+
+For public requests received through Railway's HTTP edge, the limiter uses a single valid `X-Real-IP` header. Railway documents that its public edge overwrites this header with the visitor IP, replacing a caller-supplied value. If the header is missing, malformed, or duplicated, the middleware falls back to the ASGI socket peer address. It does not trust `X-Forwarded-For`.
+
+**Trust boundary:** requests sent directly over Railway private networking bypass the public edge and its header sanitization. A service in the same project and environment could therefore supply its own `X-Real-IP`. This approach assumes no untrusted HTTP service or TCP proxy is allowed to reach this app privately. Reassess the trust model before adding any such service or access path.
 
 ## Password-reset link origin
 
@@ -27,13 +31,4 @@ The recovery endpoint requires both `RESEARCH_OS_ACCOUNT_RECOVERY_KEY` (at least
 
 ## Deployment limitation
 
-The limiter is intentionally dependency-free and process-local. It is suitable
-only as a first protective layer while the application runs as one replica.
-Counters are reset when the process restarts and are not shared between replicas.
-Before enabling multiple replicas, replace it with an atomic shared-store limiter
-(e.g. PostgreSQL-backed counters or a managed Redis service); do not describe this
-implementation as distributed protection.
-
-The ASGI server must supply a trustworthy client address. Do not add application
-logic that blindly trusts arbitrary `X-Forwarded-For` headers. Verify the hosting
-proxy's forwarded-header configuration before relying on IP-specific enforcement.
+The limiter is intentionally dependency-free and process-local. Counters are reset when the process restarts and are not shared between replicas. Before enabling multiple replicas, replace it with an atomic shared-store limiter (e.g. PostgreSQL-backed counters or a managed Redis service); do not describe this implementation as distributed protection.

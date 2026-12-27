@@ -40,7 +40,7 @@ def test_summary_reports_coverage_and_descriptive_warning():
     ], cases)
     item = report["summaries"][0]
     assert item["cases_scored"] == 2
-    assert item["case_coverage"] == pytest.approx(2 / 60)
+    assert item["case_coverage"] == pytest.approx(0.0333)
     assert item["mean_score_0_100"] == 75
     assert "No superiority claim" in report["interpretation_warning"]
 

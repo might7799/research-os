@@ -57,6 +57,21 @@ jobs:
           print(f"sha256={dataset_fingerprint(cases)}")
           PY
 
+      - name: Run deterministic SIEL content-gap audit
+        id: quality_audit
+        run: |
+          python -m app.evaluation_audit \
+            --json-output "$RUNNER_TEMP/siel-gap-audit.json" \
+            --markdown-output "$RUNNER_TEMP/siel-gap-audit.md"
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          path = os.path.join(os.environ["RUNNER_TEMP"], "siel-gap-audit.json")
+          report = json.load(open(path, encoding="utf-8"))
+          findings = report["findings"]
+          print(f"finding_count={len(findings)}")
+          print(f"high_count={sum(item['severity'] == 'high' for item in findings)}")
+          PY
+
       - name: Check Python dependency consistency
         id: dependency_check
         run: python -m pip check
@@ -95,6 +110,9 @@ jobs:
           DATASET_CHECK: ${{ steps.dataset.outcome }}
           DATASET_CASE_COUNT: ${{ steps.dataset.outputs.case_count }}
           DATASET_SHA256: ${{ steps.dataset.outputs.sha256 }}
+          QUALITY_AUDIT: ${{ steps.quality_audit.outcome }}
+          QUALITY_FINDINGS: ${{ steps.quality_audit.outputs.finding_count }}
+          QUALITY_HIGH: ${{ steps.quality_audit.outputs.high_count }}
           DEPENDENCY_CHECK: ${{ steps.dependency_check.outcome }}
           FRONTEND_TESTS: ${{ steps.frontend_tests.outcome }}
           FRONTEND_BUILD: ${{ steps.frontend_build.outcome }}
@@ -111,6 +129,8 @@ jobs:
             echo "- SIEL dataset integrity: $DATASET_CHECK"
             echo "- SIEL cases: ${DATASET_CASE_COUNT:-unavailable}"
             echo "- SIEL SHA-256: ${DATASET_SHA256:-unavailable}"
+            echo "- SIEL content-gap audit: $QUALITY_AUDIT"
+            echo "- SIEL findings: ${QUALITY_FINDINGS:-unavailable} (high: ${QUALITY_HIGH:-unavailable})"
             echo "- Python dependencies: $DEPENDENCY_CHECK"
             echo "- Frontend tests: $FRONTEND_TESTS"
             echo "- Frontend build: $FRONTEND_BUILD"
@@ -120,12 +140,18 @@ jobs:
             echo "No model/API calls, production database access, deployment, or repository mutation are performed."
           } > "$report"
           cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f "$RUNNER_TEMP/siel-gap-audit.md" ]; then
+            cat "$RUNNER_TEMP/siel-gap-audit.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Store maintenance report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: research-os-maintenance-report-${{ github.run_number }}
-          path: ${{ runner.temp }}/research-os-maintenance-report.md
+          path: |
+            ${{ runner.temp }}/research-os-maintenance-report.md
+            ${{ runner.temp }}/siel-gap-audit.md
+            ${{ runner.temp }}/siel-gap-audit.json
           if-no-files-found: warn
           retention-days: 30

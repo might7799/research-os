@@ -1,6 +1,6 @@
 # Request-rate limiting
 
-In production, Research OS applies process-local sliding-window limits to public POST endpoints
+In production, Research OS applies process-local sliding-window limits to public search and selected POST endpoints
 that can be abused for credential guessing, email flooding, emergency account
 recovery, or model-provider quota consumption.
 
@@ -12,6 +12,8 @@ recovery, or model-provider quota consumption.
 | Password-reset confirmation | 8 | 15 minutes |
 | Emergency owner recovery | 2 | 1 hour |
 | AI chat endpoints | 12 | 10 minutes |
+| Agent-task creation | 5 | 10 minutes |
+| Public search | 20 | 10 minutes |
 
 Set `RESEARCH_OS_RATE_LIMIT_ENABLED=1` to enable the middleware explicitly in a non-production environment; it is enabled by default when `APP_ENV=production` (or `prod`) or when the configured database URL is PostgreSQL. Set it to `0` only for controlled local testing. The limiter returns HTTP 429 with a `Retry-After` header when the limit is exceeded. It does not inspect or log credentials, email addresses, request bodies, or authorization tokens.
 
@@ -28,6 +30,14 @@ Password-reset URLs are built from the configured `PUBLIC_APP_URL`, never from t
 ## Emergency owner recovery
 
 The recovery endpoint requires both `RESEARCH_OS_ACCOUNT_RECOVERY_KEY` (at least 32 characters) and `RESEARCH_OS_ACCOUNT_RECOVERY_EXPIRES_AT` (an ISO-8601 timestamp with an explicit UTC offset). The expiry must be in the future and no more than 15 minutes away. Configure both only for an emergency, perform the recovery, then immediately remove both Railway variables. The endpoint remains unavailable when either value is absent, malformed, or expired.
+
+## Agent-task queue bound
+
+Each account may have at most five tasks in `queued` or `running` state. This bounds ordinary backlog growth, but the count check is not a globally atomic quota under concurrent writes. The IP limiter is an additional layer, not a substitute for a transactional quota if multiple app replicas or workers are introduced.
+
+## Password-reset response behavior
+
+Password-reset requests return the same generic response for unknown accounts, unconfigured email delivery, and provider delivery failures. A configured Resend provider is still required for actual email delivery; delivery errors are logged server-side without exposing account existence to the caller.
 
 ## Deployment limitation
 

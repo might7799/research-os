@@ -106,3 +106,77 @@ def test_execute_task_returns_answer_and_provider_usage_metadata():
     assert result["answer"] == "الاعتراض الأقوى هو تحيز الاختيار."
     assert result["provider"] == "gemini"
     assert result["usage"]["total_tokens"] == 150
+
+
+def test_orchestrator_runs_bounded_role_reviews_then_synthesizes_without_claiming_independence():
+    class FakeProvider:
+        def __init__(self):
+            self.calls = []
+
+        async def generate(self, prompt, system_instruction, max_output_tokens=1200):
+            self.calls.append({
+                "prompt": prompt,
+                "instruction": system_instruction,
+                "max_output_tokens": max_output_tokens,
+            })
+            if "أنت الآن المراجع المنهجي" in prompt:
+                text = "مراجعة منهجية: وحدة التخصيص غير واضحة."
+            elif "أنت الآن المراجع النقدي المضاد" in prompt:
+                text = "مراجعة مضادة: قد يفسر الانتقاء النتيجة."
+            else:
+                text = "التركيب: يلزم تحديد وحدة التخصيص واختبار الانتقاء."
+            return GenerationResult(
+                text=text, provider="gemini", model="same-model",
+                input_tokens=100, output_tokens=50, total_tokens=150,
+            )
+
+    provider = FakeProvider()
+    task = {
+        "agent_id": "research_orchestrator",
+        "task_type": "research_design",
+        "objective": "قيّم تصميم دراسة تعليمية عنقودية.",
+        "context": {"clusters": 12, "students_per_cluster": 30},
+    }
+    result = asyncio.run(execute_task(task, provider))
+
+    assert len(provider.calls) == 3
+    assert [call["max_output_tokens"] for call in provider.calls] == [1000, 1000, 1600]
+    assert "مراجع منهجي مستقل" in provider.calls[0]["instruction"]
+    assert "مراجع نقدي مضاد" in provider.calls[1]["instruction"]
+    assert "تقريرا المراجعة" in provider.calls[2]["prompt"]
+    assert result["answer"].startswith("التركيب")
+    assert result["usage"] == {
+        "input_tokens": 300, "output_tokens": 150, "total_tokens": 450,
+    }
+    collaboration = result["collaboration"]
+    assert collaboration["provider_count"] == 1
+    assert collaboration["model_count"] == 1
+    assert collaboration["maximum_generation_calls"] == 3
+    assert "not independent-model" in collaboration["independence_limit"]
+    assert [item["agent_id"] for item in collaboration["passes"]] == [
+        "methodological_reviewer", "adversarial_reviewer", "research_orchestrator",
+    ]
+
+
+def test_orchestrator_does_not_synthesize_if_a_review_pass_fails():
+    class FailingProvider:
+        def __init__(self):
+            self.calls = 0
+
+        async def generate(self, prompt, system_instruction, max_output_tokens=1200):
+            self.calls += 1
+            if self.calls == 2:
+                raise ProviderError("provider_rate_limited", "limited", True)
+            return GenerationResult("تقرير", "gemini", "same-model", 10, 5, 15)
+
+    provider = FailingProvider()
+    task = {
+        "agent_id": "research_orchestrator",
+        "task_type": "general_research",
+        "objective": "اختبر ادعاءً بحثياً.",
+        "context": {},
+    }
+    with pytest.raises(ProviderError) as caught:
+        asyncio.run(execute_task(task, provider))
+    assert caught.value.code == "provider_rate_limited"
+    assert provider.calls == 2

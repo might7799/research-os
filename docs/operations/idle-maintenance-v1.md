@@ -13,12 +13,12 @@ This workflow gives Research OS a small, scheduled maintenance cycle while its o
 ## Checks performed
 
 1. Backend regression tests.
-2. SIEL dataset structural validation and SHA-256 fingerprint.
+2. SIEL dataset structural validation and SHA-256 fingerprint.\n3. Deterministic SIEL content-gap audit (duplicate prompts, category counts, source/answer-key coverage, generic critical-failure reuse, scoring-anchor coverage, and synthetic provenance).
 3. Python dependency consistency (`pip check`).
 4. Frontend unit tests.
 5. Frontend production build.
 6. Git whitespace/error check.
-7. A Markdown report containing the commit, timestamp, check outcomes, dataset count, and fingerprint.
+7. A Markdown maintenance report and separate JSON/Markdown SIEL gap-audit reports, retained as workflow artifacts for 30 days.
 
 The report is uploaded as a workflow artifact and also written to the GitHub Actions run summary.
 
@@ -35,4 +35,4 @@ A failed check is recorded in the run and report. It requires review and a separ
 
 ## What this does not do
 
-It does not keep a worker running continuously, perform background research, learn new scientific facts, or autonomously improve the application. It is a scheduled audit. Future research-discovery or agent-execution cycles must be designed separately with explicit resource limits, provenance, approval gates, and a verified no-cost execution path.
+It does not keep a worker running continuously, perform background literature research, learn new scientific facts, or autonomously improve the application. The SIEL gap audit is deterministic and does not generate answer keys or claim scientific validity. It is a scheduled audit. Future research-discovery or agent-execution cycles must be designed separately with explicit resource limits, provenance, approval gates, and a verified no-cost execution path.

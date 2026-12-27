@@ -109,6 +109,11 @@ def create_task(user_id: int, agent_id: str, task_type: str, objective: str,
                     raise IdempotencyConflict("Idempotency key was already used for a different task")
                 return existing
 
+        if getattr(conn, "is_postgresql", False):
+            # Serialize concurrent submissions for the same account before
+            # checking the active queue bound.
+            conn.execute("SELECT id FROM users WHERE id = ? FOR UPDATE", (user_id,)).fetchone()
+
         active_count = conn.execute(
             """SELECT COUNT(*) AS active_count FROM agent_tasks
                WHERE user_id = ? AND status IN ('queued', 'running')""",

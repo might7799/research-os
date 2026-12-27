@@ -99,4 +99,4 @@ def decode_password_reset_token(token: str) -> dict:
 
 
 def verify_password_reset_fingerprint(password_hash: str, fingerprint: str) -> bool:
-    return hmac.compare_digest(_password_fingerprint(password_hash), fingerprint)
+    return hmac.compare_digest(password_fingerprint(password_hash), fingerprint)

@@ -66,7 +66,7 @@ configured_origins = [
 ]
 rate_limit_enabled = os.getenv(
     "RESEARCH_OS_RATE_LIMIT_ENABLED",
-    "1" if APP_ENV in PRODUCTION_ENVS else "0",
+    "1" if APP_ENV in PRODUCTION_ENVS or DATABASE_URL.startswith("postgresql://") else "0",
 ).strip().lower() in {"1", "true", "yes"}
 if rate_limit_enabled:
     app.add_middleware(SensitiveRouteRateLimitMiddleware)

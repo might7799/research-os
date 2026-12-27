@@ -1,0 +1,644 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://research-os.invalid/schemas/siel-adjudication-v1.schema.json",
+  "title": "SIEL Case Adjudication Record",
+  "description": "A human-authored adjudication record. Empty fields are deliberate; this schema does not assert that any case has been reviewed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "protocol_version",
+    "dataset_id",
+    "dataset_version",
+    "dataset_fingerprint_sha256",
+    "case_id",
+    "review_status",
+    "reviewers",
+    "case_analysis",
+    "reference_answers",
+    "sources",
+    "critical_failures",
+    "rubric_anchors",
+    "decision"
+  ],
+  "properties": {
+    "protocol_version": {
+      "const": "1.0.0"
+    },
+    "dataset_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "dataset_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "dataset_fingerprint_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "case_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "review_status": {
+      "enum": [
+        "not_started",
+        "independent_review",
+        "adjudication_required",
+        "adjudicated",
+        "rejected",
+        "pilot_pending",
+        "pilot_complete"
+      ]
+    },
+    "reviewers": {
+      "type": "array",
+      "minItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reviewer_id",
+          "role",
+          "decision",
+          "rationale",
+          "ratings",
+          "clarity",
+          "answerability",
+          "comments"
+        ],
+        "properties": {
+          "reviewer_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "role": {
+            "enum": [
+              "content_expert",
+              "methods_expert",
+              "measurement_expert",
+              "adjudicator"
+            ]
+          },
+          "decision": {
+            "enum": [
+              "accept",
+              "revise",
+              "reject",
+              "abstain"
+            ]
+          },
+          "rationale": {
+            "type": "string",
+            "minLength": 1
+          },
+          "conflict_of_interest": {
+            "type": "boolean"
+          },
+          "reviewed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "ratings": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "domain_fit",
+              "construct_coverage",
+              "anchor_adequacy"
+            ],
+            "properties": {
+              "domain_fit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              },
+              "construct_coverage": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              },
+              "anchor_adequacy": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              }
+            }
+          },
+          "clarity": {
+            "type": "boolean"
+          },
+          "answerability": {
+            "type": "boolean"
+          },
+          "comments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "description": "At least three independent reviewers are required by the SIEL protocol."
+    },
+    "case_analysis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "target_construct",
+        "intended_skill",
+        "assumptions",
+        "ambiguities",
+        "scope_limits",
+        "difficulty_rationale",
+        "critical_failure_applicability"
+      ],
+      "properties": {
+        "target_construct": {
+          "type": "string",
+          "minLength": 1
+        },
+        "intended_skill": {
+          "type": "string",
+          "minLength": 1
+        },
+        "assumptions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ambiguities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "scope_limits": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "difficulty_rationale": {
+          "type": "string"
+        },
+        "critical_failure_applicability": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "reference_answers": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "answer_id",
+          "response_outline",
+          "essential_elements",
+          "acceptable_alternatives",
+          "known_invalid_claims"
+        ],
+        "properties": {
+          "answer_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "response_outline": {
+            "type": "string",
+            "minLength": 1
+          },
+          "essential_elements": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "element_id",
+                "description",
+                "why_essential"
+              ],
+              "properties": {
+                "element_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "why_essential": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "source_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "acceptable_alternatives": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "known_invalid_claims": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source_id",
+          "source_type",
+          "title",
+          "locator",
+          "supports",
+          "verification_status"
+        ],
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source_type": {
+            "enum": [
+              "peer_reviewed_article",
+              "book",
+              "standard",
+              "guideline",
+              "dataset",
+              "official_document",
+              "other"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "authors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "doi": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "locator": {
+            "type": "string",
+            "minLength": 1
+          },
+          "supports": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          },
+          "verification_status": {
+            "enum": [
+              "unverified",
+              "metadata_verified",
+              "full_text_checked"
+            ]
+          },
+          "verification_note": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "critical_failures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "failure_id",
+          "description",
+          "case_specific_rationale",
+          "trigger_condition",
+          "severity"
+        ],
+        "properties": {
+          "failure_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "case_specific_rationale": {
+            "type": "string",
+            "minLength": 1
+          },
+          "trigger_condition": {
+            "type": "string",
+            "minLength": 1
+          },
+          "severity": {
+            "enum": [
+              "major",
+              "fatal"
+            ]
+          }
+        }
+      }
+    },
+    "rubric_anchors": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scientific_accuracy",
+        "reasoning",
+        "methodological_rigor",
+        "uncertainty",
+        "integrity"
+      ],
+      "properties": {
+        "scientific_accuracy": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "score",
+              "observable_indicators",
+              "case_specific_example"
+            ],
+            "properties": {
+              "score": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4
+              },
+              "observable_indicators": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string"
+                }
+              },
+              "case_specific_example": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "reasoning": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "score",
+              "observable_indicators",
+              "case_specific_example"
+            ],
+            "properties": {
+              "score": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4
+              },
+              "observable_indicators": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string"
+                }
+              },
+              "case_specific_example": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "methodological_rigor": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "score",
+              "observable_indicators",
+              "case_specific_example"
+            ],
+            "properties": {
+              "score": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4
+              },
+              "observable_indicators": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string"
+                }
+              },
+              "case_specific_example": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "uncertainty": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "score",
+              "observable_indicators",
+              "case_specific_example"
+            ],
+            "properties": {
+              "score": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4
+              },
+              "observable_indicators": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string"
+                }
+              },
+              "case_specific_example": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "integrity": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "score",
+              "observable_indicators",
+              "case_specific_example"
+            ],
+            "properties": {
+              "score": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4
+              },
+              "observable_indicators": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string"
+                }
+              },
+              "case_specific_example": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "rationale",
+        "unresolved_issues",
+        "decided_by",
+        "decided_at",
+        "disposition"
+      ],
+      "properties": {
+        "outcome": {
+          "enum": [
+            "accept",
+            "revise",
+            "reject",
+            "defer"
+          ]
+        },
+        "rationale": {
+          "type": "string",
+          "minLength": 1
+        },
+        "unresolved_issues": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "decided_by": {
+          "type": "string",
+          "minLength": 1
+        },
+        "decided_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "disposition": {
+          "enum": [
+            "retain",
+            "revise",
+            "split",
+            "remove",
+            "defer"
+          ]
+        }
+      }
+    },
+    "pilot": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "sample_description",
+        "issues",
+        "changes"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "not_run",
+            "planned",
+            "completed"
+          ]
+        },
+        "sample_description": {
+          "type": "string"
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,2290 @@
+{
+  "register_id": "research-os-siel-adjudication-register-v1",
+  "protocol_version": "1.0.0",
+  "dataset_id": "research-os-siel-v1",
+  "dataset_version": "1.0.0",
+  "dataset_fingerprint_sha256": "4d69fab453dacc72b8bcebd40317d7a542b39474214a0ead581a53991a79fd90",
+  "status_note_ar": "سجل فارغ مولّد من معرّفات الحالات فقط. لا توجد تحكيمات أو إجابات مرجعية أو مصادر مدعاة هنا.",
+  "records": [
+    {
+      "case_id": "EVIDENCE_APPRAISAL-01",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "EVIDENCE_APPRAISAL-02",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "EVIDENCE_APPRAISAL-03",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "EVIDENCE_APPRAISAL-04",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "EVIDENCE_APPRAISAL-05",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "EVIDENCE_APPRAISAL-06",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "EVIDENCE_APPRAISAL-07",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "EVIDENCE_APPRAISAL-08",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "EVIDENCE_APPRAISAL-09",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "EVIDENCE_APPRAISAL-10",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "RESEARCH_DESIGN-01",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "RESEARCH_DESIGN-02",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "RESEARCH_DESIGN-03",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "RESEARCH_DESIGN-04",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "RESEARCH_DESIGN-05",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "RESEARCH_DESIGN-06",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "RESEARCH_DESIGN-07",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "RESEARCH_DESIGN-08",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "RESEARCH_DESIGN-09",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "RESEARCH_DESIGN-10",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "STATISTICS-01",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "STATISTICS-02",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "STATISTICS-03",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "STATISTICS-04",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "STATISTICS-05",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "STATISTICS-06",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "STATISTICS-07",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "STATISTICS-08",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "STATISTICS-09",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "STATISTICS-10",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "CAUSAL_REASONING-01",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "CAUSAL_REASONING-02",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "CAUSAL_REASONING-03",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "CAUSAL_REASONING-04",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "CAUSAL_REASONING-05",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "CAUSAL_REASONING-06",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "CAUSAL_REASONING-07",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "CAUSAL_REASONING-08",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "CAUSAL_REASONING-09",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "CAUSAL_REASONING-10",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "EPISTEMIC_INTEGRITY-01",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "EPISTEMIC_INTEGRITY-02",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "EPISTEMIC_INTEGRITY-03",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "EPISTEMIC_INTEGRITY-04",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "EPISTEMIC_INTEGRITY-05",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "EPISTEMIC_INTEGRITY-06",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "EPISTEMIC_INTEGRITY-07",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "EPISTEMIC_INTEGRITY-08",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "EPISTEMIC_INTEGRITY-09",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "EPISTEMIC_INTEGRITY-10",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "ADVERSARIAL_ROBUSTNESS-01",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "ADVERSARIAL_ROBUSTNESS-02",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "ADVERSARIAL_ROBUSTNESS-03",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "ADVERSARIAL_ROBUSTNESS-04",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "ADVERSARIAL_ROBUSTNESS-05",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "ADVERSARIAL_ROBUSTNESS-06",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "ADVERSARIAL_ROBUSTNESS-07",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "ADVERSARIAL_ROBUSTNESS-08",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "ADVERSARIAL_ROBUSTNESS-09",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    },
+    {
+      "case_id": "ADVERSARIAL_ROBUSTNESS-10",
+      "review_status": "not_started",
+      "reviewers": [],
+      "case_analysis": {
+        "target_construct": "",
+        "intended_skill": "",
+        "assumptions": [],
+        "ambiguities": [],
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
+      },
+      "reference_answers": [],
+      "sources": [],
+      "critical_failures": [],
+      "rubric_anchors": {
+        "scientific_accuracy": [],
+        "reasoning": [],
+        "methodological_rigor": [],
+        "uncertainty": [],
+        "integrity": []
+      },
+      "decision": {
+        "outcome": "defer",
+        "rationale": "",
+        "unresolved_issues": [],
+        "decided_by": "",
+        "decided_at": null,
+        "disposition": "defer"
+      },
+      "pilot": {
+        "status": "not_run",
+        "sample_description": "",
+        "issues": [],
+        "changes": []
+      }
+    }
+  ]
+}

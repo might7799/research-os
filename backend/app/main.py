@@ -64,7 +64,12 @@ configured_origins = [
     for origin in os.getenv("CORS_ORIGINS", "").split(",")
     if origin.strip()
 ]
-app.add_middleware(SensitiveRouteRateLimitMiddleware)
+rate_limit_enabled = os.getenv(
+    "RESEARCH_OS_RATE_LIMIT_ENABLED",
+    "1" if APP_ENV in PRODUCTION_ENVS else "0",
+).strip().lower() in {"1", "true", "yes"}
+if rate_limit_enabled:
+    app.add_middleware(SensitiveRouteRateLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(dict.fromkeys([

@@ -159,3 +159,50 @@ def test_scoring_rubric_has_five_distinct_dimensions_and_five_ordinal_anchors_ea
         assert [level["score"] for level in dimension["levels"]] == [0, 1, 2, 3, 4]
         assert all(level["label_ar"] and level["anchor_ar"] for level in dimension["levels"])
     assert "ليست معياراً ذهبياً" in SCORING_RUBRIC["interpretation_note_ar"]
+
+
+
+def test_dataset_loader_rejects_inconsistent_category_counts(tmp_path):
+    import json
+
+    payload = {
+        "case_count": 1,
+        "categories": [{"id": "domain-a", "count": 2}],
+        "cases": [{
+            "case_id": "A-01", "category": "domain-a", "category_ar": "مجال",
+            "level": "متقدم", "prompt": "سؤال", "provenance": "حالة اصطناعية",
+            "scoring_anchors": ["عنصر متوقع"], "critical_failures": [],
+        }],
+    }
+    path = tmp_path / "cases.json"
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(EvaluationDataError, match="category counts"):
+        load_cases(path)
+
+
+def test_dataset_loader_rejects_missing_case_specific_anchor(tmp_path):
+    import json
+
+    payload = {
+        "case_count": 1,
+        "categories": [{"id": "domain-a", "count": 1}],
+        "cases": [{
+            "case_id": "A-01", "category": "domain-a", "category_ar": "مجال",
+            "level": "متقدم", "prompt": "سؤال", "provenance": "حالة اصطناعية",
+            "scoring_anchors": [], "critical_failures": [],
+        }],
+    }
+    path = tmp_path / "cases.json"
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(EvaluationDataError, match="scoring anchors"):
+        load_cases(path)
+
+
+def test_dataset_loader_rejects_non_object_case(tmp_path):
+    import json
+
+    payload = {"case_count": 1, "categories": [], "cases": [None]}
+    path = tmp_path / "cases.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(EvaluationDataError, match="must be an object"):
+        load_cases(path)

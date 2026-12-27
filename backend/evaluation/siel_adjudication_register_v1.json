@@ -15,7 +15,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -32,7 +34,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -50,7 +53,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -67,7 +72,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -85,7 +91,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -102,7 +110,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -120,7 +129,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -137,7 +148,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -155,7 +167,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -172,7 +186,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -190,7 +205,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -207,7 +224,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -225,7 +243,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -242,7 +262,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -260,7 +281,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -277,7 +300,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -295,7 +319,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -312,7 +338,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -330,7 +357,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -347,7 +376,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -365,7 +395,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -382,7 +414,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -400,7 +433,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -417,7 +452,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -435,7 +471,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -452,7 +490,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -470,7 +509,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -487,7 +528,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -505,7 +547,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -522,7 +566,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -540,7 +585,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -557,7 +604,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -575,7 +623,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -592,7 +642,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -610,7 +661,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -627,7 +680,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -645,7 +699,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -662,7 +718,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -680,7 +737,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -697,7 +756,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -715,7 +775,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -732,7 +794,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -750,7 +813,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -767,7 +832,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -785,7 +851,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -802,7 +870,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -820,7 +889,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -837,7 +908,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -855,7 +927,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -872,7 +946,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -890,7 +965,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -907,7 +984,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -925,7 +1003,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -942,7 +1022,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -960,7 +1041,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -977,7 +1060,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -995,7 +1079,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1012,7 +1098,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1030,7 +1117,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1047,7 +1136,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1065,7 +1155,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1082,7 +1174,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1100,7 +1193,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1117,7 +1212,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1135,7 +1231,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1152,7 +1250,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1170,7 +1269,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1187,7 +1288,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1205,7 +1307,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1222,7 +1326,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1240,7 +1345,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1257,7 +1364,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1275,7 +1383,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1292,7 +1402,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1310,7 +1421,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1327,7 +1440,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1345,7 +1459,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1362,7 +1478,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1380,7 +1497,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1397,7 +1516,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1415,7 +1535,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1432,7 +1554,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1450,7 +1573,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1467,7 +1592,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1485,7 +1611,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1502,7 +1630,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1520,7 +1649,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1537,7 +1668,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1555,7 +1687,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1572,7 +1706,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1590,7 +1725,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1607,7 +1744,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1625,7 +1763,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1642,7 +1782,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1660,7 +1801,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1677,7 +1820,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1695,7 +1839,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1712,7 +1858,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1730,7 +1877,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1747,7 +1896,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1765,7 +1915,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1782,7 +1934,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1800,7 +1953,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1817,7 +1972,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1835,7 +1991,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1852,7 +2010,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1870,7 +2029,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1887,7 +2048,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1905,7 +2067,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1922,7 +2086,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1940,7 +2105,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1957,7 +2124,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -1975,7 +2143,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -1992,7 +2162,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -2010,7 +2181,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -2027,7 +2200,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -2045,7 +2219,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -2062,7 +2238,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",
@@ -2080,7 +2257,9 @@
         "intended_skill": "",
         "assumptions": [],
         "ambiguities": [],
-        "scope_limits": []
+        "scope_limits": [],
+        "difficulty_rationale": "",
+        "critical_failure_applicability": []
       },
       "reference_answers": [],
       "sources": [],
@@ -2097,7 +2276,8 @@
         "rationale": "",
         "unresolved_issues": [],
         "decided_by": "",
-        "decided_at": null
+        "decided_at": null,
+        "disposition": "defer"
       },
       "pilot": {
         "status": "not_run",

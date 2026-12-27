@@ -6,6 +6,7 @@ application replicas.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import math
 import re
@@ -47,8 +48,27 @@ class SlidingWindowLimiter:
             return True, 0
 
 
+def _client_ip(scope) -> str:
+    """Use Railway's edge-sanitized X-Real-IP; otherwise fall back to the socket peer."""
+    real_ip_values = [
+        value for name, value in scope.get("headers", [])
+        if name.lower() == b"x-real-ip"
+    ]
+    if len(real_ip_values) == 1:
+        try:
+            candidate = real_ip_values[0].decode("ascii").strip()
+            return str(ipaddress.ip_address(candidate))
+        except (UnicodeDecodeError, ValueError):
+            pass
+
+    client = scope.get("client")
+    if client and client[0]:
+        return str(client[0])
+    return "unknown"
+
+
 class SensitiveRouteRateLimitMiddleware:
-    """Rate-limit selected POST endpoints by the ASGI client's IP address."""
+    """Rate-limit selected POST endpoints by the best available client IP."""
 
     _RULES = (
         (re.compile(r"^/api/auth/login$"), 8, 900),
@@ -76,8 +96,7 @@ class SensitiveRouteRateLimitMiddleware:
             return
 
         route_pattern, limit, window_seconds = rule
-        client = scope.get("client")
-        client_ip = client[0] if client and client[0] else "unknown"
+        client_ip = _client_ip(scope)
         allowed, retry_after = self.limiter.check(f"{route_pattern.pattern}:{client_ip}", limit, window_seconds)
         if not allowed:
             body = json.dumps(

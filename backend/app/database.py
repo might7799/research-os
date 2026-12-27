@@ -186,6 +186,14 @@ def init_db() -> None:
                 doi TEXT,
                 url TEXT,
                 excerpt TEXT,
+                source_page_start INTEGER,
+                source_page_end INTEGER,
+                source_section TEXT,
+                source_paragraph INTEGER,
+                source_locator TEXT,
+                source_location_status TEXT NOT NULL DEFAULT 'missing',
+                source_location_method TEXT,
+                source_location_recorded_at TEXT,
                 evidence_type TEXT NOT NULL,
                 relation TEXT NOT NULL,
                 confidence REAL,
@@ -195,6 +203,21 @@ def init_db() -> None:
             )
             """
         )
+        evidence_columns = {row[1] for row in conn.execute("PRAGMA table_info(evidence)").fetchall()}
+        evidence_additive_columns = {
+            "source_page_start": "INTEGER",
+            "source_page_end": "INTEGER",
+            "source_section": "TEXT",
+            "source_paragraph": "INTEGER",
+            "source_locator": "TEXT",
+            "source_location_status": "TEXT NOT NULL DEFAULT 'missing'",
+            "source_location_method": "TEXT",
+            "source_location_recorded_at": "TEXT",
+        }
+        for column, column_type in evidence_additive_columns.items():
+            if column not in evidence_columns:
+                conn.execute(f"ALTER TABLE evidence ADD COLUMN {column} {column_type}")
+
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS claim_evidence (

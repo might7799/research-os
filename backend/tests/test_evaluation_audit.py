@@ -85,7 +85,7 @@ def test_audit_detects_declared_category_with_no_cases(tmp_path):
         [case("A-1", "سؤال")],
         categories=[
             {"id": "domain-a", "count": 1},
-            {"id": "domain-b", "count": 0},
+            {"id": "domain-b", "count": 1},
         ],
     )
     report = audit_dataset(path)

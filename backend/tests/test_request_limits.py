@@ -44,7 +44,7 @@ def test_middleware_limits_only_configured_post_paths():
         middleware = SensitiveRouteRateLimitMiddleware(Downstream())
         middleware._RULES = (
             (middleware._RULES[0][0], 1, 60),
-            (middleware._RULES[-1][0], 1, 60),
+            (middleware._RULES[6][0], 1, 60),
         )
 
         async def invoke(path, method="POST", headers=None):

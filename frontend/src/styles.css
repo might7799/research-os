@@ -251,3 +251,41 @@ h1 { margin: 8px 0 0; font-size: clamp(2rem, 3vw, 2.8rem); }
   .ai-composer-actions span { max-width: 55%; font-size: .65rem; }
   .ai-error { bottom: 95px; width: calc(100% - 20px); }
 }
+
+
+/* Scientific Intelligence Evaluation Lab */
+.evaluation-lab { display: grid; gap: 18px; }
+.evaluation-intro, .evaluation-meta, .evaluation-work, .evaluation-case-list { background: #fff; border: 1px solid #dce8dc; border-radius: 14px; padding: 18px; }
+.evaluation-intro { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.evaluation-intro h2 { margin: 0 0 6px; }
+.evaluation-intro p { margin: 0; color: #526d57; }
+.evaluation-meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.evaluation-meta label, .evaluation-answer-label { display: grid; gap: 6px; color: #345a3b; font-weight: 650; }
+.evaluation-meta input, .evaluation-answer-label textarea, .evaluation-score select { width: 100%; border: 1px solid #c8d8c8; border-radius: 9px; background: #fff; color: #183d28; padding: 10px 12px; }
+.evaluation-grid { display: grid; grid-template-columns: minmax(210px, 270px) minmax(0, 1fr); align-items: start; gap: 16px; }
+.evaluation-case-list { position: sticky; top: 12px; max-height: 78vh; overflow: auto; }
+.evaluation-case-list > div { display: grid; gap: 6px; margin-top: 12px; }
+.evaluation-case-link { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; text-align: right; background: #f6f9f4; color: #234b30; border: 1px solid #e0e9dc; border-radius: 9px; padding: 8px 10px; cursor: pointer; }
+.evaluation-case-link small { color: #6d846f; }
+.evaluation-case-link b { grid-column: 1 / -1; color: #28703c; font-size: .72rem; }
+.evaluation-case-link.active { border-color: #4c8650; background: #eaf3e7; }
+.evaluation-case-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.evaluation-work h3 { margin: 8px 0; }
+.evaluation-prompt { padding: 16px; border-radius: 10px; background: #f2f6ef; color: #244a30; line-height: 1.9; }
+.evaluation-answer-label { margin: 18px 0; }
+.evaluation-answer-label textarea { resize: vertical; line-height: 1.8; font-weight: 400; }
+.evaluation-rubric, .evaluation-failures { border-top: 1px solid #e1eae0; padding-top: 14px; margin-top: 14px; }
+.evaluation-rubric h3, .evaluation-failures h3 { font-size: 1.05rem; margin: 0 0 10px; }
+.evaluation-score { display: grid; grid-template-columns: 1fr minmax(160px, 240px); align-items: center; gap: 12px; padding: 7px 0; color: #345a3b; }
+.evaluation-failures label { display: flex; align-items: center; gap: 9px; padding: 5px 0; color: #5d3e35; }
+.evaluation-failures input { width: 17px; height: 17px; accent-color: #8a3c2d; }
+.evaluation-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 18px; }
+.evaluation-hash { color: #829283; font-size: .68rem; overflow-wrap: anywhere; margin: 16px 0 0; }
+@media (max-width: 760px) {
+  .evaluation-intro { align-items: stretch; flex-direction: column; }
+  .evaluation-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .evaluation-grid { grid-template-columns: 1fr; }
+  .evaluation-case-list { position: static; max-height: 220px; }
+  .evaluation-case-list > div { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .evaluation-score { grid-template-columns: 1fr; gap: 4px; }
+}

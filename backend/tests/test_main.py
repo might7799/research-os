@@ -123,6 +123,7 @@ def test_openapi_contains_core_application_routes():
     paths = response.json()["paths"]
     required_routes = {
         "/api/health": {"get"},
+        "/api/ai/chat": {"post"},
         "/api/auth/register": {"post"},
         "/api/auth/login": {"post"},
         "/api/search": {"get"},

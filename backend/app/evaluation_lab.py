@@ -84,20 +84,20 @@ def summarize_scores(rows: Iterable[dict[str, Any]], cases=None) -> dict[str, An
     data = validate_records(rows, case_list, require_scores=True)
     grouped = defaultdict(list)
     for row in data:
-        key = (row["provider"], row["model"], row["model_version"], row["prompt_version"])
+        key = (row["provider"], row["model"], row["model_version"], row["prompt_version"], row.get("rater_id", "unattributed"))
         grouped[key].append(row)
     summaries = []
     for key, items in sorted(grouped.items()):
         ids = [item["case_id"] for item in items]
         if len(ids) != len(set(ids)):
-            raise EvaluationDataError("Duplicate model/case result in group " + str(key))
+            raise EvaluationDataError("Duplicate case result for the same model and rater in group " + str(key))
         means = {
             field: round(sum(float(item["scores"][field]) for item in items) / len(items), 3)
             for field in SCORE_FIELDS
         }
         mean = sum(means.values()) / len(SCORE_FIELDS)
         summaries.append({
-            "provider": key[0], "model": key[1], "model_version": key[2], "prompt_version": key[3],
+            "provider": key[0], "model": key[1], "model_version": key[2], "prompt_version": key[3], "rater_id": key[4],
             "cases_scored": len(items), "case_coverage": round(len(set(ids)) / len(case_list), 4),
             "mean_score_0_4": round(mean, 3), "mean_score_0_100": round(mean * 25, 2),
             "dimension_means_0_4": means,

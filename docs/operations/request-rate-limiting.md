@@ -21,6 +21,10 @@ credentials, email addresses, request bodies, or authorization tokens.
 
 Password-reset URLs are built from the configured `PUBLIC_APP_URL`, never from the incoming request's Host header. Production defaults to the current Railway public origin and requires HTTPS. Set `PUBLIC_APP_URL` to the canonical HTTPS origin if the public domain changes.
 
+## Emergency owner recovery
+
+The recovery endpoint requires both `RESEARCH_OS_ACCOUNT_RECOVERY_KEY` (at least 32 characters) and `RESEARCH_OS_ACCOUNT_RECOVERY_EXPIRES_AT` (an ISO-8601 timestamp with an explicit UTC offset). The expiry must be in the future and no more than 15 minutes away. Configure both only for an emergency, perform the recovery, then immediately remove both Railway variables. The endpoint remains unavailable when either value is absent, malformed, or expired.
+
 ## Deployment limitation
 
 The limiter is intentionally dependency-free and process-local. It is suitable

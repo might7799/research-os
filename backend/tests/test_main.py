@@ -3241,6 +3241,31 @@ def test_password_reset_request_returns_generic_response_when_email_delivery_is_
     assert known.json() == unknown.json() == expected
 
 
+def test_agent_task_queue_is_bounded_per_account():
+    username, email = unique_identity("agent_task_limit")
+    registered = client.post(
+        "/api/auth/register",
+        json={"username": username, "email": email, "password": "StrongPass123!"},
+    )
+    headers = {"Authorization": f"Bearer {registered.json()['token']}"}
+
+    for index in range(5):
+        response = client.post(
+            "/api/agent-tasks",
+            headers=headers,
+            json={"objective": f"Bounded queue task {index}"},
+        )
+        assert response.status_code == 202
+
+    rejected = client.post(
+        "/api/agent-tasks",
+        headers=headers,
+        json={"objective": "Sixth queued task"},
+    )
+    assert rejected.status_code == 422
+    assert "5 queued or running tasks" in rejected.json()["detail"]
+
+
 def test_password_reset_rejects_expired_or_invalid_tokens():
     response = client.post(
         "/api/auth/password-reset/confirm",

@@ -3169,10 +3169,12 @@ def test_password_reset_email_flow_rotates_password_and_invalidates_old_session(
         return FakeResendResponse()
 
     monkeypatch.setenv("RESEND_API_KEY", "test-resend-key")
+    monkeypatch.setattr(main_module, "PUBLIC_APP_URL", "https://research-os.example")
     monkeypatch.setattr(main_module.httpx, "post", fake_resend)
     requested = client.post("/api/auth/password-reset/request", json={"email": email})
     assert requested.status_code == 200
-    assert "reset_token=" in sent["html"]
+    assert "https://research-os.example/?reset_token=" in sent["html"]
+    assert "testserver" not in sent["html"]
     encoded_token = re.search(r"reset_token=([^\"]+)", sent["html"]).group(1)
     reset_token = unquote(encoded_token)
 

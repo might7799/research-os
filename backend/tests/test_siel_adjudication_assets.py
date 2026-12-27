@@ -11,6 +11,10 @@ REGISTER = ROOT / "evaluation" / "siel_adjudication_register_v1.json"
 def test_adjudication_schema_is_valid_json_and_declares_human_review_fields():
     schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
     assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
+    assert schema["properties"]["reviewers"]["minItems"] == 3
+    reviewer = schema["properties"]["reviewers"]["items"]
+    assert {"ratings", "clarity", "answerability", "comments"} <= set(reviewer["required"])
+    assert set(reviewer["properties"]["ratings"]["required"]) == {"domain_fit", "construct_coverage", "anchor_adequacy"}
     required = set(schema["required"])
     assert {
         "reviewers", "reference_answers", "sources", "critical_failures",
@@ -37,4 +41,6 @@ def test_register_covers_exact_dataset_cases_without_fabricated_adjudication():
         assert record["sources"] == []
         assert record["critical_failures"] == []
         assert record["decision"]["outcome"] == "defer"
+        assert record["decision"]["disposition"] == "defer"
+        assert record["case_analysis"]["difficulty_rationale"] == ""
         assert record["decision"]["decided_by"] == ""

@@ -2782,7 +2782,7 @@ async def send_ai_chat_message(
         role = "model" if row["role"] == "assistant" else "user"
         content = row["content"]
         if contents and contents[-1]["role"] == role:
-            contents[-1]["parts"][0]["text"] += "\\n\\n" + content
+            contents[-1]["parts"][0]["text"] += "\n\n" + content
         else:
             contents.append({"role": role, "parts": [{"text": content}]})
     system_instruction = (

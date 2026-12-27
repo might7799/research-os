@@ -17,7 +17,7 @@ from urllib.parse import quote, urlparse
 
 import httpx
 import psycopg
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
@@ -2608,10 +2608,52 @@ async def _gemini_generate(api_key: str, model: str, contents: List[Dict[str, An
     return answer
 
 
+async def _refresh_ai_chat_summary(
+    api_key: str,
+    model: str,
+    summary: str,
+    pending_rows: List[Dict[str, Any]],
+    session_id: int,
+    user_id: int,
+) -> None:
+    """Refresh cumulative chat memory after the user-facing answer has been returned."""
+    transcript = "\n".join(
+        f'{row["role"]}: {row["content"]}' for row in pending_rows
+    )
+    summary_prompt = (
+        "حدّث الذاكرة التراكمية للمحادثة البحثية. احتفظ فقط بالمعلومات المفيدة لاستمرار العمل: "
+        "موضوع البحث، الفرضيات، القرارات، التعريفات التشغيلية، النتائج، الاعتراضات، "
+        "التصحيحات، القيود، والأسئلة غير المحسومة. ميّز بوضوح بين حقيقة موثقة وفرضية "
+        "واستنتاج ورأي. لا تحوّل ادعاء المستخدم أو المساعد إلى حقيقة لمجرد وروده. "
+        "احذف التكرار، واحتفظ بالتصحيحات الأحدث مع الإشارة إلى الخطأ السابق عند أهميته. "
+        "اكتب ملخصاً عربياً موجزاً منظماً، ولا تجب عن موضوع البحث.\n\n"
+        f"الملخص السابق:\n{summary or 'لا يوجد'}\n\nالرسائل الجديدة:\n{transcript}"
+    )
+    try:
+        updated_summary = await _gemini_generate(
+            api_key, model,
+            [{"role": "user", "parts": [{"text": summary_prompt}]}],
+            "أنت محرر ذاكرة بحثية. أنشئ ملخصاً أميناً لا يختلق معلومات.",
+            max_output_tokens=1000,
+        )
+        with get_connection() as conn:
+            conn.execute(
+                """
+                UPDATE ai_chat_sessions
+                SET summary = ?, summary_through_message_id = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND user_id = ? AND summary_through_message_id < ?
+                """,
+                (updated_summary, pending_rows[-1]["id"], session_id, user_id, pending_rows[-1]["id"]),
+            )
+    except Exception as exc:
+        logger.warning("AI chat memory refresh skipped: %s", type(exc).__name__)
+
+
 @app.post("/api/ai/sessions/{session_id}/messages")
 async def send_ai_chat_message(
     session_id: int,
     payload: AiChatMessageCreate,
+    background_tasks: BackgroundTasks,
     current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Persist a message, send only the rolling summary and recent turns, and refresh memory periodically."""
@@ -2695,48 +2737,21 @@ async def send_ai_chat_message(
             "UPDATE ai_chat_sessions SET updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
             (session_id, user_id),
         )
-        pending_rows = conn.execute(
+        pending_rows = [dict(row) for row in conn.execute(
             """
             SELECT id, role, content FROM ai_chat_messages
             WHERE session_id = ? AND user_id = ? AND id > ?
             ORDER BY id LIMIT 8
             """,
             (session_id, user_id, session["summary_through_message_id"]),
-        ).fetchall()
+        ).fetchall()]
 
-    # Refresh the cumulative summary every four completed turns. Failure to summarize
-    # never blocks the user's answer; the unsummarized transcript remains stored.
+    # Compact memory after the response is returned; summarization must not delay the answer.
     if len(pending_rows) >= 8:
-        transcript = "\n".join(
-            f'{row["role"]}: {row["content"]}' for row in pending_rows
+        background_tasks.add_task(
+            _refresh_ai_chat_summary, api_key, model, summary,
+            pending_rows, session_id, user_id,
         )
-        summary_prompt = (
-            "حدّث الذاكرة التراكمية للمحادثة البحثية. احتفظ فقط بالمعلومات المفيدة لاستمرار العمل: "
-            "موضوع البحث، الفرضيات، القرارات، التعريفات التشغيلية، النتائج، الاعتراضات، "
-            "التصحيحات، القيود، والأسئلة غير المحسومة. ميّز بوضوح بين حقيقة موثقة وفرضية "
-            "واستنتاج ورأي. لا تحوّل ادعاء المستخدم أو المساعد إلى حقيقة لمجرد وروده. "
-            "احذف التكرار، واحتفظ بالتصحيحات الأحدث مع الإشارة إلى الخطأ السابق عند أهميته. "
-            "اكتب ملخصاً عربياً موجزاً منظماً، ولا تجب عن موضوع البحث.\n\n"
-            f"الملخص السابق:\n{summary or 'لا يوجد'}\n\nالرسائل الجديدة:\n{transcript}"
-        )
-        try:
-            updated_summary = await _gemini_generate(
-                api_key, model,
-                [{"role": "user", "parts": [{"text": summary_prompt}]}],
-                "أنت محرر ذاكرة بحثية. أنشئ ملخصاً أميناً لا يختلق معلومات.",
-                max_output_tokens=1000,
-            )
-            with get_connection() as conn:
-                conn.execute(
-                    """
-                    UPDATE ai_chat_sessions
-                    SET summary = ?, summary_through_message_id = ?, updated_at = CURRENT_TIMESTAMP
-                    WHERE id = ? AND user_id = ?
-                    """,
-                    (updated_summary, pending_rows[-1]["id"], session_id, user_id),
-                )
-        except Exception as exc:
-            logger.warning("AI chat memory refresh skipped: %s", type(exc).__name__)
 
     return {
         "answer": answer,

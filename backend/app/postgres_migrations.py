@@ -17,7 +17,10 @@ REQUIRED_COLUMNS = {
     "claims": {"id", "user_id", "claim_text", "status", "workspace_id", "created_at"},
     "evidence": {
         "id", "user_id", "source_id", "source_title", "authors", "year",
-        "doi", "url", "excerpt", "evidence_type", "relation", "confidence",
+        "doi", "url", "excerpt", "source_page_start", "source_page_end",
+        "source_section", "source_paragraph", "source_locator",
+        "source_location_status", "source_location_method",
+        "source_location_recorded_at", "evidence_type", "relation", "confidence",
         "workspace_id", "created_at",
     },
     "claim_evidence": {"claim_id", "evidence_id"},
@@ -89,6 +92,14 @@ CREATE_TABLES = (
         doi TEXT,
         url TEXT,
         excerpt TEXT,
+        source_page_start INTEGER,
+        source_page_end INTEGER,
+        source_section TEXT,
+        source_paragraph INTEGER,
+        source_locator TEXT,
+        source_location_status TEXT NOT NULL DEFAULT 'missing',
+        source_location_method TEXT,
+        source_location_recorded_at TEXT,
         evidence_type TEXT NOT NULL,
         relation TEXT NOT NULL,
         confidence DOUBLE PRECISION,
@@ -220,8 +231,46 @@ def migrate_postgres_schema() -> dict:
                 f"({locations}); no schema changes were applied"
             )
 
-        # Fail closed before DDL if any required existing table is incomplete.
+        # These evidence locator fields are additive and have safe defaults for legacy rows.
+        evidence_additive_columns = {
+            "source_page_start": "INTEGER",
+            "source_page_end": "INTEGER",
+            "source_section": "TEXT",
+            "source_paragraph": "INTEGER",
+            "source_locator": "TEXT",
+            "source_location_status": "TEXT NOT NULL DEFAULT 'missing'",
+            "source_location_method": "TEXT",
+            "source_location_recorded_at": "TEXT",
+        }
+        # Fail closed for all non-additive required columns before issuing DDL.
         for table_name in sorted(existing_tables & REQUIRED_COLUMNS.keys()):
+            column_rows = conn.execute(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = %s",
+                (table_name,),
+            ).fetchall()
+            existing_columns = {row["column_name"] for row in column_rows}
+            missing_columns = REQUIRED_COLUMNS[table_name] - existing_columns
+            if table_name == "evidence":
+                missing_columns -= set(evidence_additive_columns)
+            if missing_columns:
+                missing = ", ".join(sorted(missing_columns))
+                raise RuntimeError(
+                    f"Existing table {table_name} is incomplete (missing: {missing}); "
+                    "no schema changes were applied"
+                )
+
+        # Apply additive evidence locator columns only after all legacy tables pass validation.
+        if "evidence" in existing_tables:
+            evidence_rows = conn.execute(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = %s",
+                ("evidence",),
+            ).fetchall()
+            evidence_columns = {row["column_name"] for row in evidence_rows}
+            for column, column_type in evidence_additive_columns.items():
+                if column not in evidence_columns:
+                    conn.execute(f"ALTER TABLE evidence ADD COLUMN {column} {column_type}")
+
+        # Original validation loop is replaced; new tables are created below.
             column_rows = conn.execute(
                 """
                 SELECT column_name

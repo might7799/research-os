@@ -1,0 +1,121 @@
+import uuid
+
+from fastapi.testclient import TestClient
+
+from app import agent_platform
+from app.main import app
+
+client = TestClient(app)
+
+
+def register_user(prefix="agent"):
+    suffix = uuid.uuid4().hex[:10]
+    response = client.post(
+        "/api/auth/register",
+        json={
+            "username": f"{prefix}_{suffix}",
+            "email": f"{suffix}@example.com",
+            "password": "StrongPass123!",
+        },
+    )
+    assert response.status_code == 201
+    return {"Authorization": f"Bearer {response.json()['token']}"}
+
+
+def test_agent_directory_requires_auth_and_lists_seeded_roles():
+    assert client.get("/api/agents").status_code == 403
+    headers = register_user()
+    response = client.get("/api/agents", headers=headers)
+    assert response.status_code == 200
+    assert {item["id"] for item in response.json()} >= {
+        "research_orchestrator",
+        "methodological_reviewer",
+        "adversarial_reviewer",
+    }
+
+
+def test_task_creation_idempotency_and_tenant_isolation():
+    owner = register_user("agent_owner")
+    other = register_user("agent_other")
+    payload = {
+        "agent_id": "methodological_reviewer",
+        "task_type": "research_design",
+        "objective": "افحص صلاحية تصميم التجربة العنقودية.",
+        "context": {"study": "pilot", "cluster_count": 12},
+        "idempotency_key": "design-review-v1",
+    }
+    first = client.post("/api/agent-tasks", headers=owner, json=payload)
+    assert first.status_code == 202
+    task = first.json()
+    assert task["status"] == "queued"
+    assert task["context"]["cluster_count"] == 12
+    assert task["attempt_count"] == 0
+
+    repeated = client.post("/api/agent-tasks", headers=owner, json=payload)
+    assert repeated.status_code == 202
+    assert repeated.json()["id"] == task["id"]
+
+    conflict = dict(payload, objective="هدف مختلف")
+    assert client.post("/api/agent-tasks", headers=owner, json=conflict).status_code == 409
+
+    assert client.get(f"/api/agent-tasks/{task['id']}", headers=other).status_code == 404
+    assert client.get("/api/agent-tasks", headers=other).json() == []
+    assert client.get("/api/agent-tasks?status=unknown", headers=owner).status_code == 422
+
+
+def test_worker_lease_retry_and_completion_are_auditable():
+    headers = register_user("agent_worker")
+    created = client.post(
+        "/api/agent-tasks",
+        headers=headers,
+        json={
+            "agent_id": "adversarial_reviewer",
+            "task_type": "evidence_assessment",
+            "objective": "ابحث عن أقوى تفسير بديل للادعاء.",
+        },
+    )
+    assert created.status_code == 202
+    task_id = created.json()["id"]
+
+    claimed = agent_platform.claim_next_task("worker-A", lease_seconds=45)
+    assert claimed["id"] == task_id
+    assert claimed["status"] == "running"
+    assert claimed["attempt_count"] == 1
+    assert agent_platform.heartbeat_task(task_id, "worker-A", 45) is True
+    assert agent_platform.heartbeat_task(task_id, "worker-B", 45) is False
+
+    assert agent_platform.fail_task(task_id, "worker-A", "provider_timeout", retryable=True) is True
+    retried = agent_platform.claim_next_task("worker-B", lease_seconds=45)
+    assert retried["id"] == task_id
+    assert retried["attempt_count"] == 2
+    assert agent_platform.finish_task(
+        task_id, "worker-B", {"critique": "توجد فرضية بديلة تحتاج اختباراً."}
+    ) is True
+    assert agent_platform.finish_task(task_id, "worker-B", {"critique": "duplicate"}) is False
+
+    final = client.get(f"/api/agent-tasks/{task_id}", headers=headers)
+    assert final.status_code == 200
+    assert final.json()["status"] == "succeeded"
+    assert final.json()["result"]["critique"].startswith("توجد فرضية")
+    with agent_platform.get_connection() as conn:
+        events = conn.execute(
+            "SELECT event_type FROM agent_task_events WHERE task_id = ? ORDER BY id",
+            (task_id,),
+        ).fetchall()
+    assert [row["event_type"] for row in events] == [
+        "created", "claimed", "retry_scheduled", "claimed", "succeeded"
+    ]
+
+
+def test_cancel_queued_task_and_worker_cannot_claim_it():
+    headers = register_user("agent_cancel")
+    created = client.post(
+        "/api/agent-tasks",
+        headers=headers,
+        json={"objective": "مهمة يجب إلغاؤها قبل التنفيذ."},
+    )
+    task_id = created.json()["id"]
+    cancelled = client.post(f"/api/agent-tasks/{task_id}/cancel", headers=headers)
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "cancelled"
+    assert agent_platform.claim_next_task("worker-cancel-test") is None

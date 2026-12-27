@@ -52,6 +52,7 @@ from app.security import (
     decode_token_value,
     decode_access_token,
     password_fingerprint,
+    recovery_window_is_active,
 )
 
 logger = logging.getLogger(__name__)
@@ -3104,9 +3105,14 @@ def confirm_password_reset(payload: PasswordResetConfirm) -> Dict[str, str]:
 
 @app.post("/api/admin/recover-account")
 def recover_account_access(payload: AccountRecoveryRequest) -> Dict[str, str]:
-    """Temporarily recover the single owner account using an out-of-band Railway secret."""
+    """Temporarily recover the single owner account using a short-lived Railway secret."""
     configured_key = os.getenv("RESEARCH_OS_ACCOUNT_RECOVERY_KEY", "").strip()
-    if not configured_key or len(configured_key) < 32:
+    recovery_expires_at = os.getenv("RESEARCH_OS_ACCOUNT_RECOVERY_EXPIRES_AT", "").strip()
+    if (
+        not configured_key
+        or len(configured_key) < 32
+        or not recovery_window_is_active(recovery_expires_at)
+    ):
         raise HTTPException(status_code=404, detail="Not found")
     if not hmac.compare_digest(configured_key, payload.recovery_key):
         raise HTTPException(status_code=404, detail="Not found")
@@ -3127,9 +3133,13 @@ def recover_account_access(payload: AccountRecoveryRequest) -> Dict[str, str]:
             "UPDATE users SET password_hash = ?, api_token = ? WHERE id = ?",
             (new_hash, token_digest(new_api_token), user["id"]),
         )
-    logger.warning("Emergency owner recovery completed; remove temporary recovery settings immediately")\n    return {\n        "message": (\n            "Account password updated. Remove RESEARCH_OS_ACCOUNT_RECOVERY_KEY "
+    logger.warning("Emergency owner recovery completed; remove temporary recovery settings immediately")
+    return {
+        "message": (
+            "Account password updated. Remove RESEARCH_OS_ACCOUNT_RECOVERY_KEY "
             "and RESEARCH_OS_ACCOUNT_RECOVERY_EXPIRES_AT from Railway now."
-        )\n    }
+        )
+    }
 
 
 @app.get("/api/search-history")

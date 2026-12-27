@@ -59,3 +59,14 @@ def test_summary_rejects_duplicate_model_case_records():
     item = row(cases[0]["case_id"])
     with pytest.raises(EvaluationDataError, match="Duplicate"):
         summarize_scores([item, dict(item)], cases)
+
+
+def test_summary_keeps_independent_raters_separate():
+    cases = load_cases()
+    first = row(cases[0]["case_id"], score=4)
+    second = row(cases[0]["case_id"], score=2)
+    first["rater_id"] = "rater-1"
+    second["rater_id"] = "rater-2"
+    report = summarize_scores([first, second], cases)
+    assert len(report["summaries"]) == 2
+    assert {item["rater_id"] for item in report["summaries"]} == {"rater-1", "rater-2"}

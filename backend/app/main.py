@@ -38,7 +38,7 @@ from app.database import (
     verify_database_connection,
 )
 from app.postgres_migrations import migrate_postgres_schema
-from app.evaluation_lab import dataset_fingerprint, load_cases
+from app.evaluation_lab import SCORING_RUBRIC, dataset_fingerprint, load_cases
 from app.research_intelligence import (
     add_cumulative_context,
     build_research_system_instruction,
@@ -2899,7 +2899,9 @@ def get_evaluation_cases(current_user: Dict[str, Any] = Depends(get_current_user
     return {
         "dataset_id": "research-os-siel-v1",
         "version": "1.0.0",
+        "rubric_version": SCORING_RUBRIC["version"],
         "case_count": len(cases),
+        "scoring_rubric": SCORING_RUBRIC,
         "fingerprint_sha256": dataset_fingerprint(cases),
         "categories": [
             {"id": "evidence_appraisal", "label_ar": "تقييم الأدلة"},

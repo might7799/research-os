@@ -145,3 +145,17 @@ def test_inter_rater_agreement_requires_distinct_raters_and_matched_outputs():
     first["rater_id"] = "reviewer-A"
     with pytest.raises(EvaluationDataError, match="No identical model outputs"):
         inter_rater_agreement([first], "reviewer-A", "reviewer-B", cases)
+
+
+
+def test_scoring_rubric_has_five_distinct_dimensions_and_five_ordinal_anchors_each():
+    from app.evaluation_lab import SCORING_RUBRIC, SCORE_FIELDS
+
+    dimensions = SCORING_RUBRIC["dimensions"]
+    assert {item["field"] for item in dimensions} == set(SCORE_FIELDS)
+    assert len(dimensions) == 5
+    for dimension in dimensions:
+        assert dimension["focus_ar"]
+        assert [level["score"] for level in dimension["levels"]] == [0, 1, 2, 3, 4]
+        assert all(level["label_ar"] and level["anchor_ar"] for level in dimension["levels"])
+    assert "ليست معياراً ذهبياً" in SCORING_RUBRIC["interpretation_note_ar"]

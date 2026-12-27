@@ -324,3 +324,12 @@ h1 { margin: 8px 0 0; font-size: clamp(2rem, 3vw, 2.8rem); }
   .evaluation-transfer label { width: 100%; }
   .evaluation-agreement-selectors { grid-template-columns: 1fr; }
 }
+
+
+.evaluation-rubric-note { color: #6a786d; font-size: .84rem; line-height: 1.7; }
+.evaluation-score-card { border: 1px solid #dce7dc; border-radius: 11px; padding: 12px; margin: 10px 0; background: #fbfdfb; }
+.evaluation-score-card > p { color: #66766a; font-size: .82rem; margin: 7px 0; }
+.evaluation-score-card details { margin-top: 8px; color: #405c47; font-size: .82rem; }
+.evaluation-score-card summary { cursor: pointer; font-weight: 650; }
+.evaluation-score-card ol { padding-inline-start: 24px; line-height: 1.8; }
+.evaluation-score-card li { margin: 4px 0; }

@@ -119,6 +119,15 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class GeminiChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(..., min_length=1, max_length=6000)
+
+
+class GeminiChatRequest(BaseModel):
+    messages: List[GeminiChatMessage] = Field(..., min_length=1, max_length=12)
+
+
 class PasswordResetRequest(BaseModel):
     email: str
 
@@ -2501,6 +2510,81 @@ def claim_critic_response(user_id: int, claim_id: int, conn=None) -> Dict[str, A
 @app.get("/")
 def index() -> FileResponse:
     return FileResponse(FRONTEND_DIST / "index.html")
+
+
+@app.post("/api/ai/chat")
+async def gemini_research_chat(
+    payload: GeminiChatRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, str]:
+    """Send a bounded, authenticated research chat request to Gemini."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(status_code=503, detail="AI assistant is not configured")
+
+    total_chars = sum(len(message.content) for message in payload.messages)
+    if total_chars > 16000:
+        raise HTTPException(status_code=413, detail="Conversation is too long")
+
+    contents = [
+        {
+            "role": "model" if message.role == "assistant" else "user",
+            "parts": [{"text": message.content}],
+        }
+        for message in payload.messages
+    ]
+    model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    request_body = {
+        "systemInstruction": {
+            "parts": [{
+                "text": (
+                    "أنت مساعد بحث علمي داخل Research OS. أجب بالعربية افتراضياً، "
+                    "وبمنهج نقدي دقيق. ميّز بين الحقائق والفرضيات والاستنتاجات، "
+                    "ولا تختلق مصادر أو نتائج. عند طلب المراجع، لا تذكر مرجعاً "
+                    "إلا إذا كنت واثقاً من وجوده، وصرّح بحدود التحقق. "
+                    "لا تدّعِ أنك أجريت بحثاً تجريبياً أو تحققت من مصدر لم تفعل."
+                )
+            }]
+        },
+        "contents": contents,
+        "generationConfig": {"temperature": 0.4, "maxOutputTokens": 1200},
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            response = await client.post(
+                url,
+                headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+                json=request_body,
+            )
+        response.raise_for_status()
+        data = response.json()
+        answer = "".join(
+            part.get("text", "")
+            for candidate in data.get("candidates", [])
+            for part in candidate.get("content", {}).get("parts", [])
+            if isinstance(part, dict)
+        ).strip()
+        if not answer:
+            raise HTTPException(status_code=502, detail="AI provider returned an empty response")
+        return {"answer": answer, "model": data.get("modelVersion", model)}
+    except HTTPException:
+        raise
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        logger.warning("Gemini API request failed with HTTP %s", status)
+        if status == 429:
+            raise HTTPException(status_code=429, detail="AI usage limit reached; try again later") from exc
+        if status in {401, 403, 404}:
+            raise HTTPException(status_code=502, detail="Gemini rejected the configured key or model") from exc
+        raise HTTPException(status_code=502, detail="AI provider is temporarily unavailable") from exc
+    except (httpx.TimeoutException, httpx.RequestError) as exc:
+        logger.warning("Gemini API connection failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=504, detail="AI provider timed out; try again") from exc
+    except (ValueError, KeyError, TypeError) as exc:
+        logger.exception("Gemini API returned an invalid response")
+        raise HTTPException(status_code=502, detail="AI provider returned an invalid response") from exc
 
 
 @app.get("/api/health")

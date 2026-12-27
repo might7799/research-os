@@ -1896,7 +1896,7 @@ def test_decision_analysis_is_read_only_deterministic_and_does_not_resolve_confl
     workspace = client.post(
         "/api/workspaces",
         headers=owner_headers,
-        json={"title": "Decision analysis", "research_question": "What can be decided structurally?"},
+        json={"title": "Decision analysis", "research_question": "What relation labels have been recorded?"},
     )
     workspace_id = workspace.json()["id"]
     empty = client.get(f"/api/workspaces/{workspace_id}/council/decisions", headers=owner_headers)
@@ -1909,7 +1909,7 @@ def test_decision_analysis_is_read_only_deterministic_and_does_not_resolve_confl
             "insufficient_evidence": 0,
             "unsupported": 0,
             "conflicting": 0,
-            "structurally_supported": 0,
+            "supporting_relation_recorded": 0,
         },
     }
 
@@ -2010,11 +2010,11 @@ def test_decision_analysis_is_read_only_deterministic_and_does_not_resolve_confl
         "insufficient_evidence": 1,
             "unsupported": 2,
             "conflicting": 3,
-        "structurally_supported": 1,
+        "supporting_relation_recorded": 1,
     }
     assert decisions[empty_id]["decision_status"] == "insufficient_evidence"
     assert decisions[empty_id]["reason_code"] == "no_linked_evidence"
-    assert decisions[support_id]["decision_status"] == "structurally_supported"
+    assert decisions[support_id]["decision_status"] == "supporting_relation_recorded"
     assert decisions[contradict_id]["decision_status"] == "unsupported"
     assert decisions[uncertain_id]["decision_status"] == "unsupported"
     assert decisions[conflict_id]["decision_status"] == "conflicting"
@@ -2093,7 +2093,7 @@ def test_decision_analysis_is_read_only_deterministic_and_does_not_resolve_confl
         "summary": {"search_count": 0, "claim_count": 1, "evidence_count": 1, "claim_relation_count": 0},
     })
     missing_source_decision = decision_analysis_from_input(missing_source_input)[0]
-    assert missing_source_decision.decision_status == "structurally_supported"
+    assert missing_source_decision.decision_status == "supporting_relation_recorded"
     assert missing_source_decision.source_ids == []
     assert missing_source_decision.missing_source_evidence_ids == [901]
 
@@ -2143,10 +2143,10 @@ def test_decision_engine_adversarial_combinations_and_traceability():
         })
 
     scenarios = [
-        ("supporting_only", [evidence(1, "supporting", "support-only", 0.01)], "structurally_supported"),
+        ("supporting_only", [evidence(1, "supporting", "support-only", 0.01)], "supporting_relation_recorded"),
         ("uncertain_only", [evidence(2, "uncertain", "uncertain-only", 0.99)], "unsupported"),
         ("contradicting_only", [evidence(3, "contradicting", "contradict-only", 0.99)], "unsupported"),
-        ("supporting_uncertain", [evidence(4, "supporting", "support-uncertain", 0.01), evidence(5, "uncertain", "support-uncertain-2", 0.99)], "structurally_supported"),
+        ("supporting_uncertain", [evidence(4, "supporting", "support-uncertain", 0.01), evidence(5, "uncertain", "support-uncertain-2", 0.99)], "supporting_relation_recorded"),
         ("contradicting_uncertain", [evidence(6, "contradicting", "contradict-uncertain", 0.99), evidence(7, "uncertain", "contradict-uncertain-2", 0.01)], "unsupported"),
         ("all_relations", [evidence(8, "supporting", "all-support", 0.01), evidence(9, "contradicting", "all-contradict", 0.99), evidence(10, "uncertain", "all-uncertain", 0.5)], "conflicting"),
     ]
@@ -2164,7 +2164,7 @@ def test_decision_engine_adversarial_combinations_and_traceability():
     support_high = decision_analysis_from_input(
         council_input([(51, [evidence(51, "supporting", "high-confidence", 0.99)])], [evidence(51, "supporting", "high-confidence", 0.99)])
     )[0]
-    assert support_low.decision_status == support_high.decision_status == "structurally_supported"
+    assert support_low.decision_status == support_high.decision_status == "supporting_relation_recorded"
 
     shared = evidence(60, "supporting", "shared-source", 0.5)
     shared_input = council_input([(60, [shared]), (61, [shared])], [shared])
@@ -2257,7 +2257,7 @@ def test_synthesis_is_deterministic_conservative_traceable_and_isolated():
         headers=owner_headers,
         json={
             "title": "Synthesis baseline",
-            "research_question": "What can the recorded evidence support structurally?",
+            "research_question": "What relation labels have been recorded?",
         },
     )
     workspace_id = workspace.json()["id"]
@@ -2273,7 +2273,7 @@ def test_synthesis_is_deterministic_conservative_traceable_and_isolated():
             "insufficient_evidence": 0,
             "unsupported": 0,
             "conflicting": 0,
-            "structurally_supported": 0,
+            "supporting_relation_recorded": 0,
         },
         "unlinked_evidence_ids": [],
     }
@@ -2367,14 +2367,14 @@ def test_synthesis_is_deterministic_conservative_traceable_and_isolated():
         "insufficient_evidence": 2,
         "unsupported": 1,
         "conflicting": 2,
-        "structurally_supported": 1,
+        "supporting_relation_recorded": 1,
     }
 
     assert syntheses[empty_id]["synthesis_status"] == "insufficient_evidence"
     assert "no_evidence" in syntheses[empty_id]["limitations"]
     assert "structural_assessment_only" in syntheses[empty_id]["limitations"]
     assert "لا تتوفر أدلة مرتبطة" in syntheses[empty_id]["synthesis_statement"]
-    assert syntheses[support_id]["synthesis_status"] == "structurally_supported"
+    assert syntheses[support_id]["synthesis_status"] == "supporting_relation_recorded"
     assert "ليس إثباتًا علميًا" in syntheses[support_id]["synthesis_statement"]
     assert syntheses[uncertain_id]["synthesis_status"] == "unsupported"
     assert "uncertain_evidence_present" in syntheses[uncertain_id]["limitations"]

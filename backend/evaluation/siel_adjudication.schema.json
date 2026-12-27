@@ -597,7 +597,8 @@
             "retain",
             "revise",
             "split",
-            "remove"
+            "remove",
+            "defer"
           ]
         }
       }

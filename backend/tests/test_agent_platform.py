@@ -119,3 +119,36 @@ def test_cancel_queued_task_and_worker_cannot_claim_it():
     assert cancelled.status_code == 200
     assert cancelled.json()["status"] == "cancelled"
     assert agent_platform.claim_next_task("worker-cancel-test") is None
+
+
+def test_expired_worker_lease_is_requeued_and_audited():
+    headers = register_user("agent_lease")
+    created = client.post(
+        "/api/agent-tasks",
+        headers=headers,
+        json={"objective": "اختبر استعادة المهمة بعد توقف العامل."},
+    )
+    task_id = created.json()["id"]
+    claimed = agent_platform.claim_next_task("worker-crashed", lease_seconds=30)
+    assert claimed["id"] == task_id
+
+    with agent_platform.get_connection() as conn:
+        conn.execute(
+            "UPDATE agent_tasks SET lease_expires_at = '2000-01-01 00:00:00' WHERE id = ?",
+            (task_id,),
+        )
+
+    recovered = agent_platform.claim_next_task("worker-recovery", lease_seconds=30)
+    assert recovered["id"] == task_id
+    assert recovered["attempt_count"] == 2
+    with agent_platform.get_connection() as conn:
+        events = conn.execute(
+            "SELECT event_type, from_status, to_status FROM agent_task_events WHERE task_id = ? ORDER BY id",
+            (task_id,),
+        ).fetchall()
+    assert [(row["event_type"], row["from_status"], row["to_status"]) for row in events] == [
+        ("created", None, "queued"),
+        ("claimed", "queued", "running"),
+        ("lease_expired", "running", "queued"),
+        ("claimed", "queued", "running"),
+    ]

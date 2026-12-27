@@ -43,20 +43,25 @@ def audit_dataset(path: str | Path = DEFAULT_CASES) -> dict[str, Any]:
         if isinstance(item, dict)
     }
     category_mismatches = {
-        category: {"declared": declared.get(category), "actual": count}
-        for category, count in sorted(category_counts.items())
-        if declared.get(category) != count
+        category: {"declared": declared.get(category), "actual": category_counts.get(category, 0)}
+        for category in sorted(set(declared) | set(category_counts))
+        if declared.get(category) != category_counts.get(category, 0)
     }
 
-    critical_counts = Counter(
-        normalize_text(str(item))
-        for case in cases
-        for item in case.get("critical_failures", [])
-        if isinstance(item, str) and item.strip()
-    )
+    critical_case_coverage: dict[str, set[str]] = {}
+    for case in cases:
+        case_id = str(case.get("case_id", ""))
+        case_failures = {
+            normalize_text(str(item))
+            for item in case.get("critical_failures", [])
+            if isinstance(item, str) and item.strip()
+        }
+        for failure in case_failures:
+            critical_case_coverage.setdefault(failure, set()).add(case_id)
     generic_failures = [
         {"text": text, "case_coverage": count, "total_cases": len(cases)}
-        for text, count in sorted(critical_counts.items(), key=lambda item: (-item[1], item[0]))
+        for text, case_ids in sorted(critical_case_coverage.items(), key=lambda item: (-len(item[1]), item[0]))
+        for count in [len(case_ids)]
         if count / len(cases) >= 0.8
     ]
 

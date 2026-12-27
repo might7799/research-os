@@ -67,11 +67,15 @@ def test_middleware_limits_only_configured_post_paths():
 
         first = await invoke("/api/auth/login")
         second = await invoke("/api/auth/login")
+        dynamic_first = await invoke("/api/ai/sessions/11/messages")
+        dynamic_second = await invoke("/api/ai/sessions/12/messages")
         unrelated = await invoke("/api/health")
 
         assert first[0]["status"] == 204
         assert second[0]["status"] == 429
         assert dict(second[0]["headers"])[b"retry-after"] == b"60"
+        assert dynamic_first[0]["status"] == 204
+        assert dynamic_second[0]["status"] == 204
         assert unrelated[0]["status"] == 204
 
     asyncio.run(scenario())

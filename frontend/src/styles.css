@@ -289,3 +289,21 @@ h1 { margin: 8px 0 0; font-size: clamp(2rem, 3vw, 2.8rem); }
   .evaluation-case-list > div { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .evaluation-score { grid-template-columns: 1fr; gap: 4px; }
 }
+
+
+.evaluation-summary { background: #fff; border: 1px solid #dce8dc; border-radius: 14px; padding: 18px; }
+.evaluation-summary-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.evaluation-summary-head h3 { margin: 0; }
+.evaluation-summary-head p, .evaluation-summary-empty { color: #627765; margin: 4px 0 12px; font-size: .88rem; }
+.evaluation-table-wrap { overflow-x: auto; }
+.evaluation-table { width: 100%; border-collapse: collapse; min-width: 620px; font-size: .88rem; }
+.evaluation-table th, .evaluation-table td { text-align: right; padding: 10px 9px; border-bottom: 1px solid #e5ece3; white-space: nowrap; }
+.evaluation-table th { color: #537259; background: #f5f8f3; }
+.evaluation-paired { margin-top: 14px; border-top: 1px solid #e3ebe1; padding-top: 12px; }
+.evaluation-paired h4 { margin: 0 0 8px; }
+.evaluation-paired p { margin: 5px 0; color: #45634b; font-size: .86rem; }
+.evaluation-anchors { background: #fbf8ec; border: 1px solid #ece2c2; border-radius: 10px; padding: 12px 14px; color: #6b5728; }
+.evaluation-anchors p { margin: 5px 0 0; font-size: .9rem; line-height: 1.7; }
+@media (max-width: 760px) {
+  .evaluation-summary-head { flex-direction: column; }
+}

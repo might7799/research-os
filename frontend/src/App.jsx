@@ -50,6 +50,14 @@ export default function App() {
   const [aiInput, setAiInput] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [error, setError] = useState('');
+  const [evaluationCases, setEvaluationCases] = useState([]);
+  const [evaluationCategories, setEvaluationCategories] = useState([]);
+  const [evaluationFingerprint, setEvaluationFingerprint] = useState('');
+  const [evaluationIndex, setEvaluationIndex] = useState(0);
+  const [evaluationLoading, setEvaluationLoading] = useState(false);
+  const [evaluationRecords, setEvaluationRecords] = useState([]);
+  const [evaluationMeta, setEvaluationMeta] = useState({ provider: 'manual', model: '', model_version: '', prompt_version: 'research-os-siel-v1', run_id: 'manual-run', rater_id: '' });
+  const [evaluationDraft, setEvaluationDraft] = useState({ response: '', scores: { scientific_accuracy: 2, reasoning: 2, methodological_rigor: 2, uncertainty: 2, integrity: 2 }, critical_failures: [] });
 
   const loadHistory = async (token = session?.token) => {
     if (!token) return;
@@ -372,6 +380,55 @@ export default function App() {
       setAiLoading(false);
     }
   };
+  const evaluationStorageKey = () => 'research-os-evaluation:' + (session?.user?.id || 'anonymous');
+  const evaluationRecordKeyFor = (record) => [record.provider, record.model, record.model_version, record.prompt_version, record.case_id, record.rater_id || 'rater-1'].join('::');
+
+  const openEvaluationLab = async () => {
+    setActiveView('evaluation');
+    setError('');
+    if (evaluationCases.length || evaluationLoading) return;
+    setEvaluationLoading(true);
+    try {
+      const response = await fetch(`${API_ROOT}/evaluation/cases`, { headers: { Authorization: `Bearer ${session.token}` } });
+      const data = await readApiResponse(response);
+      if (!response.ok) throw new Error(data.detail || 'تعذر تحميل مجموعة الاختبار');
+      setEvaluationCases(data.cases || []);
+      setEvaluationCategories(data.categories || []);
+      setEvaluationFingerprint(data.fingerprint_sha256 || '');
+      const saved = JSON.parse(localStorage.getItem(evaluationStorageKey()) || '[]');
+      setEvaluationRecords(Array.isArray(saved) ? saved : []);
+    } catch (err) { setError(err.message || 'تعذر تحميل مختبر التقييم'); }
+    finally { setEvaluationLoading(false); }
+  };
+
+  const saveEvaluationRecord = () => {
+    const item = evaluationCases[evaluationIndex];
+    if (!item || !evaluationMeta.model.trim() || !evaluationMeta.model_version.trim() || !evaluationDraft.response.trim()) {
+      setError('أدخل اسم النموذج وإصداره وإجابته قبل حفظ التقييم.');
+      return;
+    }
+    const record = {
+      case_id: item.case_id, provider: evaluationMeta.provider.trim(), model: evaluationMeta.model.trim(),
+      model_version: evaluationMeta.model_version.trim(), prompt_version: evaluationMeta.prompt_version.trim() || 'unspecified',
+      run_id: evaluationMeta.run_id.trim() || 'manual-run', rater_id: evaluationMeta.rater_id.trim() || 'rater-1',
+      timestamp_utc: new Date().toISOString(), response: evaluationDraft.response.trim(),
+      scores: evaluationDraft.scores, critical_failures: evaluationDraft.critical_failures,
+    };
+    const key = evaluationRecordKeyFor(record);
+    const next = [...evaluationRecords.filter((entry) => evaluationRecordKeyFor(entry) !== key), record];
+    setEvaluationRecords(next);
+    localStorage.setItem(evaluationStorageKey(), JSON.stringify(next));
+    setError('');
+  };
+
+  const exportEvaluationRecords = () => {
+    if (!evaluationRecords.length) { setError('لا توجد تقييمات محفوظة للتصدير.'); return; }
+    const blob = new Blob([evaluationRecords.map((record) => JSON.stringify(record)).join('\n') + '\n'], { type: 'application/x-ndjson;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url; link.download = 'research-os-evaluation-ratings.jsonl'; link.click();
+    URL.revokeObjectURL(url);
+  };
   const fetchResults = async () => {
     if (!query.trim()) return;
     setLoading(true);
@@ -457,6 +514,7 @@ export default function App() {
           <button className={`nav-item ${activeView === 'history' ? 'active' : ''}`} onClick={() => setActiveView('history')}>سجل أبحاثي</button>
           <button className={`nav-item ${activeView === 'claims' ? 'active' : ''}`} onClick={() => setActiveView('claims')}>الادعاءات والأدلة</button>
           <button className={`nav-item ${activeView === 'ai' ? 'active' : ''}`} onClick={() => { setActiveView('ai'); setError(''); }}>المساعد البحثي</button>
+          <button className={`nav-item ${activeView === 'evaluation' ? 'active' : ''}`} onClick={openEvaluationLab}>مختبر التقييم</button>
         </nav>
         <div className="user-box">
           <strong>{session.user.username}</strong>
@@ -469,7 +527,7 @@ export default function App() {
         <header className="topbar">
           <div>
             <p className="eyebrow">مساحة البحث العلمي</p>
-            <h1>{activeView === 'search' ? 'ابحث واكتشف' : activeView === 'history' ? 'سجل أبحاثي' : activeView === 'ai' ? 'المساعد البحثي' : 'الادعاءات والأدلة'}</h1>
+            <h1>{activeView === 'search' ? 'ابحث واكتشف' : activeView === 'history' ? 'سجل أبحاثي' : activeView === 'ai' ? 'المساعد البحثي' : activeView === 'evaluation' ? 'مختبر التقييم العلمي' : 'الادعاءات والأدلة'}</h1>
           </div>
           {activeView === 'search' && <button className="primary" onClick={exportCsv} disabled={!results.length}>تصدير النتائج</button>}
         </header>

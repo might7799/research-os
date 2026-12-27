@@ -61,6 +61,7 @@ def test_task_creation_idempotency_and_tenant_isolation():
     assert client.get(f"/api/agent-tasks/{task['id']}", headers=other).status_code == 404
     assert client.get("/api/agent-tasks", headers=other).json() == []
     assert client.get("/api/agent-tasks?status=unknown", headers=owner).status_code == 422
+    assert client.post(f"/api/agent-tasks/{task['id']}/cancel", headers=owner).json()["status"] == "cancelled"
 
 
 def test_worker_lease_retry_and_completion_are_auditable():

@@ -91,6 +91,8 @@ def load_cases(path: str | Path = DEFAULT_CASES) -> list[dict[str, Any]]:
     cases = payload.get("cases")
     if not isinstance(cases, list) or len(cases) != payload.get("case_count"):
         raise EvaluationDataError("Dataset case_count does not match cases")
+    if any(not isinstance(item, dict) for item in cases):
+        raise EvaluationDataError("Every case must be an object")
     ids = [item.get("case_id") for item in cases]
     if any(not item for item in ids) or len(ids) != len(set(ids)):
         raise EvaluationDataError("Case IDs must be unique and non-empty")

@@ -89,7 +89,7 @@ def test_audit_detects_declared_category_with_no_cases(tmp_path):
         ],
     )
     report = audit_dataset(path)
-    assert report["category_mismatches"]["domain-b"] == {"declared": 0, "actual": 0}
+    assert report["category_mismatches"]["domain-b"] == {"declared": 1, "actual": 0}
 
 
 def test_markdown_report_contains_limit_and_recommendations(tmp_path):

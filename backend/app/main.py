@@ -134,6 +134,11 @@ class AiChatSessionCreate(BaseModel):
     title: str = Field(default="محادثة جديدة", min_length=1, max_length=160)
 
 
+class AiChatSessionUpdate(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=160)
+    archived: Optional[bool] = None
+
+
 class AiChatMessageCreate(BaseModel):
     content: str = Field(..., min_length=1, max_length=6000)
 
@@ -2519,21 +2524,36 @@ def index() -> FileResponse:
     return FileResponse(FRONTEND_DIST / "index.html")
 
 
+def _ai_chat_session_dict(row: Any) -> Dict[str, Any]:
+    item = dict(row)
+    item["archived"] = bool(item.get("archived", False))
+    return item
+
+
 @app.get("/api/ai/sessions")
 def list_ai_chat_sessions(
+    search: Optional[str] = Query(default=None, max_length=160),
+    include_archived: bool = False,
     current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> List[Dict[str, Any]]:
+    clauses = ["user_id = ?"]
+    params: List[Any] = [current_user["id"]]
+    if not include_archived:
+        clauses.append("archived = FALSE")
+    if search and search.strip():
+        clauses.append("LOWER(title) LIKE LOWER(?)")
+        params.append(f"%{search.strip()}%")
     with get_connection() as conn:
         rows = conn.execute(
-            """
-            SELECT id, title, summary, created_at, updated_at
+            f"""
+            SELECT id, title, summary, archived, created_at, updated_at
             FROM ai_chat_sessions
-            WHERE user_id = ?
+            WHERE {" AND ".join(clauses)}
             ORDER BY updated_at DESC, id DESC
             """,
-            (current_user["id"],),
+            tuple(params),
         ).fetchall()
-    return [dict(row) for row in rows]
+    return [_ai_chat_session_dict(row) for row in rows]
 
 
 @app.post("/api/ai/sessions", status_code=201)
@@ -2548,10 +2568,10 @@ def create_ai_chat_session(
             (current_user["id"], payload.title.strip() or "محادثة جديدة"),
         )
         row = conn.execute(
-            "SELECT id, title, summary, created_at, updated_at FROM ai_chat_sessions WHERE id = ? AND user_id = ?",
+            "SELECT id, title, summary, archived, created_at, updated_at FROM ai_chat_sessions WHERE id = ? AND user_id = ?",
             (session_id, current_user["id"]),
         ).fetchone()
-    return dict(row)
+    return _ai_chat_session_dict(row)
 
 
 @app.get("/api/ai/sessions/{session_id}")
@@ -2562,7 +2582,7 @@ def get_ai_chat_session(
     with get_connection() as conn:
         session = conn.execute(
             """
-            SELECT id, title, summary, summary_through_message_id, created_at, updated_at
+            SELECT id, title, summary, summary_through_message_id, archived, created_at, updated_at
             FROM ai_chat_sessions WHERE id = ? AND user_id = ?
             """,
             (session_id, current_user["id"]),
@@ -2578,7 +2598,68 @@ def get_ai_chat_session(
             """,
             (session_id, current_user["id"]),
         ).fetchall()
-    return {"session": dict(session), "messages": [dict(row) for row in rows]}
+    return {"session": _ai_chat_session_dict(session), "messages": [dict(row) for row in rows]}
+
+
+@app.patch("/api/ai/sessions/{session_id}")
+def update_ai_chat_session(
+    session_id: int,
+    payload: AiChatSessionUpdate,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    updates = []
+    params: List[Any] = []
+    if payload.title is not None:
+        title = payload.title.strip()
+        if not title:
+            raise HTTPException(status_code=422, detail="Conversation title cannot be empty")
+        updates.append("title = ?")
+        params.append(title)
+    if payload.archived is not None:
+        updates.append("archived = ?")
+        params.append(payload.archived)
+    if not updates:
+        raise HTTPException(status_code=422, detail="No conversation fields were provided")
+    updates.append("updated_at = CURRENT_TIMESTAMP")
+    params.extend([session_id, current_user["id"]])
+    with get_connection() as conn:
+        conn.execute(
+            f"UPDATE ai_chat_sessions SET {', '.join(updates)} WHERE id = ? AND user_id = ?",
+            tuple(params),
+        )
+        row = conn.execute(
+            """
+            SELECT id, title, summary, archived, created_at, updated_at
+            FROM ai_chat_sessions WHERE id = ? AND user_id = ?
+            """,
+            (session_id, current_user["id"]),
+        ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Chat session not found")
+    return _ai_chat_session_dict(row)
+
+
+@app.delete("/api/ai/sessions/{session_id}", status_code=204)
+def delete_ai_chat_session(
+    session_id: int,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> None:
+    with get_connection() as conn:
+        owned = conn.execute(
+            "SELECT id FROM ai_chat_sessions WHERE id = ? AND user_id = ?",
+            (session_id, current_user["id"]),
+        ).fetchone()
+        if not owned:
+            raise HTTPException(status_code=404, detail="Chat session not found")
+        conn.execute(
+            "DELETE FROM ai_chat_messages WHERE session_id = ? AND user_id = ?",
+            (session_id, current_user["id"]),
+        )
+        conn.execute(
+            "DELETE FROM ai_chat_sessions WHERE id = ? AND user_id = ?",
+            (session_id, current_user["id"]),
+        )
+    return None
 
 
 async def _gemini_generate(api_key: str, model: str, contents: List[Dict[str, Any]],
@@ -2696,11 +2777,14 @@ async def send_ai_chat_message(
         recent_messages = list(reversed(recent_rows))
         summary = session["summary"] or ""
 
-    contents = [
-        {"role": "model" if row["role"] == "assistant" else "user",
-         "parts": [{"text": row["content"]}]}
-        for row in recent_messages
-    ]
+    contents: List[Dict[str, Any]] = []
+    for row in recent_messages:
+        role = "model" if row["role"] == "assistant" else "user"
+        content = row["content"]
+        if contents and contents[-1]["role"] == role:
+            contents[-1]["parts"][0]["text"] += "\\n\\n" + content
+        else:
+            contents.append({"role": role, "parts": [{"text": content}]})
     system_instruction = (
         "أنت مساعد بحث علمي داخل Research OS. أجب بالعربية افتراضياً وبمنهج نقدي دقيق. "
         "ميّز بين الحقائق والفرضيات والاستنتاجات، ولا تختلق مصادر أو نتائج. "

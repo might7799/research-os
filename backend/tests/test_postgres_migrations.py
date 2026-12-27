@@ -123,3 +123,44 @@ def test_migration_refuses_nonempty_schema_without_research_os_tables(monkeypatc
         migrations.migrate_postgres_schema()
 
     assert connection.created == []
+
+
+def test_migration_adds_evidence_locator_columns_to_legacy_table(monkeypatch):
+    legacy_columns = set(migrations.REQUIRED_COLUMNS["evidence"]) - {
+        "source_page_start", "source_page_end", "source_section",
+        "source_paragraph", "source_locator", "source_location_status",
+        "source_location_method", "source_location_recorded_at",
+    }
+    connection = FakeConnection(
+        existing_tables={"users", "evidence"},
+        existing_columns={
+            "users": migrations.REQUIRED_COLUMNS["users"],
+            "evidence": legacy_columns,
+        },
+    )
+    monkeypatch.setattr(migrations, "get_connection", lambda: connection)
+    monkeypatch.setattr(migrations, "verify_database_connection", lambda: None)
+    migrations.migrate_postgres_schema()
+    added = [statement for statement in connection.created if statement.startswith("ALTER TABLE evidence ADD COLUMN")]
+    assert len(added) == 8
+    assert any("source_location_status TEXT NOT NULL DEFAULT 'missing'" in statement for statement in added)
+
+
+def test_migration_rejects_unrelated_missing_evidence_columns_before_additive_changes(monkeypatch):
+    legacy_columns = set(migrations.REQUIRED_COLUMNS["evidence"]) - {
+        "source_page_start", "source_page_end", "source_section",
+        "source_paragraph", "source_locator", "source_location_status",
+        "source_location_method", "source_location_recorded_at", "source_title",
+    }
+    connection = FakeConnection(
+        existing_tables={"users", "evidence"},
+        existing_columns={
+            "users": migrations.REQUIRED_COLUMNS["users"],
+            "evidence": legacy_columns,
+        },
+    )
+    monkeypatch.setattr(migrations, "get_connection", lambda: connection)
+    monkeypatch.setattr(migrations, "verify_database_connection", lambda: None)
+    with pytest.raises(RuntimeError, match="Existing table evidence is incomplete"):
+        migrations.migrate_postgres_schema()
+    assert connection.created == []

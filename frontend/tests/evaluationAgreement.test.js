@@ -33,7 +33,7 @@ test('imports valid JSONL and preserves two raters for the same output', () => {
     record('CASE-1', 'rater-a', 3),
     record('CASE-1', 'rater-b', 3),
   ];
-  const parsed = parseEvaluationJsonl(rows.map(JSON.stringify).join('\n'), new Set(['CASE-1']));
+  const parsed = parseEvaluationJsonl(rows.map((row) => JSON.stringify(row)).join('\n'), new Set(['CASE-1']));
   assert.equal(parsed.length, 2);
   assert.deepEqual(new Set(parsed.map((row) => row.rater_id)), new Set(['rater-a', 'rater-b']));
 });

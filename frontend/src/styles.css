@@ -251,3 +251,48 @@ h1 { margin: 8px 0 0; font-size: clamp(2rem, 3vw, 2.8rem); }
   .ai-composer-actions span { max-width: 55%; font-size: .65rem; }
   .ai-error { bottom: 95px; width: calc(100% - 20px); }
 }
+
+
+/* Scientific evaluation lab */
+.evaluation-workspace { display: grid; gap: 16px; }
+.evaluation-intro { display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center; gap: 14px; padding: 18px; border: 1px solid #dce8dc; border-radius: 15px; background: #fff; }
+.evaluation-intro h2 { margin: 4px 0 8px; color: #214a2d; font-size: 1.2rem; }
+.evaluation-intro p:not(.eyebrow) { margin: 0; color: #718474; line-height: 1.7; }
+.evaluation-stat { display: grid; gap: 3px; min-width: 82px; padding: 12px; border-radius: 12px; background: #f1f6ef; text-align: center; }
+.evaluation-stat strong { color: #245b35; font-size: 1.45rem; }
+.evaluation-stat span { color: #718474; font-size: .75rem; }
+.evaluation-card { display: grid; gap: 14px; padding: 18px; border: 1px solid #dce8dc; border-radius: 15px; background: #fff; }
+.evaluation-card h3 { margin: 0; color: #244c30; font-size: 1rem; }
+.evaluation-controls { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.evaluation-controls label, .evaluation-field, .evaluation-score-grid label { display: grid; gap: 6px; color: #526b56; font-size: .84rem; }
+.evaluation-controls input, .evaluation-controls select, .evaluation-field textarea, .evaluation-score-grid select { width: 100%; min-width: 0; border: 1px solid #cad9c8; border-radius: 9px; padding: 10px 11px; background: #fff; color: #203b2a; font: inherit; }
+.evaluation-case-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #6c826e; font-size: .76rem; }
+.evaluation-case-meta span, .evaluation-case-meta strong { padding: 4px 8px; border-radius: 999px; background: #eff5ed; }
+.evaluation-case-meta strong { color: #315c38; }
+.evaluation-prompt { margin: 0; padding: 15px; border: 1px solid #e1e9df; border-radius: 11px; background: #f8faf7; color: #243e2b; line-height: 1.9; white-space: pre-wrap; }
+.evaluation-anchor { border-top: 1px solid #e7eee5; padding-top: 10px; color: #6d806f; font-size: .82rem; }
+.evaluation-anchor summary { cursor: pointer; color: #426c49; font-weight: 700; }
+.evaluation-anchor p { line-height: 1.7; }
+.evaluation-anchor small { color: #8b6b35; }
+.evaluation-help { margin: -6px 0 0; color: #7b8c7d; font-size: .8rem; }
+.evaluation-score-grid { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 9px; }
+.evaluation-score-grid select { min-height: 40px; }
+.evaluation-field textarea { resize: vertical; line-height: 1.7; }
+.evaluation-results-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.evaluation-results-header p { margin: 4px 0 0; color: #829182; font-size: .78rem; }
+.evaluation-result-row { display: grid; grid-template-columns: minmax(100px,1fr) minmax(100px,1fr) minmax(70px,.7fr) auto auto; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid #e7eee5; font-size: .8rem; }
+.evaluation-result-row strong { color: #315c38; }
+.evaluation-result-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #718474; }
+.evaluation-result-row b { color: #285c36; font-variant-numeric: tabular-nums; }
+.evaluation-result-row em { color: #a33d35; font-style: normal; font-weight: 700; }
+.evaluation-privacy-note { margin: 0; color: #8a7547; font-size: .78rem; line-height: 1.7; }
+@media (max-width: 760px) {
+  .evaluation-intro { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .evaluation-intro > div:first-child { grid-column: 1 / -1; }
+  .evaluation-controls { grid-template-columns: 1fr; }
+  .evaluation-score-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .evaluation-results-header { align-items: stretch; flex-direction: column; }
+  .evaluation-result-row { grid-template-columns: minmax(0,1fr) auto; gap: 5px 10px; }
+  .evaluation-result-row span:nth-of-type(2) { display: none; }
+  .evaluation-result-row b { justify-self: end; }
+}

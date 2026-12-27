@@ -1002,8 +1002,11 @@ def test_claim_critic_rule_based_audit_and_user_isolation():
 
     support_response = client.get(f"/api/claims/{support_claim_id}/critic", headers=owner_headers)
     assert support_response.status_code == 200
-    assert support_response.json()["audit_status"] == "supported"
+    assert support_response.json()["audit_status"] == "supporting_evidence_present"
     assert support_response.json()["supporting_count"] == 1
+    assert support_response.json()["assessment_scope"] == "metadata_and_reported_relation_screen_only"
+    assert "not calibrated evidence quality" in support_response.json()["confidence_interpretation"]
+    assert any("لا يثبت صحة الادعاء" in issue for issue in support_response.json()["issues"])
 
     conflict_response = client.get(f"/api/claims/{conflict_claim_id}/critic", headers=owner_headers)
     assert conflict_response.status_code == 200
@@ -1012,13 +1015,13 @@ def test_claim_critic_rule_based_audit_and_user_isolation():
 
     abstract_response = client.get(f"/api/claims/{abstract_only_id}/critic", headers=owner_headers)
     assert abstract_response.status_code == 200
-    assert abstract_response.json()["audit_status"] == "weakly_supported"
+    assert abstract_response.json()["audit_status"] == "abstract_only"
     assert abstract_response.json()["abstract_count"] == 1
     assert any("abstract" in issue.lower() for issue in abstract_response.json()["issues"])
 
     low_response = client.get(f"/api/claims/{low_confidence_id}/critic", headers=owner_headers)
     assert low_response.status_code == 200
-    assert low_response.json()["audit_status"] == "weakly_supported"
+    assert low_response.json()["audit_status"] == "uncertain"
     assert low_response.json()["confidence_summary"]["average_confidence"] == 0.2
 
     assert client.get(f"/api/claims/{empty_claim_id}/critic", headers=other_headers).status_code == 404
@@ -1151,7 +1154,7 @@ def test_research_workspace_unifies_research_data_and_isolates_users(monkeypatch
 
     critic = client.get(f"/api/claims/{claim_a_id}/critic", headers=owner_headers)
     assert critic.status_code == 200
-    assert critic.json()["audit_status"] == "supported"
+    assert critic.json()["audit_status"] == "supporting_evidence_present"
 
     view = client.get(f"/api/workspaces/{workspace_id}/view", headers=owner_headers)
     assert view.status_code == 200
@@ -1165,7 +1168,7 @@ def test_research_workspace_unifies_research_data_and_isolates_users(monkeypatch
     }
     assert body["claims"][0]["evidence"][0]["id"] == evidence_id
     assert body["claims"][0]["relations"][0]["relation"] == "supports"
-    assert body["claims"][0]["critic"]["audit_status"] == "supported"
+    assert body["claims"][0]["critic"]["audit_status"] == "supporting_evidence_present"
 
     listed = client.get("/api/workspaces", headers=owner_headers)
     assert listed.status_code == 200
@@ -1314,7 +1317,7 @@ def test_research_memory_snapshot_contains_structured_history_and_isolates_users
         },
     )
     assert relation.status_code == 201
-    assert client.get(f"/api/claims/{source_claim_id}/critic", headers=owner_headers).json()["audit_status"] == "supported"
+    assert client.get(f"/api/claims/{source_claim_id}/critic", headers=owner_headers).json()["audit_status"] == "supporting_evidence_present"
 
     response = client.get(f"/api/workspaces/{workspace_id}/memory", headers=owner_headers)
 

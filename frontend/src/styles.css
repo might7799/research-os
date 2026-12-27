@@ -307,3 +307,20 @@ h1 { margin: 8px 0 0; font-size: clamp(2rem, 3vw, 2.8rem); }
 @media (max-width: 760px) {
   .evaluation-summary-head { flex-direction: column; }
 }
+
+
+.evaluation-transfer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.evaluation-transfer label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+.evaluation-transfer input[type="file"] { width: min(190px, 42vw); font-size: .72rem; color: #345a3b; }
+.evaluation-import-notice { margin: -8px 0 0; color: #2f7040; font-size: .86rem; }
+.evaluation-agreement { background: #fff; border: 1px solid #dce8dc; border-radius: 14px; padding: 18px; }
+.evaluation-agreement h3 { margin: 0 0 6px; }
+.evaluation-agreement > p { color: #627765; font-size: .86rem; line-height: 1.7; }
+.evaluation-agreement-selectors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
+.evaluation-agreement-selectors label { display: grid; gap: 6px; color: #345a3b; font-weight: 650; }
+.evaluation-agreement-selectors select { border: 1px solid #c8d8c8; border-radius: 9px; background: #fff; color: #183d28; padding: 10px 12px; }
+@media (max-width: 760px) {
+  .evaluation-transfer { align-items: stretch; }
+  .evaluation-transfer label { width: 100%; }
+  .evaluation-agreement-selectors { grid-template-columns: 1fr; }
+}

@@ -181,6 +181,13 @@ export default function App() {
     if (aiTranscriptRef.current) aiTranscriptRef.current.scrollTop = aiTranscriptRef.current.scrollHeight;
   }, [aiMessages, aiLoading]);
   useEffect(() => {
+    if (!evaluationCases.length || !evaluationCases[evaluationIndex]) return;
+    const caseId = evaluationCases[evaluationIndex].case_id;
+    const record = evaluationRecords.find((entry) => entry.case_id === caseId && entry.provider === evaluationMeta.provider && entry.model === evaluationMeta.model && entry.model_version === evaluationMeta.model_version && entry.prompt_version === evaluationMeta.prompt_version && (entry.rater_id || 'rater-1') === (evaluationMeta.rater_id.trim() || 'rater-1'));
+    setEvaluationDraft(record ? { response: record.response, scores: record.scores, critical_failures: record.critical_failures || [] } : { response: '', scores: { scientific_accuracy: 2, reasoning: 2, methodological_rigor: 2, uncertainty: 2, integrity: 2 }, critical_failures: [] });
+  }, [evaluationIndex, evaluationCases, evaluationRecords, evaluationMeta.provider, evaluationMeta.model, evaluationMeta.model_version, evaluationMeta.prompt_version, evaluationMeta.rater_id]);
+
+  useEffect(() => {
     if (session?.token) {
       loadHistory();
       loadAiSessions(session.token);

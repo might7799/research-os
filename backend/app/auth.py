@@ -24,5 +24,5 @@ def verify_password(password: str, stored_hash: str) -> bool:
         return False
 
 
-def generate_api_token(username: str) -> str:
-    return create_token(username)
+def generate_api_token(username: str, password_hash: str) -> str:
+    return create_token(username, password_hash)

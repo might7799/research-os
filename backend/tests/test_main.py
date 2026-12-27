@@ -49,6 +49,68 @@ def unique_identity(prefix: str):
     return f"{prefix}_{token}", f"{token}@example.com"
 
 
+def test_gemini_chat_requires_authentication(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    response = client.post("/api/ai/chat", json={"messages": [{"role": "user", "content": "اختبر الفرضية"}]})
+    assert response.status_code == 403
+
+
+def test_gemini_chat_requires_server_key(monkeypatch):
+    username, email = unique_identity("gemini")
+    registered = client.post("/api/auth/register", json={"username": username, "email": email, "password": "StrongPass123"})
+    assert registered.status_code == 201
+    token = registered.json()["token"]
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    response = client.post(
+        "/api/ai/chat",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"messages": [{"role": "user", "content": "اختبر الفرضية"}]},
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"] == "AI assistant is not configured"
+
+
+def test_gemini_chat_uses_server_key_and_returns_answer(monkeypatch):
+    username, email = unique_identity("gemini")
+    registered = client.post("/api/auth/register", json={"username": username, "email": email, "password": "StrongPass123"})
+    assert registered.status_code == 201
+    token = registered.json()["token"]
+    monkeypatch.setenv("GEMINI_API_KEY", "server-side-test-key")
+    captured = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"modelVersion": "gemini-3.8-flash", "candidates": [{"content": {"parts": [{"text": "تحليل تجريبي"}]}}]}
+
+    class FakeAsyncClient:
+        def __init__(self, **kwargs):
+            captured["timeout"] = kwargs.get("timeout")
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return False
+
+        async def post(self, url, headers, json):
+            captured.update({"url": url, "headers": headers, "json": json})
+            return FakeResponse()
+
+    monkeypatch.setattr(main_module.httpx, "AsyncClient", FakeAsyncClient)
+    response = client.post(
+        "/api/ai/chat",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"messages": [{"role": "user", "content": "اختبر الفرضية"}]},
+    )
+    assert response.status_code == 200
+    assert response.json()["answer"] == "تحليل تجريبي"
+    assert captured["headers"]["x-goog-api-key"] == "server-side-test-key"
+    assert "server-side-test-key" not in response.text
+    assert captured["url"].endswith("/models/gemini-3.8-flash:generateContent")
+
 def test_health_check():
     response = client.get("/api/health")
     assert response.status_code == 200
@@ -61,6 +123,7 @@ def test_openapi_contains_core_application_routes():
     paths = response.json()["paths"]
     required_routes = {
         "/api/health": {"get"},
+        "/api/ai/chat": {"post"},
         "/api/auth/register": {"post"},
         "/api/auth/login": {"post"},
         "/api/search": {"get"},

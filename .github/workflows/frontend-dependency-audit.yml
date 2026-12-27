@@ -1,0 +1,62 @@
+name: Frontend dependency audit
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "frontend/package.json"
+      - "frontend/package-lock.json"
+      - ".github/workflows/frontend-dependency-audit.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Capture complete and production-only audit reports
+        shell: bash
+        run: |
+          npm audit --json > npm-audit-full.json || true
+          npm audit --omit=dev --json > npm-audit-production.json || true
+      - name: Summarize audit findings
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          for filename in ("npm-audit-full.json", "npm-audit-production.json"):
+              data = json.loads(Path(filename).read_text())
+              meta = data.get("metadata", {}).get("vulnerabilities", {})
+              print(f"## {filename}")
+              print("Counts:", json.dumps(meta, sort_keys=True))
+              for name, item in sorted(data.get("vulnerabilities", {}).items()):
+                  via = item.get("via", [])
+                  advisories = [
+                      v.get("title", "unknown advisory") if isinstance(v, dict) else str(v)
+                      for v in via
+                  ]
+                  print(f"- {name}: severity={item.get('severity')}; direct={item.get('isDirect')}; range={item.get('range')}; fixAvailable={item.get('fixAvailable')}; via={'; '.join(advisories)}")
+          PY
+      - name: Upload audit reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dependency-audit
+          path: |
+            frontend/npm-audit-full.json
+            frontend/npm-audit-production.json
+          if-no-files-found: error
+          retention-days: 14

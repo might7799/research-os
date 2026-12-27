@@ -76,6 +76,8 @@ def verify_database_connection() -> None:
         "SELECT claim_id, evidence_id FROM claim_evidence LIMIT 0",
         "SELECT id, user_id, source_claim_id, target_claim_id, relation, workspace_id, created_at FROM claim_relations LIMIT 0",
         "SELECT id, user_id, title, research_question, notes, created_at, updated_at FROM research_workspaces LIMIT 0",
+        "SELECT id, user_id, title, summary, summary_through_message_id, created_at, updated_at FROM ai_chat_sessions LIMIT 0",
+        "SELECT id, session_id, user_id, role, content, created_at FROM ai_chat_messages LIMIT 0",
     )
     with get_connection() as conn:
         conn.execute("SELECT 1").fetchone()

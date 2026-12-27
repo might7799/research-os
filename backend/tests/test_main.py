@@ -203,7 +203,7 @@ def test_ai_chat_failed_request_does_not_break_following_provider_context(monkey
     assert succeeded.status_code == 200
     assert len(captured["contents"]) == 1
     assert captured["contents"][0]["role"] == "user"
-    assert captured["contents"][0]["parts"][0]["text"] == "السؤال الذي انتهت مهلته\\n\\nالسؤال التالي"
+    assert captured["contents"][0]["parts"][0]["text"] == "السؤال الذي انتهت مهلته\n\nالسؤال التالي"
 
 
 def test_ai_chat_session_cannot_be_read_by_another_user():

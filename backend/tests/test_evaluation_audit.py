@@ -79,6 +79,19 @@ def test_audit_detects_category_count_mismatch(tmp_path):
     }
 
 
+def test_audit_detects_declared_category_with_no_cases(tmp_path):
+    path = make_dataset(
+        tmp_path,
+        [case("A-1", "سؤال")],
+        categories=[
+            {"id": "domain-a", "count": 1},
+            {"id": "domain-b", "count": 1},
+        ],
+    )
+    report = audit_dataset(path)
+    assert report["category_mismatches"]["domain-b"] == {"declared": 1, "actual": 0}
+
+
 def test_markdown_report_contains_limit_and_recommendations(tmp_path):
     path = make_dataset(tmp_path, [
         case("A-1", "سؤال", critical_failures=["إخفاق عام"]),

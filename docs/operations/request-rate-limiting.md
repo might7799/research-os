@@ -17,6 +17,10 @@ Set `RESEARCH_OS_RATE_LIMIT_ENABLED=1` to enable the middleware explicitly in a 
 a `Retry-After` header when the limit is exceeded. It does not inspect or log
 credentials, email addresses, request bodies, or authorization tokens.
 
+## Password-reset link origin
+
+Password-reset URLs are built from the configured `PUBLIC_APP_URL`, never from the incoming request's Host header. Production defaults to the current Railway public origin and requires HTTPS. Set `PUBLIC_APP_URL` to the canonical HTTPS origin if the public domain changes.
+
 ## Deployment limitation
 
 The limiter is intentionally dependency-free and process-local. It is suitable

@@ -40,6 +40,8 @@ from app.security import (
     verify_password_reset_fingerprint,
     decode_token,
     decode_token_value,
+    decode_access_token,
+    password_fingerprint,
 )
 
 logger = logging.getLogger(__name__)
@@ -906,18 +908,15 @@ def get_user_by_api_token(token: str) -> Dict[str, Any] | None:
 
 
 def get_user_from_access_token(token: str) -> Dict[str, Any]:
-    username = decode_token_value(token)
-    user = get_user_by_api_token(token)
-    if not user or user["username"] != username:
+    claims = decode_access_token(token)
+    user = get_user_by_username(claims["sub"])
+    if not user or not hmac.compare_digest(password_fingerprint(user["password_hash"]), claims["pwd"]):
         raise HTTPException(status_code=401, detail="Invalid token")
     return user
 
 
 def get_current_user(user_token: str = Depends(decode_token)) -> Dict[str, Any]:
-    user = get_user_by_api_token(user_token)
-    if not user:
-        raise HTTPException(status_code=401, detail="Invalid token")
-    return user
+    return get_user_from_access_token(user_token)
 
 
 def get_owned_workspace(user_id: int, workspace_id: int) -> Dict[str, Any]:
@@ -2598,8 +2597,8 @@ def register(payload: RegisterRequest) -> Dict[str, Any]:
     if get_user_by_username(payload.username) or get_user_by_email(payload.email):
         raise HTTPException(status_code=409, detail="Username or email already exists")
 
-    token = generate_api_token(payload.username)
     password_hash = hash_password(payload.password)
+    token = generate_api_token(payload.username, password_hash)
 
     try:
         with get_connection() as conn:
@@ -2626,7 +2625,7 @@ def login(payload: LoginRequest) -> Dict[str, Any]:
     if not user or not verify_password(payload.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid username or password")
 
-    token = generate_api_token(payload.username)
+    token = generate_api_token(payload.username, user["password_hash"])
     with get_connection() as conn:
         conn.execute("UPDATE users SET api_token = ? WHERE id = ?", (token_digest(token), user["id"]))
 
@@ -2688,7 +2687,7 @@ def confirm_password_reset(payload: PasswordResetConfirm) -> Dict[str, str]:
         if not user or not verify_password_reset_fingerprint(user["password_hash"], claims.get("pwd", "")):
             raise HTTPException(status_code=400, detail="Invalid or expired reset link")
         new_hash = hash_password(payload.password)
-        new_api_token = generate_api_token(user["username"])
+        new_api_token = generate_api_token(user["username"], new_hash)
         conn.execute(
             "UPDATE users SET password_hash = ?, api_token = ? WHERE id = ?",
             (new_hash, token_digest(new_api_token), user["id"]),
@@ -2716,7 +2715,7 @@ def recover_account_access(payload: AccountRecoveryRequest) -> Dict[str, str]:
         if not user:
             raise HTTPException(status_code=404, detail="Account not found")
         new_hash = hash_password(payload.new_password)
-        new_api_token = generate_api_token("might7799")
+        new_api_token = generate_api_token("might7799", new_hash)
         conn.execute(
             "UPDATE users SET password_hash = ?, api_token = ? WHERE id = ?",
             (new_hash, token_digest(new_api_token), user["id"]),
@@ -2726,9 +2725,7 @@ def recover_account_access(payload: AccountRecoveryRequest) -> Dict[str, str]:
 
 @app.get("/api/search-history")
 def search_history(user_token: str = Depends(decode_token)) -> List[Dict[str, Any]]:
-    user = get_user_by_api_token(user_token)
-    if not user:
-        raise HTTPException(status_code=401, detail="Invalid token")
+    user = get_user_from_access_token(user_token)
 
     with get_connection() as conn:
         rows = conn.execute(

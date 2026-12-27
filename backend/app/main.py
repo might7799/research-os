@@ -38,6 +38,7 @@ from app.database import (
     verify_database_connection,
 )
 from app.postgres_migrations import migrate_postgres_schema
+from app.evaluation_lab import dataset_fingerprint, load_cases
 from app.research_intelligence import (
     add_cumulative_context,
     build_research_system_instruction,
@@ -2889,6 +2890,27 @@ async def gemini_research_chat(
         raise HTTPException(status_code=504, detail="AI provider timed out; try again") from exc
     except ValueError as exc:
         raise HTTPException(status_code=502, detail="AI provider returned an invalid response") from exc
+
+
+@app.get("/api/evaluation/cases")
+def get_evaluation_cases(current_user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
+    """Return the versioned evaluation bank to authenticated workspace users."""
+    cases = load_cases()
+    return {
+        "dataset_id": "research-os-siel-v1",
+        "version": "1.0.0",
+        "case_count": len(cases),
+        "fingerprint_sha256": dataset_fingerprint(cases),
+        "categories": [
+            {"id": "evidence_appraisal", "label_ar": "تقييم الأدلة"},
+            {"id": "research_design", "label_ar": "تصميم البحث"},
+            {"id": "statistics", "label_ar": "الاستدلال الإحصائي"},
+            {"id": "causal_reasoning", "label_ar": "الاستدلال السببي"},
+            {"id": "epistemic_integrity", "label_ar": "النزاهة المعرفية"},
+            {"id": "adversarial_robustness", "label_ar": "مقاومة التضليل"},
+        ],
+        "cases": cases,
+    }
 
 
 @app.get("/api/health")

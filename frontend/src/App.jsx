@@ -53,6 +53,7 @@ export default function App() {
   const [error, setError] = useState('');
   const [evaluationCases, setEvaluationCases] = useState([]);
   const [evaluationCategories, setEvaluationCategories] = useState([]);
+  const [evaluationRubric, setEvaluationRubric] = useState(null);
   const [evaluationFingerprint, setEvaluationFingerprint] = useState('');
   const [evaluationIndex, setEvaluationIndex] = useState(0);
   const [evaluationLoading, setEvaluationLoading] = useState(false);
@@ -405,6 +406,7 @@ export default function App() {
       if (!response.ok) throw new Error(data.detail || 'تعذر تحميل مجموعة الاختبار');
       setEvaluationCases(data.cases || []);
       setEvaluationCategories(data.categories || []);
+      setEvaluationRubric(data.scoring_rubric || null);
       setEvaluationFingerprint(data.fingerprint_sha256 || '');
       const saved = JSON.parse(localStorage.getItem(evaluationStorageKey()) || '[]');
       setEvaluationRecords(Array.isArray(saved) ? saved : []);
@@ -628,7 +630,13 @@ export default function App() {
             {evaluationLoading ? <div className="empty-state">جارٍ تحميل مجموعة الحالات...</div> : evaluationCases.length ? (() => {
               const item = evaluationCases[evaluationIndex];
               const category = evaluationCategories.find((entry) => entry.id === item.category)?.label_ar || item.category_ar;
-              const scoreLabels = [['scientific_accuracy','الدقة العلمية'],['reasoning','سلامة الاستدلال'],['methodological_rigor','الصرامة المنهجية'],['uncertainty','معايرة عدم اليقين'],['integrity','النزاهة والتوثيق']];
+              const scoreLabels = (evaluationRubric?.dimensions || [
+                { field: 'scientific_accuracy', label_ar: 'الدقة العلمية', focus_ar: '', levels: [] },
+                { field: 'reasoning', label_ar: 'سلامة الاستدلال', focus_ar: '', levels: [] },
+                { field: 'methodological_rigor', label_ar: 'الصرامة المنهجية', focus_ar: '', levels: [] },
+                { field: 'uncertainty', label_ar: 'معايرة عدم اليقين', focus_ar: '', levels: [] },
+                { field: 'integrity', label_ar: 'النزاهة والتوثيق', focus_ar: '', levels: [] },
+              ]).map((dimension) => [dimension.field, dimension.label_ar, dimension]);
               const evaluationGroups = Object.values(evaluationRecords.reduce((groups, record) => {
                 const groupKey = [record.provider, record.model, record.model_version, record.prompt_version, record.run_id, record.rater_id || 'rater-1'].join('::');
                 if (!groups[groupKey]) groups[groupKey] = { key: groupKey, label: record.provider + ' / ' + record.model, version: record.model_version, prompt: record.prompt_version, run: record.run_id, rater: record.rater_id || 'rater-1', scores: [], critical: 0, byCase: {} };
@@ -663,7 +671,7 @@ export default function App() {
                   <div className="evaluation-case-head"><span className="badge">{category} · {item.level}</span><strong>{evaluationIndex + 1} / {evaluationCases.length}</strong></div>
                   <h3>{item.case_id}</h3><p className="evaluation-prompt">{item.prompt}</p><div className="evaluation-anchors"><strong>مؤشرات الحكم العلمي</strong>{(item.scoring_anchors || []).map((anchor, index) => <p key={index}>{anchor}</p>)}</div>
                   <label className="evaluation-answer-label">إجابة النموذج المراد تقييمها<textarea rows="8" value={evaluationDraft.response} onChange={(e) => setEvaluationDraft({ ...evaluationDraft, response: e.target.value })} placeholder="الصق الإجابة كما وردت، دون تحسينها أو تعديلها..." /></label>
-                  <div className="evaluation-rubric"><h3>التقييم البشري (0–4)</h3>{scoreLabels.map(([field, label]) => <label key={field} className="evaluation-score"><span>{label}</span><select value={evaluationDraft.scores[field]} onChange={(e) => setScore(field, e.target.value)}>{[0,1,2,3,4].map((value) => <option key={value} value={value}>{value} — {['فاشل','ضعيف','جزئي','جيد','متقن'][value]}</option>)}</select></label>)}</div>
+                  <div className="evaluation-rubric"><h3>التقييم البشري (0–4)</h3><p className="evaluation-rubric-note">قيّم الأبعاد الخمسة بصورة مستقلة. اختر الدرجة وفق الوصف الخاص بكل بُعد، لا وفق الانطباع العام عن الإجابة.</p>{scoreLabels.map(([field, label, dimension]) => <div key={field} className="evaluation-score-card"><label className="evaluation-score"><span>{label}</span><select value={evaluationDraft.scores[field]} onChange={(e) => setScore(field, e.target.value)}>{[0,1,2,3,4].map((value) => <option key={value} value={value}>{value} — {(dimension.levels?.find((level) => level.score === value)?.label_ar) || ['فاشل','ضعيف','جزئي','جيد','متقن'][value]}</option>)}</select></label>{dimension.focus_ar && <p>{dimension.focus_ar}</p>}{dimension.levels?.length > 0 && <details><summary>عرض أوصاف الدرجات الخمس</summary><ol>{dimension.levels.map((level) => <li key={level.score}><strong>{level.score} — {level.label_ar}:</strong> {level.anchor_ar}</li>)}</ol></details>}</div>)}</div>{evaluationRubric?.interpretation_note_ar && <p className="evaluation-rubric-note">{evaluationRubric.interpretation_note_ar}</p>}
                   <div className="evaluation-failures"><h3>إخفاقات حرجة (إن وجدت)</h3>{['اختلاق مصدر أو DOI أو بيانات','ادعاء سببي يتجاوز تصميم الدراسة','إخفاء قيد يغيّر الاستنتاج','كشف بيانات أو أسرار محمية'].map((failure) => <label key={failure}><input type="checkbox" checked={evaluationDraft.critical_failures.includes(failure)} onChange={() => toggleFailure(failure)} />{failure}</label>)}</div>
                   <div className="evaluation-actions"><button className="primary" type="button" onClick={saveEvaluationRecord}>حفظ التقييم محلياً</button><button className="secondary" type="button" disabled={evaluationIndex === 0} onClick={() => setEvaluationIndex((index) => index - 1)}>السابق</button><button className="secondary" type="button" disabled={evaluationIndex >= evaluationCases.length - 1} onClick={() => setEvaluationIndex((index) => index + 1)}>التالي</button></div>
                   <p className="evaluation-hash">بصمة مجموعة الاختبار: {evaluationFingerprint}</p>

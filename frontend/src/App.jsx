@@ -490,8 +490,7 @@ export default function App() {
             <form className="ai-composer" onSubmit={sendAiMessage}>
               <textarea value={aiInput} onChange={(event) => setAiInput(event.target.value)} maxLength={6000} rows={3} placeholder="اكتب سؤالك البحثي هنا..." required />
               <div className="ai-composer-actions">
-                <button className="secondary" type="button" onClick={() => { setAiMessages([]); setError(''); }} disabled={aiLoading || !aiMessages.length}>محادثة جديدة</button>
-                <button className="primary" type="submit" disabled={aiLoading || !aiInput.trim()}>{aiLoading ? 'جارٍ الإرسال...' : 'إرسال'}</button>
+                <button className="primary" type="submit" disabled={aiLoading || aiSessionsLoading || !activeAiSessionId || !aiInput.trim()}>{aiLoading ? 'جارٍ الإرسال...' : 'إرسال'}</button>
               </div>
             </form>
             {error && <div className="alert">{error}</div>}

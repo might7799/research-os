@@ -3,7 +3,7 @@
   "protocol_version": "1.0.0",
   "dataset_id": "research-os-siel-v1",
   "dataset_version": "1.0.0",
-  "dataset_fingerprint_sha256": null,
+  "dataset_fingerprint_sha256": "4d69fab453dacc72b8bcebd40317d7a542b39474214a0ead581a53991a79fd90",
   "status_note_ar": "سجل فارغ مولّد من معرّفات الحالات فقط. لا توجد تحكيمات أو إجابات مرجعية أو مصادر مدعاة هنا.",
   "records": [
     {

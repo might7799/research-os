@@ -50,14 +50,14 @@ class FakeCursor:
         return self.rows
 
 
-def test_migration_creates_all_nine_missing_tables_without_altering_existing(monkeypatch):
+def test_migration_creates_all_twelve_missing_tables_without_altering_existing(monkeypatch):
     connection = FakeConnection()
     monkeypatch.setattr(migrations, "get_connection", lambda: connection)
     monkeypatch.setattr(migrations, "verify_database_connection", lambda: None)
 
     result = migrations.migrate_postgres_schema()
 
-    assert len([statement for statement in connection.created if statement.startswith("CREATE TABLE")]) == 9
+    assert len([statement for statement in connection.created if statement.startswith("CREATE TABLE")]) == 12
     assert result == {
         "database": "research",
         "schema": "public",
@@ -71,6 +71,9 @@ def test_migration_creates_all_nine_missing_tables_without_altering_existing(mon
             "claim_relations",
             "ai_chat_sessions",
             "ai_chat_messages",
+            "agent_definitions",
+            "agent_tasks",
+            "agent_task_events",
         ],
         "existing_tables": [],
     }

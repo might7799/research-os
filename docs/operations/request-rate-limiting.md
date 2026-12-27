@@ -1,0 +1,31 @@
+# Request-rate limiting
+
+Research OS applies process-local sliding-window limits to public POST endpoints
+that can be abused for credential guessing, email flooding, emergency account
+recovery, or model-provider quota consumption.
+
+| Endpoint | Limit | Window |
+| --- | ---: | ---: |
+| Login | 8 | 15 minutes |
+| Registration | 5 | 1 hour |
+| Password-reset request | 3 | 1 hour |
+| Password-reset confirmation | 8 | 15 minutes |
+| Emergency owner recovery | 2 | 1 hour |
+| AI chat endpoints | 12 | 10 minutes |
+
+The limiter keys requests by the ASGI client's peer IP and returns HTTP 429 with
+a `Retry-After` header when the limit is exceeded. It does not inspect or log
+credentials, email addresses, request bodies, or authorization tokens.
+
+## Deployment limitation
+
+The limiter is intentionally dependency-free and process-local. It is suitable
+only as a first protective layer while the application runs as one replica.
+Counters are reset when the process restarts and are not shared between replicas.
+Before enabling multiple replicas, replace it with an atomic shared-store limiter
+(e.g. PostgreSQL-backed counters or a managed Redis service); do not describe this
+implementation as distributed protection.
+
+The ASGI server must supply a trustworthy client address. Do not add application
+logic that blindly trusts arbitrary `X-Forwarded-For` headers. Verify the hosting
+proxy's forwarded-header configuration before relying on IP-specific enforcement.

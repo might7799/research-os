@@ -70,6 +70,10 @@ def _client_ip(scope) -> str:
 class SensitiveRouteRateLimitMiddleware:
     """Rate-limit selected POST endpoints by the best available client IP."""
 
+    _GET_RULES = (
+        (re.compile(r"^/api/search$"), 20, 600),
+    )
+
     _RULES = (
         (re.compile(r"^/api/auth/login$"), 8, 900),
         (re.compile(r"^/api/auth/register$"), 5, 3600),
@@ -85,12 +89,18 @@ class SensitiveRouteRateLimitMiddleware:
         self.limiter = limiter or SlidingWindowLimiter()
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope.get("method") != "POST":
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        method = scope.get("method")
+        if method not in {"GET", "POST"}:
             await self.app(scope, receive, send)
             return
 
         path = scope.get("path", "")
-        rule = next((item for item in self._RULES if item[0].fullmatch(path)), None)
+        rules = self._GET_RULES if method == "GET" else self._RULES
+        rule = next((item for item in rules if item[0].fullmatch(path)), None)
         if rule is None:
             await self.app(scope, receive, send)
             return

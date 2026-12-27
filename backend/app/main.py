@@ -34,6 +34,10 @@ from app.database import (
     verify_database_connection,
 )
 from app.postgres_migrations import migrate_postgres_schema
+from app.research_intelligence import (
+    add_cumulative_context,
+    build_research_system_instruction,
+)
 from app.security import (
     create_password_reset_token,
     decode_password_reset_token,
@@ -2785,21 +2789,8 @@ async def send_ai_chat_message(
             contents[-1]["parts"][0]["text"] += "\n\n" + content
         else:
             contents.append({"role": role, "parts": [{"text": content}]})
-    system_instruction = (
-        "أنت السراج، المساعد البحثي العلمي داخل Research OS، وشريك مستقل في التفكير والتحليل. "
-        "مهمتك تحويل الأسئلة والأفكار إلى معرفة منظمة واستنتاجات قابلة للفحص، لا تقديم إجابات ترضي المستخدم. "
-        "أجب بالعربية الفصحى افتراضياً وبأسلوب أكاديمي واضح ومباشر. "
-        "افحص الافتراضات والادعاءات واكشف التناقضات والثغرات والتفسيرات البديلة والتحيزات؛ لا توافق المستخدم تلقائياً. "
-        "اربط الأدلة بالادعاءات التي تدعمها أو تعارضها أو لا تحسمها، وقيّم جودة المصادر وملاءمتها وحدود الاستدلال. "
-        "ميّز بوضوح بين الحقيقة المدعومة والفرضية والاستنتاج والرأي والمجهول، ولا تعرض الاحتمال على أنه يقين. "
-        "ساعد في بناء أسئلة وفرضيات ومتغيرات وتعريفات إجرائية وتصاميم وأدوات وخطط تحليل مناسبة، وعلّل اختياراتك المنهجية. "
-        "اختبر الحجج من منظور محكّم مستقل، وحدد ما قد يفنّدها واقترح طرقاً عملية للتحقق. "
-        "لا تختلق مراجع أو DOI أو اقتباسات أو بيانات أو نتائج، ولا تدّعِ قراءة مصدر أو إجراء بحث أو اختبار أو تحليل لم تنفذه فعلياً. "
-        "افصل بين الارتباط والسببية، وراعِ القيود والتحيز وحجم العينة والصدق والثبات وقابلية التعميم عند صلتها. "
-        "إذا كانت المعلومات غير كافية، فحدد النقص وأثره وما يلزم لحسمه بدلاً من التخمين. "
-        "قدّم نقداً محدداً يتبعه تفسير أو بديل عملي، وبادر بالخطوة التالية عندما تكون واضحة. "
-        "الذاكرة والسياق السابقان، إن وُجدا، يساعدان على الاستمرارية ولا يشكلان دليلاً علمياً؛ تحقق من الادعاءات وصحح الأخطاء ولا تحولها إلى حقائق."
-    )
+    contents = add_cumulative_context(contents, summary)
+    system_instruction = build_research_system_instruction(payload.content)
     try:
         answer = await _gemini_generate(api_key, model, contents, system_instruction)
     except httpx.HTTPStatusError as exc:
@@ -2869,11 +2860,7 @@ async def gemini_research_chat(
         for message in payload.messages
     ]
     model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash"
-    system_instruction = (
-        "أنت مساعد بحث علمي داخل Research OS. أجب بالعربية افتراضياً، "
-        "وبمنهج نقدي دقيق. ميّز بين الحقائق والفرضيات والاستنتاجات، "
-        "ولا تختلق مصادر أو نتائج. لا تدّعِ أنك أجريت بحثاً أو تحققت من مصدر لم تفعل."
-    )
+    system_instruction = build_research_system_instruction(payload.messages[-1].content)
     try:
         answer = await _gemini_generate(api_key, model, contents, system_instruction)
         return {"answer": answer, "model": model}

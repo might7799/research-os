@@ -1,60 +1,88 @@
+import os
 import sqlite3
+import threading
 from pathlib import Path
-import time
 
 import psycopg
 from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
 
 from app.config import APP_ENV, DATABASE_URL, PRODUCTION_ENVS
 
 DATABASE_ERRORS = (sqlite3.Error, psycopg.Error)
 
+_postgres_pool = None
+_postgres_pool_lock = threading.Lock()
+
 
 class PostgresConnection:
     is_postgresql = True
 
-    def __init__(self, connection):
-        self.connection = connection
+    def __init__(self, connection_context):
+        self._connection_context = connection_context
+        # Preserve direct-connection use; pooled contexts are entered by with.
+        self._direct_connection = callable(getattr(connection_context, "execute", None))
+        self.connection = connection_context if self._direct_connection else None
 
     def __enter__(self):
-        self.connection.__enter__()
+        if not self._direct_connection:
+            self.connection = self._connection_context.__enter__()
+        elif hasattr(self.connection, "__enter__"):
+            self.connection.__enter__()
         return self
 
     def __exit__(self, exc_type, exc_value, traceback):
-        return self.connection.__exit__(exc_type, exc_value, traceback)
+        if self._direct_connection:
+            if hasattr(self.connection, "__exit__"):
+                return self.connection.__exit__(exc_type, exc_value, traceback)
+            return False
+        return self._connection_context.__exit__(exc_type, exc_value, traceback)
 
     def __getattr__(self, name):
+        if self.connection is None:
+            return getattr(self._connection_context, name)
         return getattr(self.connection, name)
 
     def execute(self, query, params=None):
         return self.connection.execute(query.replace("?", "%s"), params)
 
 
+def _get_postgres_pool():
+    global _postgres_pool
+    if _postgres_pool is None:
+        with _postgres_pool_lock:
+            if _postgres_pool is None:
+                try:
+                    max_size = max(2, min(10, int(os.getenv("DB_POOL_MAX_SIZE", "5"))))
+                except ValueError:
+                    max_size = 5
+                _postgres_pool = ConnectionPool(
+                    conninfo=DATABASE_URL,
+                    min_size=1,
+                    max_size=max_size,
+                    timeout=15,
+                    max_lifetime=1800,
+                    max_idle=300,
+                    kwargs={
+                        "row_factory": dict_row,
+                        "connect_timeout": 10,
+                        "keepalives": 1,
+                        "keepalives_idle": 30,
+                        "keepalives_interval": 10,
+                        "keepalives_count": 3,
+                    },
+                    open=False,
+                    name="research-os-postgres",
+                )
+                # ConnectionPool reconnects in the background after transient
+                # database outages; requests wait only up to the pool timeout.
+                _postgres_pool.open(wait=False)
+    return _postgres_pool
+
+
 def get_connection():
     if DATABASE_URL.startswith("postgresql://"):
-        last_error = None
-        # Railway may need several seconds to wake a sleeping PostgreSQL
-        # deployment after the first connection attempt. Retry long enough for
-        # the database container to become ready without falling back to SQLite.
-        max_attempts = 10
-        for attempt in range(max_attempts):
-            try:
-                return PostgresConnection(
-                    psycopg.connect(
-                        DATABASE_URL,
-                        row_factory=dict_row,
-                        connect_timeout=10,
-                        keepalives=1,
-                        keepalives_idle=30,
-                        keepalives_interval=10,
-                        keepalives_count=3,
-                    )
-                )
-            except psycopg.OperationalError as exc:
-                last_error = exc
-                if attempt < max_attempts - 1:
-                    time.sleep(min(5.0, 1.0 * (2 ** attempt)))
-        raise last_error
+        return PostgresConnection(_get_postgres_pool().connection(timeout=15))
 
     if not DATABASE_URL.startswith("sqlite:///") or APP_ENV in PRODUCTION_ENVS:
         raise RuntimeError("SQLite connections are disabled in production")

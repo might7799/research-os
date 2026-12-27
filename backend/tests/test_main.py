@@ -284,12 +284,12 @@ def test_postgresql_adapter_translates_parameters_and_returns_id():
 
 
 def test_postgresql_connection_failure_does_not_fall_back_to_sqlite(monkeypatch):
-    def fail_connection(*args, **kwargs):
-        raise psycopg.OperationalError("connection failed")
+    class FailedPool:
+        def connection(self, timeout):
+            raise psycopg.OperationalError("connection failed")
 
     monkeypatch.setattr(database_module, "DATABASE_URL", "postgresql://db.invalid/research")
-    monkeypatch.setattr(database_module.psycopg, "connect", fail_connection)
-    monkeypatch.setattr(database_module.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(database_module, "_get_postgres_pool", lambda: FailedPool())
 
     with pytest.raises(psycopg.OperationalError, match="connection failed"):
         database_module.get_connection()
@@ -302,32 +302,40 @@ def test_postgresql_schema_initialization_requires_explicit_migration(monkeypatc
         database_module.init_db()
 
 
-def test_postgresql_connection_retries_long_enough_for_sleeping_database(monkeypatch):
-    attempts = {"count": 0}
-    delays = []
+def test_postgresql_pool_uses_bounded_connections_and_acquisition_timeout(monkeypatch):
+    class FakePool:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+            self.opened = False
 
-    class Connected:
-        def __enter__(self):
-            return self
+        def open(self, wait=False):
+            self.opened = True
+            self.wait = wait
 
-        def __exit__(self, exc_type, exc_value, traceback):
-            return False
+        def connection(self, timeout):
+            self.timeout = timeout
+            return Mock()
 
-    def connect(*args, **kwargs):
-        attempts["count"] += 1
-        if attempts["count"] < 4:
-            raise psycopg.OperationalError("database is waking")
-        return Connected()
+    created = {}
+
+    def build_pool(**kwargs):
+        created["pool"] = FakePool(**kwargs)
+        return created["pool"]
 
     monkeypatch.setattr(database_module, "DATABASE_URL", "postgresql://db.invalid/research")
-    monkeypatch.setattr(database_module.psycopg, "connect", connect)
-    monkeypatch.setattr(database_module.time, "sleep", lambda seconds: delays.append(seconds))
+    monkeypatch.setattr(database_module, "_postgres_pool", None)
+    monkeypatch.setattr(database_module, "ConnectionPool", build_pool)
 
     connection = database_module.get_connection()
 
     assert isinstance(connection, database_module.PostgresConnection)
-    assert attempts["count"] == 4
-    assert delays == [1.0, 2.0, 4.0]
+    pool = created["pool"]
+    assert pool.opened is True
+    assert pool.wait is False
+    assert pool.kwargs["min_size"] == 1
+    assert pool.kwargs["max_size"] == 5
+    assert pool.kwargs["timeout"] == 15
+    assert pool.timeout == 15
 
 
 def test_database_verification_detects_missing_schema_without_creating_it(monkeypatch, tmp_path):

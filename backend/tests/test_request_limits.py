@@ -1,0 +1,72 @@
+from app.request_limits import SensitiveRouteRateLimitMiddleware, SlidingWindowLimiter
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 100.0
+
+    def __call__(self):
+        return self.now
+
+    def advance(self, seconds):
+        self.now += seconds
+
+
+def test_sliding_window_blocks_then_expires():
+    clock = FakeClock()
+    limiter = SlidingWindowLimiter(clock=clock)
+
+    assert limiter.check("login:127.0.0.1", 2, 10) == (True, 0)
+    clock.advance(1)
+    assert limiter.check("login:127.0.0.1", 2, 10) == (True, 0)
+    assert limiter.check("login:127.0.0.1", 2, 10) == (False, 9)
+
+    clock.advance(10)
+    assert limiter.check("login:127.0.0.1", 2, 10) == (True, 0)
+
+
+def test_rate_limit_keys_are_isolated():
+    limiter = SlidingWindowLimiter(clock=FakeClock())
+    assert limiter.check("login:127.0.0.1", 1, 60) == (True, 0)
+    assert limiter.check("login:127.0.0.1", 1, 60)[0] is False
+    assert limiter.check("login:127.0.0.2", 1, 60) == (True, 0)
+
+
+def test_middleware_limits_only_configured_post_paths():
+    class Downstream:
+        async def __call__(self, scope, receive, send):
+            await send({"type": "http.response.start", "status": 204, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+    middleware = SensitiveRouteRateLimitMiddleware(Downstream())
+    middleware._RULES = ((middleware._RULES[0][0], 1, 60),)
+
+    async def invoke(path, method="POST"):
+        sent = []
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            sent.append(message)
+
+        await middleware(
+            {
+                "type": "http",
+                "method": method,
+                "path": path,
+                "client": ("192.0.2.10", 1234),
+            },
+            receive,
+            send,
+        )
+        return sent
+
+    first = await invoke("/api/auth/login")
+    second = await invoke("/api/auth/login")
+    unrelated = await invoke("/api/health")
+
+    assert first[0]["status"] == 204
+    assert second[0]["status"] == 429
+    assert dict(second[0]["headers"])[b"retry-after"] == b"900"
+    assert unrelated[0]["status"] == 204

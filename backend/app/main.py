@@ -3342,7 +3342,9 @@ def create_evidence(payload: EvidenceCreate, user: Dict[str, Any] = Depends(get_
         raise HTTPException(status_code=422, detail="Evidence requires an excerpt or abstract")
     if payload.source_page_start is not None and payload.source_page_end is not None and payload.source_page_end < payload.source_page_start:
         raise HTTPException(status_code=422, detail="Source page end cannot precede source page start")
-    locator_values = (payload.source_page_start, payload.source_section, payload.source_paragraph, payload.source_locator)
+    locator_values = (payload.source_page_start, payload.source_page_end, payload.source_section, payload.source_paragraph, payload.source_locator)
+    if payload.source_page_end is not None and payload.source_page_start is None:
+        raise HTTPException(status_code=422, detail="Source page end requires a source page start")
     if payload.source_location_status == "available" and not any(value is not None for value in locator_values):
         raise HTTPException(status_code=422, detail="Available source location requires at least one locator")
     if payload.source_location_status == "not_applicable" and any(value is not None for value in locator_values):
@@ -3377,8 +3379,8 @@ def create_evidence(payload: EvidenceCreate, user: Dict[str, Any] = Depends(get_
                 payload.source_paragraph,
                 payload.source_locator,
                 payload.source_location_status,
-                payload.source_location_method,
-                payload.source_location_recorded_at,
+                (payload.source_location_method or "manual") if payload.source_location_status == "available" else None,
+                (payload.source_location_recorded_at or datetime.now(timezone.utc).isoformat()) if payload.source_location_status == "available" else None,
                 payload.evidence_type,
                 payload.relation,
                 payload.confidence,

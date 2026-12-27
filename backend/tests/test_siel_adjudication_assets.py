@@ -26,6 +26,7 @@ def test_register_covers_exact_dataset_cases_without_fabricated_adjudication():
 
     assert register["dataset_id"] == cases["dataset_id"]
     assert register["dataset_version"] == cases["version"]
+    assert len(register["dataset_fingerprint_sha256"]) == 64
     assert {record["case_id"] for record in records} == expected
     assert len(records) == len(expected)
 

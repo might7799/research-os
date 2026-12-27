@@ -100,3 +100,16 @@ def decode_password_reset_token(token: str) -> dict:
 
 def verify_password_reset_fingerprint(password_hash: str, fingerprint: str) -> bool:
     return hmac.compare_digest(password_fingerprint(password_hash), fingerprint)
+
+
+def recovery_window_is_active(expires_at: str, now: datetime | None = None) -> bool:
+    """Accept emergency recovery configuration only during a 15-minute UTC window."""
+    try:
+        expiry = datetime.fromisoformat(expires_at.strip().replace("Z", "+00:00"))
+        current = now or datetime.now(timezone.utc)
+        if expiry.tzinfo is None or current.tzinfo is None:
+            return False
+        remaining = expiry.astimezone(timezone.utc) - current.astimezone(timezone.utc)
+        return timedelta(0) < remaining <= timedelta(minutes=15)
+    except (AttributeError, TypeError, ValueError):
+        return False

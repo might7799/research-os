@@ -40,6 +40,9 @@ export default function App() {
   const [currentClaim, setCurrentClaim] = useState(null);
   const [evidenceLoading, setEvidenceLoading] = useState(false);
   const [aiMessages, setAiMessages] = useState([]);
+  const [aiSessions, setAiSessions] = useState([]);
+  const [activeAiSessionId, setActiveAiSessionId] = useState(null);
+  const [aiSessionsLoading, setAiSessionsLoading] = useState(false);
   const [aiInput, setAiInput] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [error, setError] = useState('');
@@ -52,8 +55,77 @@ export default function App() {
     if (response.ok) setHistory(await readApiResponse(response));
   };
 
+  const openAiSession = async (sessionId, token = session?.token) => {
+    if (!token || !sessionId) return;
+    const response = await fetch(`${API_ROOT}/ai/sessions/${sessionId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await readApiResponse(response);
+    if (!response.ok) throw new Error(data.detail || 'تعذر تحميل المحادثة');
+    setActiveAiSessionId(data.session.id);
+    setAiMessages(data.messages.map(({ role, content }) => ({ role, content })));
+  };
+
+  const loadAiSessions = async (token = session?.token) => {
+    if (!token) return;
+    setAiSessionsLoading(true);
+    try {
+      const response = await fetch(`${API_ROOT}/ai/sessions`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await readApiResponse(response);
+      if (!response.ok) throw new Error(data.detail || 'تعذر تحميل سجل المحادثات');
+      setAiSessions(data);
+      if (data.length) {
+        await openAiSession(data[0].id, token);
+      } else {
+        const created = await fetch(`${API_ROOT}/ai/sessions`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: 'محادثة جديدة' }),
+        });
+        const newSession = await readApiResponse(created);
+        if (!created.ok) throw new Error(newSession.detail || 'تعذر إنشاء محادثة');
+        setAiSessions([newSession]);
+        setActiveAiSessionId(newSession.id);
+        setAiMessages([]);
+      }
+    } catch (err) {
+      setError(err.message || 'تعذر تحميل سجل المحادثات');
+    } finally {
+      setAiSessionsLoading(false);
+    }
+  };
+
+  const createAiSession = async () => {
+    if (!session?.token || aiLoading) return;
+    setError('');
+    try {
+      const response = await fetch(`${API_ROOT}/ai/sessions`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'محادثة جديدة' }),
+      });
+      const data = await readApiResponse(response);
+      if (!response.ok) throw new Error(data.detail || 'تعذر إنشاء محادثة جديدة');
+      setAiSessions((previous) => [data, ...previous]);
+      setActiveAiSessionId(data.id);
+      setAiMessages([]);
+      setAiInput('');
+    } catch (err) {
+      setError(err.message || 'تعذر إنشاء محادثة جديدة');
+    }
+  };
+
   useEffect(() => {
-    if (session?.token) loadHistory();
+    if (session?.token) {
+      loadHistory();
+      loadAiSessions(session.token);
+    } else {
+      setAiMessages([]);
+      setAiSessions([]);
+      setActiveAiSessionId(null);
+    }
   }, [session?.token]);
 
   const submitAuth = async (event) => {
@@ -126,6 +198,9 @@ export default function App() {
     setSession(null);
     setResults([]);
     setHistory([]);
+    setAiMessages([]);
+    setAiSessions([]);
+    setActiveAiSessionId(null);
     setClaimForm(null);
     setEvidenceForm(null);
     setCurrentClaim(null);
@@ -218,21 +293,24 @@ export default function App() {
   const sendAiMessage = async (event) => {
     event.preventDefault();
     const prompt = aiInput.trim();
-    if (!prompt || aiLoading) return;
+    if (!prompt || aiLoading || !activeAiSessionId) return;
     const nextMessages = [...aiMessages, { role: 'user', content: prompt }];
     setAiMessages(nextMessages);
     setAiInput('');
     setAiLoading(true);
     setError('');
     try {
-      const response = await fetch(`${API_ROOT}/ai/chat`, {
+      const response = await fetch(`${API_ROOT}/ai/sessions/${activeAiSessionId}/messages`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: nextMessages.slice(-12) }),
+        body: JSON.stringify({ content: prompt }),
       });
       const data = await readApiResponse(response);
       if (!response.ok) throw new Error(data.detail || 'تعذر الاتصال بالمساعد البحثي');
       setAiMessages([...nextMessages, { role: 'assistant', content: data.answer }]);
+      setAiSessions((previous) => previous.map((item) => item.id === activeAiSessionId
+        ? { ...item, title: item.title === 'محادثة جديدة' ? prompt.slice(0, 72) : item.title }
+        : item));
     } catch (err) {
       setError(err.message || 'حدث خطأ أثناء الاتصال بالمساعد البحثي');
     } finally {
@@ -386,6 +464,20 @@ export default function App() {
         ) : activeView === 'ai' ? (
           <section className="ai-workspace">
             <div className="ai-notice">المساعد يعتمد على Gemini. لا ترسل كلمات مرور أو بيانات شخصية أو مواد بحثية سرية؛ قد تستخدم Google المدخلات والمخرجات وفق شروط الخدمة.</div>
+            <div className="ai-session-bar">
+              <div className="ai-session-list">
+                {aiSessions.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={item.id === activeAiSessionId ? 'ai-session active' : 'ai-session'}
+                    onClick={() => openAiSession(item.id)}
+                    disabled={aiLoading || item.id === activeAiSessionId}
+                  >{item.title}</button>
+                ))}
+              </div>
+              <button className="secondary" type="button" onClick={createAiSession} disabled={aiLoading || aiSessionsLoading}>محادثة جديدة</button>
+            </div>
             <div className="ai-transcript" aria-live="polite">
               {aiMessages.length ? aiMessages.map((message, index) => (
                 <article key={index} className={`ai-message ${message.role}`}>

@@ -3220,6 +3220,27 @@ def test_password_reset_request_does_not_disclose_unknown_email(monkeypatch):
     }
 
 
+def test_password_reset_request_returns_generic_response_when_email_delivery_is_unconfigured(monkeypatch):
+    username, email = unique_identity("password_reset_unconfigured")
+    registered = client.post(
+        "/api/auth/register",
+        json={"username": username, "email": email, "password": "StrongPass123!"},
+    )
+    assert registered.status_code == 201
+
+    monkeypatch.delenv("RESEND_API_KEY", raising=False)
+    known = client.post("/api/auth/password-reset/request", json={"email": email})
+    unknown = client.post(
+        "/api/auth/password-reset/request",
+        json={"email": "not-registered-unconfigured@example.com"},
+    )
+    expected = {
+        "message": "If the email is registered, a password-reset link has been sent."
+    }
+    assert known.status_code == unknown.status_code == 200
+    assert known.json() == unknown.json() == expected
+
+
 def test_password_reset_rejects_expired_or_invalid_tokens():
     response = client.post(
         "/api/auth/password-reset/confirm",

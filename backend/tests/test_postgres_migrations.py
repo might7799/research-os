@@ -33,7 +33,7 @@ class FakeConnection(AbstractContextManager):
             return FakeCursor(
                 [{"column_name": name} for name in self.existing_columns.get(table_name, set())]
             )
-        if normalized.startswith("CREATE TABLE"):
+        if normalized.startswith("CREATE TABLE") or normalized.startswith("CREATE INDEX"):
             self.created.append(normalized)
             return FakeCursor([])
         raise AssertionError(f"Unexpected SQL in migration test: {normalized}")
@@ -50,14 +50,14 @@ class FakeCursor:
         return self.rows
 
 
-def test_migration_creates_all_seven_missing_tables_without_altering_existing(monkeypatch):
+def test_migration_creates_all_nine_missing_tables_without_altering_existing(monkeypatch):
     connection = FakeConnection()
     monkeypatch.setattr(migrations, "get_connection", lambda: connection)
     monkeypatch.setattr(migrations, "verify_database_connection", lambda: None)
 
     result = migrations.migrate_postgres_schema()
 
-    assert len(connection.created) == 7
+    assert len([statement for statement in connection.created if statement.startswith("CREATE TABLE")]) == 9
     assert result == {
         "database": "research",
         "schema": "public",
@@ -69,6 +69,8 @@ def test_migration_creates_all_seven_missing_tables_without_altering_existing(mo
             "evidence",
             "claim_evidence",
             "claim_relations",
+            "ai_chat_sessions",
+            "ai_chat_messages",
         ],
         "existing_tables": [],
     }

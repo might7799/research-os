@@ -52,7 +52,7 @@ def unique_identity(prefix: str):
 def test_gemini_chat_requires_authentication(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     response = client.post("/api/ai/chat", json={"messages": [{"role": "user", "content": "اختبر الفرضية"}]})
-    assert response.status_code == 401
+    assert response.status_code == 403
 
 
 def test_gemini_chat_requires_server_key(monkeypatch):

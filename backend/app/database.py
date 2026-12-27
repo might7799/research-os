@@ -76,7 +76,7 @@ def verify_database_connection() -> None:
         "SELECT claim_id, evidence_id FROM claim_evidence LIMIT 0",
         "SELECT id, user_id, source_claim_id, target_claim_id, relation, workspace_id, created_at FROM claim_relations LIMIT 0",
         "SELECT id, user_id, title, research_question, notes, created_at, updated_at FROM research_workspaces LIMIT 0",
-        "SELECT id, user_id, title, summary, summary_through_message_id, created_at, updated_at FROM ai_chat_sessions LIMIT 0",
+        "SELECT id, user_id, title, summary, summary_through_message_id, archived, created_at, updated_at FROM ai_chat_sessions LIMIT 0",
         "SELECT id, session_id, user_id, role, content, created_at FROM ai_chat_messages LIMIT 0",
     )
     with get_connection() as conn:
@@ -213,11 +213,20 @@ def init_db() -> None:
                 title TEXT NOT NULL DEFAULT 'محادثة جديدة',
                 summary TEXT NOT NULL DEFAULT '',
                 summary_through_message_id INTEGER NOT NULL DEFAULT 0,
+                archived BOOLEAN NOT NULL DEFAULT FALSE,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY(user_id) REFERENCES users(id)
             )
         """)
+        session_columns = {
+            row[1] for row in conn.execute("PRAGMA table_info(ai_chat_sessions)").fetchall()
+        }
+        if "archived" not in session_columns:
+            conn.execute(
+                "ALTER TABLE ai_chat_sessions ADD COLUMN archived BOOLEAN NOT NULL DEFAULT FALSE"
+            )
+
         conn.execute("""
             CREATE TABLE IF NOT EXISTS ai_chat_messages (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 const API_ROOT = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
 
@@ -43,6 +43,10 @@ export default function App() {
   const [aiSessions, setAiSessions] = useState([]);
   const [activeAiSessionId, setActiveAiSessionId] = useState(null);
   const [aiSessionsLoading, setAiSessionsLoading] = useState(false);
+  const [aiSearch, setAiSearch] = useState('');
+  const [aiShowArchived, setAiShowArchived] = useState(false);
+  const [aiSidebarOpen, setAiSidebarOpen] = useState(false);
+  const aiTranscriptRef = useRef(null);
   const [aiInput, setAiInput] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [error, setError] = useState('');
@@ -64,13 +68,14 @@ export default function App() {
     if (!response.ok) throw new Error(data.detail || 'تعذر تحميل المحادثة');
     setActiveAiSessionId(data.session.id);
     setAiMessages(data.messages.map(({ role, content }) => ({ role, content })));
+    setAiSidebarOpen(false);
   };
 
-  const loadAiSessions = async (token = session?.token) => {
+  const loadAiSessions = async (token = session?.token, includeArchived = false) => {
     if (!token) return;
     setAiSessionsLoading(true);
     try {
-      const response = await fetch(`${API_ROOT}/ai/sessions`, {
+      const response = await fetch(`${API_ROOT}/ai/sessions${includeArchived ? '?include_archived=true' : ''}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await readApiResponse(response);
@@ -78,7 +83,7 @@ export default function App() {
       setAiSessions(data);
       if (data.length) {
         await openAiSession(data[0].id, token);
-      } else {
+      } else if (!includeArchived) {
         const created = await fetch(`${API_ROOT}/ai/sessions`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -108,15 +113,65 @@ export default function App() {
       });
       const data = await readApiResponse(response);
       if (!response.ok) throw new Error(data.detail || 'تعذر إنشاء محادثة جديدة');
+      setAiShowArchived(false);
       setAiSessions((previous) => [data, ...previous]);
       setActiveAiSessionId(data.id);
       setAiMessages([]);
       setAiInput('');
+      setAiSidebarOpen(false);
     } catch (err) {
       setError(err.message || 'تعذر إنشاء محادثة جديدة');
     }
   };
 
+
+  const renameAiSession = async (item) => {
+    const title = window.prompt('اكتب عنوان المحادثة الجديد:', item.title);
+    if (title === null || !title.trim()) return;
+    try {
+      const response = await fetch(`${API_ROOT}/ai/sessions/${item.id}`, { method: 'PATCH', headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ title: title.trim() }) });
+      const data = await readApiResponse(response);
+      if (!response.ok) throw new Error(data.detail || 'تعذرت إعادة تسمية المحادثة');
+      setAiSessions((previous) => previous.map((entry) => entry.id === item.id ? data : entry));
+    } catch (err) { setError(err.message || 'تعذرت إعادة تسمية المحادثة'); }
+  };
+  const archiveAiSession = async (item, archived = true) => {
+    try {
+      const response = await fetch(`${API_ROOT}/ai/sessions/${item.id}`, { method: 'PATCH', headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ archived }) });
+      const data = await readApiResponse(response);
+      if (!response.ok) throw new Error(data.detail || 'تعذر تحديث المحادثة');
+      if (aiShowArchived && !archived) setAiSessions((previous) => previous.filter((entry) => entry.id !== item.id));
+      else if (aiShowArchived) setAiSessions((previous) => previous.map((entry) => entry.id === item.id ? data : entry));
+      else setAiSessions((previous) => previous.filter((entry) => entry.id !== item.id));
+      if (archived && item.id === activeAiSessionId) {
+        const next = aiSessions.find((entry) => entry.id !== item.id && !entry.archived);
+        if (next) await openAiSession(next.id); else await createAiSession();
+      }
+    } catch (err) { setError(err.message || 'تعذر تحديث المحادثة'); }
+  };
+  const deleteAiSession = async (item) => {
+    if (!window.confirm(`سيتم حذف محادثة «${item.title}» ورسائلها نهائياً. هل تريد المتابعة؟`)) return;
+    try {
+      const response = await fetch(`${API_ROOT}/ai/sessions/${item.id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${session.token}` } });
+      if (!response.ok) {
+        const data = await readApiResponse(response);
+        throw new Error(data.detail || 'تعذر حذف المحادثة');
+      }
+      const remaining = aiSessions.filter((entry) => entry.id !== item.id);
+      setAiSessions(remaining);
+      if (item.id === activeAiSessionId) {
+        const next = remaining.find((entry) => !entry.archived) || remaining[0];
+        if (next) await openAiSession(next.id); else await createAiSession();
+      }
+    } catch (err) { setError(err.message || 'تعذر حذف المحادثة'); }
+  };
+  const copyAiMessage = async (content) => {
+    try { await navigator.clipboard.writeText(content); }
+    catch { setError('تعذر النسخ تلقائياً على هذا الجهاز؛ حدّد النص وانسخه يدوياً.'); }
+  };
+  useEffect(() => {
+    if (aiTranscriptRef.current) aiTranscriptRef.current.scrollTop = aiTranscriptRef.current.scrollHeight;
+  }, [aiMessages, aiLoading]);
   useEffect(() => {
     if (session?.token) {
       loadHistory();
@@ -394,7 +449,7 @@ export default function App() {
   };
 
   return (
-    <div className="app-shell">
+    <div className={activeView === 'ai' ? 'app-shell ai-app-shell' : 'app-shell'}>
       <aside className="sidebar">
         <div className="brand">Research OS</div>
         <nav>
@@ -462,38 +517,35 @@ export default function App() {
             }) : <div className="empty-state">لا توجد عمليات بحث محفوظة بعد. نفّذ بحثاً لبناء سجلك.</div>}
           </section>
         ) : activeView === 'ai' ? (
-          <section className="ai-workspace">
-            <div className="ai-notice">المساعد يعتمد على Gemini. لا ترسل كلمات مرور أو بيانات شخصية أو مواد بحثية سرية؛ قد تستخدم Google المدخلات والمخرجات وفق شروط الخدمة.</div>
-            <div className="ai-session-bar">
-              <div className="ai-session-list">
-                {aiSessions.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={item.id === activeAiSessionId ? 'ai-session active' : 'ai-session'}
-                    onClick={() => openAiSession(item.id)}
-                    disabled={aiLoading || item.id === activeAiSessionId}
-                  >{item.title}</button>
+          <section className="ai-fullscreen" dir="rtl">
+            {aiSidebarOpen && <button className="ai-mobile-scrim" aria-label="إغلاق قائمة المحادثات" onClick={() => setAiSidebarOpen(false)} />}
+            <aside className={aiSidebarOpen ? 'ai-sidebar open' : 'ai-sidebar'}>
+              <div className="ai-sidebar-brand"><strong>Research OS</strong><span>المساعد البحثي</span></div>
+              <button className="ai-new-chat" type="button" onClick={createAiSession} disabled={aiLoading || aiSessionsLoading}><span>＋</span> محادثة جديدة</button>
+              <label className="ai-search-box"><span>⌕</span><input value={aiSearch} onChange={(event) => setAiSearch(event.target.value)} placeholder="ابحث في المحادثات..." aria-label="البحث في المحادثات" /></label>
+              <button className="ai-archive-toggle" type="button" onClick={() => { const next = !aiShowArchived; setAiShowArchived(next); loadAiSessions(session.token, next); }}>{aiShowArchived ? 'عرض المحادثات النشطة' : 'المحادثات المؤرشفة'}</button>
+              <div className="ai-session-list" aria-label="قائمة المحادثات">
+                {aiSessions.filter((item) => item.title.toLocaleLowerCase().includes(aiSearch.trim().toLocaleLowerCase())).filter((item) => aiShowArchived || !item.archived).map((item) => (
+                  <div className={item.id === activeAiSessionId ? 'ai-session-row active' : 'ai-session-row'} key={item.id}>
+                    <button className="ai-session-open" type="button" onClick={() => openAiSession(item.id)} disabled={aiLoading}><span>{item.title}</span><small>{item.archived ? 'مؤرشفة' : (item.updated_at || '').slice(0, 10)}</small></button>
+                    <div className="ai-session-actions"><button type="button" onClick={() => renameAiSession(item)}>تسمية</button><button type="button" onClick={() => archiveAiSession(item, !item.archived)}>{item.archived ? 'استعادة' : 'أرشفة'}</button><button type="button" className="danger-action" onClick={() => deleteAiSession(item)}>حذف</button></div>
+                  </div>
                 ))}
+                {!aiSessions.length && <p className="ai-sidebar-empty">{aiSessionsLoading ? 'جارٍ تحميل المحادثات...' : 'لا توجد محادثات في هذا العرض.'}</p>}
+                {!!aiSessions.length && !aiSessions.some((item) => item.title.toLocaleLowerCase().includes(aiSearch.trim().toLocaleLowerCase()) && (aiShowArchived || !item.archived)) && <p className="ai-sidebar-empty">لا توجد محادثات تطابق البحث.</p>}
               </div>
-              <button className="secondary" type="button" onClick={createAiSession} disabled={aiLoading || aiSessionsLoading}>محادثة جديدة</button>
-            </div>
-            <div className="ai-transcript" aria-live="polite">
-              {aiMessages.length ? aiMessages.map((message, index) => (
-                <article key={index} className={`ai-message ${message.role}`}>
-                  <strong>{message.role === 'user' ? 'أنت' : 'المساعد البحثي'}</strong>
-                  <p>{message.content}</p>
-                </article>
-              )) : <div className="empty-state">ابدأ بسؤال بحثي: حلّل فرضية، ناقش منهجية، أو اختبر تفسيراً علمياً.</div>}
-              {aiLoading && <div className="ai-thinking">يُعدّ الإجابة...</div>}
-            </div>
-            <form className="ai-composer" onSubmit={sendAiMessage}>
-              <textarea value={aiInput} onChange={(event) => setAiInput(event.target.value)} maxLength={6000} rows={3} placeholder="اكتب سؤالك البحثي هنا..." required />
-              <div className="ai-composer-actions">
-                <button className="primary" type="submit" disabled={aiLoading || aiSessionsLoading || !activeAiSessionId || !aiInput.trim()}>{aiLoading ? 'جارٍ الإرسال...' : 'إرسال'}</button>
+              <div className="ai-sidebar-footer"><span>{session.user.username}</span><button type="button" onClick={() => { setActiveView('search'); setAiSidebarOpen(false); }}>العودة إلى مساحة البحث</button></div>
+            </aside>
+            <main className="ai-main">
+              <header className="ai-topbar"><button className="ai-menu-button" type="button" onClick={() => setAiSidebarOpen(true)} aria-label="فتح قائمة المحادثات">☰</button><div className="ai-current-title"><strong>{aiSessions.find((item) => item.id === activeAiSessionId)?.title || 'مساعد Research OS'}</strong><small>مساعد بحث علمي · Gemini</small></div><button className="ai-return-button" type="button" onClick={() => { setActiveView('search'); setError(''); }}>مساحة البحث</button></header>
+              <div className="ai-notice">لا ترسل كلمات مرور أو بيانات شخصية أو مواد بحثية سرية. قد تستخدم Google مدخلات ومخرجات Gemini وفق شروط الخدمة.</div>
+              <div className="ai-transcript" ref={aiTranscriptRef} aria-live="polite">
+                {aiMessages.length ? aiMessages.map((message, index) => <article key={index} className={`ai-message ${message.role}`}><div className="ai-message-meta"><strong>{message.role === 'user' ? 'أنت' : 'السراج · المساعد البحثي'}</strong>{message.role === 'assistant' && <button type="button" onClick={() => copyAiMessage(message.content)}>نسخ</button>}</div><div className="ai-message-content">{message.content}</div></article>) : <div className="ai-empty-state"><strong>ما الذي نبحثه اليوم؟</strong><p>حلّل فرضية، اختبر منهجية، ناقش دليلاً، أو طوّر فكرة بحثية قابلة للاختبار.</p></div>}
+                {aiLoading && <div className="ai-thinking"><span className="ai-thinking-dot" /> يُعدّ الإجابة...</div>}
               </div>
-            </form>
-            {error && <div className="alert">{error}</div>}
+              <form className="ai-composer" onSubmit={sendAiMessage}><textarea value={aiInput} onChange={(event) => setAiInput(event.target.value)} maxLength={6000} rows={3} placeholder="اكتب سؤالك البحثي..." required disabled={aiSessionsLoading || !activeAiSessionId} /><div className="ai-composer-actions"><span>حتى 6000 حرف · استخدم زر الإرسال</span><button className="primary" type="submit" disabled={aiLoading || aiSessionsLoading || !activeAiSessionId || !aiInput.trim()}>{aiLoading ? 'جارٍ التفكير...' : 'إرسال ←'}</button></div></form>
+              {error && <div className="alert ai-error">{error}</div>}
+            </main>
           </section>
         ) : (
           <section className="evidence-workspace">

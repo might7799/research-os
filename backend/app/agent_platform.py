@@ -38,6 +38,9 @@ def _task_dict(row: Any) -> dict:
     for key in ("context_json", "result_json"):
         raw = item.pop(key, None)
         item[key.removesuffix("_json")] = json.loads(raw) if raw else ({} if key == "context_json" else None)
+    # Worker identity and caller-supplied idempotency keys are internal metadata.
+    item.pop("lease_owner", None)
+    item.pop("idempotency_key", None)
     return item
 
 
@@ -176,19 +179,25 @@ def claim_next_task(worker_id: str, lease_seconds: int = 90) -> dict | None:
         raise AgentTaskError("Worker identity is required")
     lease_seconds = max(15, min(int(lease_seconds), 600))
     with get_connection() as conn:
-        conn.execute(
-            """UPDATE agent_tasks SET status = 'failed', lease_owner = NULL,
-                      lease_expires_at = NULL, error_code = 'lease_expired',
-                      updated_at = CURRENT_TIMESTAMP, completed_at = CURRENT_TIMESTAMP
-               WHERE status = 'running' AND lease_expires_at < CURRENT_TIMESTAMP
-                 AND attempt_count >= max_attempts"""
-        )
-        conn.execute(
-            """UPDATE agent_tasks SET status = 'queued', lease_owner = NULL,
-                      lease_expires_at = NULL, updated_at = CURRENT_TIMESTAMP
-               WHERE status = 'running' AND lease_expires_at < CURRENT_TIMESTAMP
-                 AND attempt_count < max_attempts"""
-        )
+        expired_rows = conn.execute(
+            """SELECT id, user_id, attempt_count, max_attempts FROM agent_tasks
+               WHERE status = 'running' AND lease_expires_at < CURRENT_TIMESTAMP"""
+        ).fetchall()
+        for expired in expired_rows:
+            recovered_status = "failed" if expired["attempt_count"] >= expired["max_attempts"] else "queued"
+            cursor = conn.execute(
+                """UPDATE agent_tasks SET status = ?, lease_owner = NULL,
+                          lease_expires_at = NULL, error_code = 'lease_expired',
+                          updated_at = CURRENT_TIMESTAMP,
+                          completed_at = CASE WHEN ? = 'failed' THEN CURRENT_TIMESTAMP ELSE NULL END
+                   WHERE id = ? AND status = 'running'
+                     AND lease_expires_at < CURRENT_TIMESTAMP""",
+                (recovered_status, recovered_status, expired["id"]),
+            )
+            if cursor.rowcount == 1:
+                _event(conn, expired["id"], expired["user_id"], "lease_expired",
+                       "running", recovered_status,
+                       {"attempt": expired["attempt_count"]})
         if getattr(conn, "is_postgresql", False):
             row = conn.execute(
                 """WITH candidate AS (

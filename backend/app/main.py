@@ -2562,7 +2562,7 @@ def get_ai_chat_session(
     with get_connection() as conn:
         session = conn.execute(
             """
-            SELECT id, title, summary, created_at, updated_at
+            SELECT id, title, summary, summary_through_message_id, created_at, updated_at
             FROM ai_chat_sessions WHERE id = ? AND user_id = ?
             """,
             (session_id, current_user["id"]),

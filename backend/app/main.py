@@ -204,6 +204,14 @@ class EvidenceCreate(BaseModel):
     doi: str | None = None
     url: str | None = None
     excerpt: str | None = None
+    source_page_start: int | None = Field(default=None, ge=1)
+    source_page_end: int | None = Field(default=None, ge=1)
+    source_section: str | None = Field(default=None, max_length=500)
+    source_paragraph: int | None = Field(default=None, ge=1)
+    source_locator: str | None = Field(default=None, max_length=2000)
+    source_location_status: Literal["available", "missing", "not_applicable"] = "missing"
+    source_location_method: Literal["manual", "ai"] | None = None
+    source_location_recorded_at: str | None = None
     evidence_type: Literal["abstract", "full_text"]
     relation: Literal["supporting", "contradicting", "uncertain"] = "uncertain"
     confidence: float | None = Field(default=None, ge=0, le=1)
@@ -1157,6 +1165,16 @@ def evidence_assessment_from_input(
             "evidence_id": evidence["id"],
             "claim_ids": sorted(set(claim_ids)),
             "source_id": evidence.get("source_id"),
+            "source_location": {
+                "page_start": evidence.get("source_page_start"),
+                "page_end": evidence.get("source_page_end"),
+                "section": evidence.get("source_section"),
+                "paragraph": evidence.get("source_paragraph"),
+                "locator": evidence.get("source_locator"),
+                "status": evidence.get("source_location_status") or "missing",
+                "method": evidence.get("source_location_method"),
+                "recorded_at": evidence.get("source_location_recorded_at"),
+            },
         },
         assessment_flags=flags,
         completeness=completeness,
@@ -1743,6 +1761,22 @@ def evidence_quality_from_input(
                 value="not_assessed",
                 message="Bias is not assessed because structured methodological data is unavailable.",
                 provenance=[f"evidence:{evidence['id']}:metadata"],
+            ),
+            EvidenceQualityFinding(
+                dimension="source_locator",
+                status="passed" if evidence.get("source_location_status") == "available" and any(evidence.get(key) is not None for key in ("source_page_start", "source_section", "source_paragraph", "source_locator")) else "not_available",
+                value={
+                    "page_start": evidence.get("source_page_start"),
+                    "page_end": evidence.get("source_page_end"),
+                    "section": evidence.get("source_section"),
+                    "paragraph": evidence.get("source_paragraph"),
+                    "locator": evidence.get("source_locator"),
+                    "status": evidence.get("source_location_status") or "missing",
+                    "method": evidence.get("source_location_method"),
+                    "recorded_at": evidence.get("source_location_recorded_at"),
+                },
+                message="A source passage locator is recorded; this does not independently verify the excerpt against the source." if evidence.get("source_location_status") == "available" else "No source passage locator is recorded; bibliographic identifiers are not passage locators.",
+                provenance=[f"evidence:{evidence['id']}:source_location"],
             ),
             EvidenceQualityFinding(
                 dimension="confidence",
@@ -3306,14 +3340,27 @@ def create_evidence(payload: EvidenceCreate, user: Dict[str, Any] = Depends(get_
         raise HTTPException(status_code=422, detail="Evidence requires a source reference")
     if not payload.excerpt:
         raise HTTPException(status_code=422, detail="Evidence requires an excerpt or abstract")
+    if payload.source_page_start is not None and payload.source_page_end is not None and payload.source_page_end < payload.source_page_start:
+        raise HTTPException(status_code=422, detail="Source page end cannot precede source page start")
+    locator_values = (payload.source_page_start, payload.source_section, payload.source_paragraph, payload.source_locator)
+    if payload.source_location_status == "available" and not any(value is not None for value in locator_values):
+        raise HTTPException(status_code=422, detail="Available source location requires at least one locator")
+    if payload.source_location_status == "not_applicable" and any(value is not None for value in locator_values):
+        raise HTTPException(status_code=422, detail="Not-applicable source location cannot contain locator values")
+    if any(value is not None for value in locator_values) and payload.source_location_status != "available":
+        raise HTTPException(status_code=422, detail="Locator values require source_location_status=available")
+    if payload.source_location_method and payload.source_location_status != "available":
+        raise HTTPException(status_code=422, detail="Location method requires an available source location")
+    if payload.source_location_recorded_at and payload.source_location_status != "available":
+        raise HTTPException(status_code=422, detail="Location timestamp requires an available source location")
 
     with get_connection() as conn:
         evidence_id = insert_and_get_id(
             conn,
             """
             INSERT INTO evidence
-                (user_id, source_id, source_title, authors, year, doi, url, excerpt, evidence_type, relation, confidence, workspace_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (user_id, source_id, source_title, authors, year, doi, url, excerpt, source_page_start, source_page_end, source_section, source_paragraph, source_locator, source_location_status, source_location_method, source_location_recorded_at, evidence_type, relation, confidence, workspace_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 user["id"],
@@ -3324,6 +3371,14 @@ def create_evidence(payload: EvidenceCreate, user: Dict[str, Any] = Depends(get_
                 payload.doi,
                 payload.url,
                 payload.excerpt,
+                payload.source_page_start,
+                payload.source_page_end,
+                payload.source_section,
+                payload.source_paragraph,
+                payload.source_locator,
+                payload.source_location_status,
+                payload.source_location_method,
+                payload.source_location_recorded_at,
                 payload.evidence_type,
                 payload.relation,
                 payload.confidence,

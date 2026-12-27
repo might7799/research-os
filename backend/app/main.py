@@ -38,6 +38,7 @@ from app.database import (
     verify_database_connection,
 )
 from app.postgres_migrations import migrate_postgres_schema
+from app.evaluation_lab import dataset_fingerprint, load_cases
 from app.research_intelligence import (
     add_cumulative_context,
     build_research_system_instruction,
@@ -2900,6 +2901,26 @@ def health_check() -> Dict[str, str]:
 @app.get("/api/agents")
 def get_agents(current_user: Dict[str, Any] = Depends(get_current_user)) -> List[Dict[str, Any]]:
     return list_agents()
+
+
+@app.get("/api/evaluation/cases")
+def get_evaluation_cases(current_user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
+    """Return the versioned, read-only evaluation challenge bank to authenticated users."""
+    cases = load_cases()
+    category_map = {}
+    for item in cases:
+        category_map[item["category"]] = item["category_ar"]
+    return {
+        "dataset_id": "research-os-siel-v1",
+        "version": "1.0.0",
+        "fingerprint_sha256": dataset_fingerprint(cases),
+        "case_count": len(cases),
+        "categories": [
+            {"id": category, "label_ar": label, "count": sum(1 for item in cases if item["category"] == category)}
+            for category, label in sorted(category_map.items())
+        ],
+        "cases": cases,
+    }
 
 
 @app.post("/api/agent-tasks", status_code=202)

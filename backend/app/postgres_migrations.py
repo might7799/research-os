@@ -270,24 +270,6 @@ def migrate_postgres_schema() -> dict:
                 if column not in evidence_columns:
                     conn.execute(f"ALTER TABLE evidence ADD COLUMN {column} {column_type}")
 
-        # Original validation loop is replaced; new tables are created below.
-            column_rows = conn.execute(
-                """
-                SELECT column_name
-                FROM information_schema.columns
-                WHERE table_schema = current_schema() AND table_name = %s
-                """,
-                (table_name,),
-            ).fetchall()
-            existing_columns = {row["column_name"] for row in column_rows}
-            missing_columns = REQUIRED_COLUMNS[table_name] - existing_columns
-            if missing_columns:
-                missing = ", ".join(sorted(missing_columns))
-                raise RuntimeError(
-                    f"Existing table {table_name} is incomplete (missing: {missing}); "
-                    "no schema changes were applied"
-                )
-
         created_tables = []
         legacy_session_table = "ai_chat_sessions" in existing_tables
         legacy_session_columns = set()

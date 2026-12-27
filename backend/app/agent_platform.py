@@ -159,17 +159,49 @@ def cancel_task(user_id: int, task_id: str) -> dict | None:
         old_status = row["status"]
         if old_status in ("succeeded", "failed", "cancelled", "expired", "rejected"):
             return get_task(user_id, task_id)
-        conn.execute(
+        updated = conn.execute(
             """UPDATE agent_tasks SET status = 'cancelled', lease_owner = NULL,
                       lease_expires_at = NULL, updated_at = CURRENT_TIMESTAMP,
-                      completed_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?""",
-            (task_id, user_id),
-        )
-        _event(conn, task_id, user_id, "cancelled", old_status, "cancelled")
-        row = conn.execute(
-            "SELECT * FROM agent_tasks WHERE id = ? AND user_id = ?", (task_id, user_id)
+                      completed_at = CURRENT_TIMESTAMP
+               WHERE id = ? AND user_id = ? AND status = ?
+               RETURNING *""",
+            (task_id, user_id, old_status),
         ).fetchone()
+        if not updated:
+            current = conn.execute(
+                "SELECT * FROM agent_tasks WHERE id = ? AND user_id = ?", (task_id, user_id)
+            ).fetchone()
+            return _task_dict(current) if current else None
+        _event(conn, task_id, user_id, "cancelled", old_status, "cancelled")
+        row = updated
     return _task_dict(row)
+
+
+def list_task_events(user_id: int, task_id: str) -> list[dict] | None:
+    with get_connection() as conn:
+        owned = conn.execute(
+            "SELECT id FROM agent_tasks WHERE id = ? AND user_id = ?", (task_id, user_id)
+        ).fetchone()
+        if not owned:
+            return None
+        rows = conn.execute(
+            """SELECT event_type, from_status, to_status, metadata_json, created_at
+               FROM agent_task_events WHERE task_id = ? AND user_id = ?
+               ORDER BY id ASC""",
+            (task_id, user_id),
+        ).fetchall()
+    events = []
+    for row in rows:
+        metadata = json.loads(row["metadata_json"] or "{}")
+        metadata.pop("worker_id", None)
+        events.append({
+            "event_type": row["event_type"],
+            "from_status": row["from_status"],
+            "to_status": row["to_status"],
+            "metadata": metadata,
+            "created_at": row["created_at"],
+        })
+    return events
 
 
 def claim_next_task(worker_id: str, lease_seconds: int = 90) -> dict | None:
@@ -255,19 +287,15 @@ def finish_task(task_id: str, worker_id: str, result: dict) -> bool:
         raise AgentTaskError("Task result must be an object no larger than 24 KB")
     with get_connection() as conn:
         row = conn.execute(
-            """SELECT user_id FROM agent_tasks
-               WHERE id = ? AND status = 'running' AND lease_owner = ?""",
-            (task_id, worker_id),
-        ).fetchone()
-        if not row:
-            return False
-        conn.execute(
             """UPDATE agent_tasks SET status = 'succeeded', result_json = ?,
                       lease_owner = NULL, lease_expires_at = NULL,
                       updated_at = CURRENT_TIMESTAMP, completed_at = CURRENT_TIMESTAMP
-               WHERE id = ? AND status = 'running' AND lease_owner = ?""",
+               WHERE id = ? AND status = 'running' AND lease_owner = ?
+               RETURNING user_id""",
             (_json(result), task_id, worker_id),
-        )
+        ).fetchone()
+        if not row:
+            return False
         _event(conn, task_id, row["user_id"], "succeeded", "running", "succeeded",
                {"result_keys": sorted(result.keys())})
         return True
@@ -284,13 +312,15 @@ def fail_task(task_id: str, worker_id: str, error_code: str, retryable: bool = T
         if not row:
             return False
         new_status = "queued" if retryable and row["attempt_count"] < row["max_attempts"] else "failed"
-        conn.execute(
+        cursor = conn.execute(
             """UPDATE agent_tasks SET status = ?, error_code = ?, lease_owner = NULL,
                       lease_expires_at = NULL, updated_at = CURRENT_TIMESTAMP,
                       completed_at = CASE WHEN ? = 'failed' THEN CURRENT_TIMESTAMP ELSE NULL END
-               WHERE id = ? AND status = 'running' AND lease_owner = ?""",
-            (new_status, error_code, new_status, task_id, worker_id),
+               WHERE id = ? AND status = 'running' AND lease_owner = ? AND attempt_count = ?""",
+            (new_status, error_code, new_status, task_id, worker_id, row["attempt_count"]),
         )
+        if cursor.rowcount != 1:
+            return False
         _event(conn, task_id, row["user_id"],
                "failed" if new_status == "failed" else "retry_scheduled",
                "running", new_status, {"error_code": error_code})

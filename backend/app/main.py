@@ -2495,22 +2495,26 @@ def claim_critic_response(user_id: int, claim_id: int, conn=None) -> Dict[str, A
     if not evidence and relation_rows:
         issues.append("هذا الادعاء مرتبط بـ Claims أخرى لكنه لا يملك Evidence مباشر.")
 
+    if supporting_count:
+        issues.append(
+            "وجود أدلة مصنفة داعمة لا يثبت صحة الادعاء؛ هذا الفحص لا يقيّم خطر التحيز "
+            "أو جودة التصميم أو استقلال الدراسات أو اتساق النتائج."
+        )
+    if uncertain_count:
+        issues.append("توجد أدلة مصنفة غير حاسمة؛ لا ينبغي تفسيرها على أنها دعم أو دحض.")
+
+    # This is a transparent metadata/relation screen, not a synthesis of study quality.
+    # Reported confidence is descriptive only and must never promote a claim to "supported".
     if contradicting_count > 0:
         status = "conflicting"
     elif not evidence:
         status = "unsupported"
-    elif supporting_count == 0 and uncertain_count == 0:
-        status = "insufficient_evidence"
+    elif supporting_count == 0:
+        status = "uncertain"
     elif abstract_count and not full_text_count:
-        status = "weakly_supported"
-    elif average_confidence < 0.4:
-        status = "weakly_supported"
-    elif supporting_count > 0 and full_text_count > 0 and average_confidence >= 0.5:
-        status = "supported"
-    elif len(evidence) == 1 and supporting_count == 1 and average_confidence >= 0.5:
-        status = "supported"
+        status = "abstract_only"
     else:
-        status = "weakly_supported"
+        status = "supporting_evidence_present"
 
     return {
         "claim": {"id": claim["id"], "claim_text": claim["claim_text"], "status": claim["status"]},
@@ -2535,6 +2539,11 @@ def claim_critic_response(user_id: int, claim_id: int, conn=None) -> Dict[str, A
         },
         "issues": issues,
         "audit_status": status,
+        "assessment_scope": "metadata_and_reported_relation_screen_only",
+        "confidence_interpretation": (
+            "Descriptive reported scores only; not calibrated evidence quality and not used "
+            "to classify the claim as supported."
+        ),
     }
 
 

@@ -91,9 +91,40 @@ def load_cases(path: str | Path = DEFAULT_CASES) -> list[dict[str, Any]]:
     cases = payload.get("cases")
     if not isinstance(cases, list) or len(cases) != payload.get("case_count"):
         raise EvaluationDataError("Dataset case_count does not match cases")
+    if any(not isinstance(item, dict) for item in cases):
+        raise EvaluationDataError("Every case must be an object")
     ids = [item.get("case_id") for item in cases]
     if any(not item for item in ids) or len(ids) != len(set(ids)):
         raise EvaluationDataError("Case IDs must be unique and non-empty")
+
+    # Structural quality gate only: this checks dataset integrity, not scientific
+    # correctness, content validity, or the existence of a gold-standard answer.
+    required_text = ("case_id", "category", "category_ar", "level", "prompt", "provenance")
+    category_counts = defaultdict(int)
+    for index, item in enumerate(cases, 1):
+        if not isinstance(item, dict):
+            raise EvaluationDataError(f"Case {index} must be an object")
+        missing = [key for key in required_text if not isinstance(item.get(key), str) or not item[key].strip()]
+        if missing:
+            raise EvaluationDataError(f"Case {index} has missing text fields: " + ", ".join(missing))
+        anchors = item.get("scoring_anchors")
+        if not isinstance(anchors, list) or not anchors or any(
+            not isinstance(anchor, str) or not anchor.strip() for anchor in anchors
+        ):
+            raise EvaluationDataError(f"Case {item['case_id']} must have non-empty scoring anchors")
+        failures = item.get("critical_failures")
+        if not isinstance(failures, list) or any(not isinstance(value, str) or not value.strip() for value in failures):
+            raise EvaluationDataError(f"Case {item['case_id']} has invalid critical_failures")
+        category_counts[item["category"]] += 1
+
+    declared_categories = payload.get("categories")
+    if not isinstance(declared_categories, list):
+        raise EvaluationDataError("Dataset categories must be a list")
+    declared = {item.get("id"): item.get("count") for item in declared_categories if isinstance(item, dict)}
+    if set(declared) != set(category_counts):
+        raise EvaluationDataError("Declared categories do not match case categories")
+    if any(declared[key] != count for key, count in category_counts.items()):
+        raise EvaluationDataError("Declared category counts do not match actual cases")
     return cases
 
 

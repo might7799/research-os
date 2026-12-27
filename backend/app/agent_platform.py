@@ -109,6 +109,16 @@ def create_task(user_id: int, agent_id: str, task_type: str, objective: str,
                     raise IdempotencyConflict("Idempotency key was already used for a different task")
                 return existing
 
+        active_count = conn.execute(
+            """SELECT COUNT(*) AS active_count FROM agent_tasks
+               WHERE user_id = ? AND status IN ('queued', 'running')""",
+            (user_id,),
+        ).fetchone()["active_count"]
+        if active_count >= 5:
+            raise AgentTaskError(
+                "You already have 5 queued or running tasks. Complete or cancel one before submitting another."
+            )
+
         task_id = str(uuid.uuid4())
         conn.execute(
             """INSERT INTO agent_tasks

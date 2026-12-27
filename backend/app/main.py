@@ -2482,7 +2482,10 @@ def claim_critic_response(user_id: int, claim_id: int, conn=None) -> Dict[str, A
     if not confidence_values:
         issues.append("لا توجد قيم confidence للأدلة المرتبطة بهذا الادعاء.")
     elif average_confidence < 0.4:
-        issues.append("متوسط confidence للأدلة منخفض، مما يقلل قوة الدعم.")
+        issues.append(
+            "القيم المسجلة لمستوى الثقة منخفضة؛ وهي تقديرات وصفية غير معايرة "
+            "ولا تكفي للحكم على جودة الأدلة."
+        )
     if relation_rows:
         relation_summary = {"supports": 0, "contradicts": 0, "qualifies": 0, "depends_on": 0}
         for row in relation_rows:

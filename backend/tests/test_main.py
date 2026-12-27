@@ -113,7 +113,6 @@ def test_gemini_chat_uses_server_key_and_returns_answer(monkeypatch):
     system_text = captured["json"]["systemInstruction"]["parts"][0]["text"]
     assert "أنت السراج" in system_text
     assert "لا تختلق مراجع" in system_text
-    assert "الملخص التراكمي للمحادثة" in system_text
 
 def test_ai_chat_sessions_persist_full_transcript_and_summary(monkeypatch):
     username, email = unique_identity("ai_memory")

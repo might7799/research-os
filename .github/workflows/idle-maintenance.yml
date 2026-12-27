@@ -9,6 +9,10 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/idle-maintenance.yml"
+      - "backend/app/evaluation_audit.py"
+      - "backend/app/evaluation_lab.py"
+      - "backend/evaluation/cases_v1.json"
+      - "backend/tests/test_evaluation_audit.py"
 
 permissions:
   contents: read

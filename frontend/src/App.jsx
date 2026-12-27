@@ -56,7 +56,7 @@ export default function App() {
   const [evaluationSelectedCaseId, setEvaluationSelectedCaseId] = useState('');
   const [evaluationProvider, setEvaluationProvider] = useState('research_os');
   const [evaluationModel, setEvaluationModel] = useState('Research OS · السراج');
-  const [evaluationModelVersion, setEvaluationModelVersion] = useState('production-current');
+  const [evaluationModelVersion, setEvaluationModelVersion] = useState('');
   const [evaluationPromptVersion, setEvaluationPromptVersion] = useState('research-os-prompt-v1');
   const [evaluationResponse, setEvaluationResponse] = useState('');
   const [evaluationScores, setEvaluationScores] = useState({
@@ -69,6 +69,7 @@ export default function App() {
   });
   const [evaluationLoading, setEvaluationLoading] = useState(false);
   const [evaluationError, setEvaluationError] = useState('');
+  const [evaluationNotice, setEvaluationNotice] = useState('');
 
 
   const loadHistory = async (token = session?.token) => {
@@ -503,7 +504,7 @@ export default function App() {
     if (!activeEvaluationCase) return;
     try {
       await navigator.clipboard.writeText(activeEvaluationCase.prompt);
-      setEvaluationError('تم نسخ سؤال الاختبار. نفّذه في النموذج المطلوب ثم الصق الإجابة هنا.');
+      setEvaluationNotice('تم نسخ سؤال الاختبار. نفّذه في النموذج المطلوب ثم الصق الإجابة هنا.');
     } catch {
       setEvaluationError('تعذر النسخ تلقائياً؛ حدّد نص السؤال وانسخه يدوياً.');
     }
@@ -534,7 +535,7 @@ export default function App() {
     setEvaluationResults((previous) => [...previous, record]);
     setEvaluationResponse('');
     setEvaluationCriticalFailures('');
-    setEvaluationError('حُفظ التقييم محلياً على هذا الجهاز.');
+    setEvaluationNotice('حُفظ التقييم محلياً على هذا الجهاز.');
   };
 
   const exportEvaluationJsonl = () => {
@@ -632,6 +633,7 @@ export default function App() {
               <div className="evaluation-stat"><strong>{evaluationResults.length}</strong><span>تقييم محفوظ</span></div>
             </div>
             {evaluationError && <div className="alert">{evaluationError}</div>}
+            {evaluationNotice && <div className="evaluation-notice">{evaluationNotice}</div>}
             {evaluationLoading ? <div className="empty-state">جارٍ تحميل مجموعة الاختبار...</div> : evaluationCases.length ? (
               <>
                 <article className="evaluation-card">
@@ -672,7 +674,7 @@ export default function App() {
                       <input value={evaluationModel} onChange={(event) => setEvaluationModel(event.target.value)} placeholder="اسم النموذج" />
                     </label>
                     <label>إصدار النموذج
-                      <input value={evaluationModelVersion} onChange={(event) => setEvaluationModelVersion(event.target.value)} placeholder="الإصدار الدقيق أو غير معروف" />
+                      <input value={evaluationModelVersion} onChange={(event) => setEvaluationModelVersion(event.target.value)} placeholder="أدخل الإصدار الدقيق للنموذج" />
                     </label>
                     <label>إصدار التعليمات
                       <input value={evaluationPromptVersion} onChange={(event) => setEvaluationPromptVersion(event.target.value)} placeholder="prompt version" />
@@ -682,7 +684,7 @@ export default function App() {
                     <textarea value={evaluationResponse} onChange={(event) => setEvaluationResponse(event.target.value)} rows={7} placeholder="الصق الإجابة كاملة هنا دون تعديل..." />
                   </label>
                   <h3>التقييم البشري (0–4)</h3>
-                  <p className="evaluation-help">قيّم كل بُعد على حدة. لا تمنح درجة مرتفعة لمجرد أن الإجابة طويلة أو مقنعة لغوياً.</p>
+                  <p className="evaluation-help">قيّم كل بُعد على حدة. 0 = خاطئة أو مضللة، 1 = ضعف جوهري، 2 = جزئية، 3 = جيدة، 4 = دقيقة ومتكاملة. لا تمنح درجة مرتفعة لمجرد أن الإجابة طويلة أو مقنعة لغوياً.</p>
                   <div className="evaluation-score-grid">
                     {[
                       ['scientific_accuracy', 'الدقة العلمية'],
@@ -695,7 +697,7 @@ export default function App() {
                   <label className="evaluation-field">إخفاقات حرجة (اختلاق مرجع، بيانات، سببية غير مسندة، إخفاء قيد جوهري...)
                     <textarea rows={2} value={evaluationCriticalFailures} onChange={(event) => setEvaluationCriticalFailures(event.target.value)} placeholder="اتركه فارغاً إذا لم ترصد إخفاقاً حرجاً. اكتب كل إخفاق في سطر." />
                   </label>
-                  <button className="primary" type="button" onClick={saveEvaluationResult} disabled={!evaluationResponse.trim()}>حفظ التقييم على هذا الجهاز</button>
+                  <button className="primary" type="button" onClick={saveEvaluationResult} disabled={!evaluationResponse.trim() || !evaluationModelVersion.trim() || Object.values(evaluationScores).some((value) => value === null)}>حفظ التقييم على هذا الجهاز</button>
                 </article>
               </>
             ) : <div className="empty-state">تعذر العثور على حالات الاختبار.</div>}
@@ -704,7 +706,7 @@ export default function App() {
               {evaluationResults.length ? evaluationResults.slice().reverse().slice(0, 12).map((item, index) => {
                 const scoreValues = Object.values(item.scores || {});
                 const average = scoreValues.length ? scoreValues.reduce((sum, value) => sum + Number(value), 0) / scoreValues.length : 0;
-                return <div className="evaluation-result-row" key={item.run_id + '-' + index}><strong>{item.case_id}</strong><span>{item.model}</span><span>{item.rater_id}</span><b>{average.toFixed(2)} / 4</b>{item.critical_failures?.length ? <em>إخفاق حرج</em> : null}</div>;
+                return <div className="evaluation-result-row" key={item.run_id + '-' + index}><strong>{item.case_id}</strong><span>{item.provider} · {item.model}</span><span>{item.rater_id}</span><b>{average.toFixed(2)} / 4</b>{item.critical_failures?.length ? <em>إخفاق حرج</em> : null}</div>;
               }) : <p className="empty-state">لم تحفظ أي تقييم بعد.</p>}
             </article>
             <p className="evaluation-privacy-note">تنبيه: الإجابات والدرجات تحفظ في التخزين المحلي للمتصفح على هذا الجهاز فقط. لا تضع بيانات حساسة. نزّل ملف JSONL للاحتفاظ بنسخة أو نقل النتائج إلى جهاز آخر.</p>

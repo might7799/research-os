@@ -43,6 +43,7 @@ from app.research_intelligence import (
     add_cumulative_context,
     build_research_system_instruction,
 )
+from app.request_limits import SensitiveRouteRateLimitMiddleware
 from app.security import (
     create_password_reset_token,
     decode_password_reset_token,
@@ -76,6 +77,8 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept"],
 )
+app.add_middleware(SensitiveRouteRateLimitMiddleware)
+
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 app.mount(
     "/assets",

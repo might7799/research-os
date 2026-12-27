@@ -20,16 +20,27 @@ class PostgresConnection:
 
     def __init__(self, connection_context):
         self._connection_context = connection_context
-        self.connection = None
+        # Preserve direct-connection use; pooled contexts are entered by with.
+        self._direct_connection = callable(getattr(connection_context, "execute", None))
+        self.connection = connection_context if self._direct_connection else None
 
     def __enter__(self):
-        self.connection = self._connection_context.__enter__()
+        if not self._direct_connection:
+            self.connection = self._connection_context.__enter__()
+        elif hasattr(self.connection, "__enter__"):
+            self.connection.__enter__()
         return self
 
     def __exit__(self, exc_type, exc_value, traceback):
+        if self._direct_connection:
+            if hasattr(self.connection, "__exit__"):
+                return self.connection.__exit__(exc_type, exc_value, traceback)
+            return False
         return self._connection_context.__exit__(exc_type, exc_value, traceback)
 
     def __getattr__(self, name):
+        if self.connection is None:
+            return getattr(self._connection_context, name)
         return getattr(self.connection, name)
 
     def execute(self, query, params=None):

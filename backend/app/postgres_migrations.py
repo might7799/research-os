@@ -118,6 +118,7 @@ CREATE_TABLES = (
         title TEXT NOT NULL DEFAULT 'محادثة جديدة',
         summary TEXT NOT NULL DEFAULT '',
         summary_through_message_id BIGINT NOT NULL DEFAULT 0,
+        archived BOOLEAN NOT NULL DEFAULT FALSE,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
@@ -205,6 +206,18 @@ def migrate_postgres_schema() -> dict:
                 )
 
         created_tables = []
+        legacy_session_table = "ai_chat_sessions" in existing_tables
+        legacy_session_columns = set()
+        if legacy_session_table:
+            column_rows = conn.execute(
+                """
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_schema = current_schema() AND table_name = %s
+                """,
+                ("ai_chat_sessions",),
+            ).fetchall()
+            legacy_session_columns = {row["column_name"] for row in column_rows}
         for table_name, statement in zip(
             ("users", "research_workspaces", "searches", "claims",
              "evidence", "claim_evidence", "claim_relations",
@@ -214,6 +227,10 @@ def migrate_postgres_schema() -> dict:
             if table_name not in existing_tables:
                 conn.execute(statement)
                 created_tables.append(table_name)
+        if legacy_session_table and "archived" not in legacy_session_columns:
+            conn.execute(
+                "ALTER TABLE ai_chat_sessions ADD COLUMN IF NOT EXISTS archived BOOLEAN NOT NULL DEFAULT FALSE"
+            )
         conn.execute("CREATE INDEX IF NOT EXISTS idx_ai_chat_sessions_user_updated ON ai_chat_sessions(user_id, updated_at)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_ai_chat_messages_session_id ON ai_chat_messages(session_id, id)")
 

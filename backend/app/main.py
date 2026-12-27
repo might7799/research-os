@@ -3056,9 +3056,14 @@ def request_password_reset(payload: PasswordResetRequest) -> Dict[str, str]:
         ).fetchone()
     if not user:
         return generic
+
+    # Keep the public response identical for known/unknown addresses and for
+    # unavailable email delivery. Never expose account existence via provider config.
     api_key = os.getenv("RESEND_API_KEY", "").strip()
     if not api_key:
-        raise HTTPException(status_code=503, detail="Password reset email is temporarily unavailable")
+        logger.warning("Password reset requested while email delivery is not configured")
+        return generic
+
     reset_token = create_password_reset_token(user["username"], user["email"], user["password_hash"])
     reset_url = PUBLIC_APP_URL + "/?reset_token=" + quote(reset_token, safe="")
     sender = os.getenv("RESEND_FROM_EMAIL", "onboarding@resend.dev").strip()
@@ -3079,8 +3084,8 @@ def request_password_reset(payload: PasswordResetRequest) -> Dict[str, str]:
             timeout=10.0,
         )
         response.raise_for_status()
-    except httpx.HTTPError as exc:
-        raise HTTPException(status_code=503, detail="Password reset email could not be sent. Check the email service configuration.") from exc
+    except httpx.HTTPError:
+        logger.exception("Password reset email delivery failed")
     return generic
 
 
@@ -3465,7 +3470,7 @@ def get_claim_relations(claim_id: int, user: Dict[str, Any] = Depends(get_curren
 
 @app.get("/api/search")
 async def search(
-    query: str = Query(..., alias="q"),
+    query: str = Query(..., alias="q", min_length=2, max_length=240),
     workspace_id: int | None = Query(default=None),
     authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> Dict[str, Any]:

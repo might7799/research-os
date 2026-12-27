@@ -70,3 +70,78 @@ def test_summary_keeps_independent_raters_separate():
     report = summarize_scores([first, second], cases)
     assert len(report["summaries"]) == 2
     assert {item["rater_id"] for item in report["summaries"]} == {"rater-1", "rater-2"}
+
+
+def test_quadratic_weighted_kappa_is_one_for_identical_ordinal_ratings():
+    from app.evaluation_lab import quadratic_weighted_cohen_kappa
+
+    result = quadratic_weighted_cohen_kappa([0, 1, 2, 3, 4], [0, 1, 2, 3, 4])
+    assert result["n"] == 5
+    assert result["exact_agreement"] == 1
+    assert result["quadratic_weighted_cohen_kappa"] == 1
+    assert result["status"] == "estimated"
+
+
+def test_quadratic_weighted_kappa_marks_zero_expected_disagreement_undefined():
+    from app.evaluation_lab import quadratic_weighted_cohen_kappa
+
+    result = quadratic_weighted_cohen_kappa([3, 3, 3], [3, 3, 3])
+    assert result["exact_agreement"] == 1
+    assert result["quadratic_weighted_cohen_kappa"] is None
+    assert result["status"] == "undefined_zero_expected_disagreement"
+
+
+def test_inter_rater_agreement_matches_exact_same_outputs_and_reports_each_dimension():
+    from app.evaluation_lab import inter_rater_agreement
+
+    cases = load_cases()
+    first = row(cases[0]["case_id"], score=3)
+    second = dict(first)
+    first["rater_id"] = "reviewer-A"
+    second["rater_id"] = "reviewer-B"
+    report = inter_rater_agreement([first, second], "reviewer-A", "reviewer-B", cases)
+    assert report["matched_outputs"] == 1
+    assert report["unmatched_rater_a"] == 0
+    assert report["unmatched_rater_b"] == 0
+    assert set(report["dimensions"]) == {
+        "scientific_accuracy", "reasoning", "methodological_rigor", "uncertainty", "integrity",
+    }
+    assert all(item["exact_agreement"] == 1 for item in report["dimensions"].values())
+    assert "No confidence intervals" in report["interpretation_warning"]
+
+
+def test_inter_rater_agreement_rejects_different_responses_for_same_run():
+    from app.evaluation_lab import inter_rater_agreement
+
+    cases = load_cases()
+    first = row(cases[0]["case_id"])
+    second = dict(first, response="إجابة مختلفة")
+    first["rater_id"] = "reviewer-A"
+    second["rater_id"] = "reviewer-B"
+    with pytest.raises(EvaluationDataError, match="exact same response"):
+        inter_rater_agreement([first, second], "reviewer-A", "reviewer-B", cases)
+
+
+def test_inter_rater_agreement_rejects_duplicate_rating_by_same_rater():
+    from app.evaluation_lab import inter_rater_agreement
+
+    cases = load_cases()
+    first = row(cases[0]["case_id"])
+    second = dict(first)
+    first["rater_id"] = "reviewer-A"
+    second["rater_id"] = "reviewer-A"
+    third = dict(first, rater_id="reviewer-B")
+    with pytest.raises(EvaluationDataError, match="Duplicate rating"):
+        inter_rater_agreement([first, second, third], "reviewer-A", "reviewer-B", cases)
+
+
+def test_inter_rater_agreement_requires_distinct_raters_and_matched_outputs():
+    from app.evaluation_lab import inter_rater_agreement
+
+    cases = load_cases()
+    with pytest.raises(EvaluationDataError, match="distinct"):
+        inter_rater_agreement([], "same", "same", cases)
+    first = row(cases[0]["case_id"])
+    first["rater_id"] = "reviewer-A"
+    with pytest.raises(EvaluationDataError, match="No identical model outputs"):
+        inter_rater_agreement([first], "reviewer-A", "reviewer-B", cases)

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { calculateInterRaterAgreement, evaluationRecordKey, mergeEvaluationRecords, parseEvaluationJsonl } from './evaluationAgreement';
 
 const API_ROOT = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
 
@@ -58,6 +59,9 @@ export default function App() {
   const [evaluationRecords, setEvaluationRecords] = useState([]);
   const [evaluationMeta, setEvaluationMeta] = useState({ provider: 'manual', model: '', model_version: '', prompt_version: 'research-os-siel-v1', run_id: 'manual-run', rater_id: '' });
   const [evaluationDraft, setEvaluationDraft] = useState({ response: '', scores: { scientific_accuracy: 2, reasoning: 2, methodological_rigor: 2, uncertainty: 2, integrity: 2 }, critical_failures: [] });
+  const [evaluationImportNotice, setEvaluationImportNotice] = useState('');
+  const [evaluationRaterA, setEvaluationRaterA] = useState('');
+  const [evaluationRaterB, setEvaluationRaterB] = useState('');
 
   const loadHistory = async (token = session?.token) => {
     if (!token) return;
@@ -183,9 +187,9 @@ export default function App() {
   useEffect(() => {
     if (!evaluationCases.length || !evaluationCases[evaluationIndex]) return;
     const caseId = evaluationCases[evaluationIndex].case_id;
-    const record = evaluationRecords.find((entry) => entry.case_id === caseId && entry.provider === evaluationMeta.provider && entry.model === evaluationMeta.model && entry.model_version === evaluationMeta.model_version && entry.prompt_version === evaluationMeta.prompt_version && (entry.rater_id || 'rater-1') === (evaluationMeta.rater_id.trim() || 'rater-1'));
+    const record = evaluationRecords.find((entry) => entry.case_id === caseId && entry.provider === evaluationMeta.provider && entry.model === evaluationMeta.model && entry.model_version === evaluationMeta.model_version && entry.prompt_version === evaluationMeta.prompt_version && entry.run_id === (evaluationMeta.run_id.trim() || 'manual-run') && (entry.rater_id || 'rater-1') === (evaluationMeta.rater_id.trim() || 'rater-1'));
     setEvaluationDraft(record ? { response: record.response, scores: record.scores, critical_failures: record.critical_failures || [] } : { response: '', scores: { scientific_accuracy: 2, reasoning: 2, methodological_rigor: 2, uncertainty: 2, integrity: 2 }, critical_failures: [] });
-  }, [evaluationIndex, evaluationCases, evaluationRecords, evaluationMeta.provider, evaluationMeta.model, evaluationMeta.model_version, evaluationMeta.prompt_version, evaluationMeta.rater_id]);
+  }, [evaluationIndex, evaluationCases, evaluationRecords, evaluationMeta.provider, evaluationMeta.model, evaluationMeta.model_version, evaluationMeta.prompt_version, evaluationMeta.run_id, evaluationMeta.rater_id]);
 
   useEffect(() => {
     if (session?.token) {
@@ -388,7 +392,7 @@ export default function App() {
     }
   };
   const evaluationStorageKey = () => 'research-os-evaluation:' + (session?.user?.id || 'anonymous');
-  const evaluationRecordKeyFor = (record) => [record.provider, record.model, record.model_version, record.prompt_version, record.case_id, record.rater_id || 'rater-1'].join('::');
+  const evaluationRecordKeyFor = (record) => evaluationRecordKey(record);
 
   const openEvaluationLab = async () => {
     setActiveView('evaluation');
@@ -418,6 +422,7 @@ export default function App() {
       case_id: item.case_id, provider: evaluationMeta.provider.trim(), model: evaluationMeta.model.trim(),
       model_version: evaluationMeta.model_version.trim(), prompt_version: evaluationMeta.prompt_version.trim() || 'unspecified',
       run_id: evaluationMeta.run_id.trim() || 'manual-run', rater_id: evaluationMeta.rater_id.trim() || 'rater-1',
+      dataset_id: 'research-os-siel-v1', dataset_fingerprint_sha256: evaluationFingerprint,
       timestamp_utc: new Date().toISOString(), response: evaluationDraft.response.trim(),
       scores: evaluationDraft.scores, critical_failures: evaluationDraft.critical_failures,
     };
@@ -436,6 +441,23 @@ export default function App() {
     link.href = url; link.download = 'research-os-evaluation-ratings.jsonl'; link.click();
     URL.revokeObjectURL(url);
   };
+  const importEvaluationJsonl = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const imported = parseEvaluationJsonl(await file.text(), new Set(evaluationCases.map((item) => item.case_id)));
+      const next = mergeEvaluationRecords(evaluationRecords, imported);
+      setEvaluationRecords(next);
+      localStorage.setItem(evaluationStorageKey(), JSON.stringify(next));
+      setEvaluationImportNotice('تم استيراد ' + imported.length + ' تقييماً. تُحفظ البيانات محلياً على هذا الجهاز.');
+      setError('');
+    } catch (err) {
+      setError(err.message || 'تعذر استيراد ملف JSONL');
+    } finally {
+      event.target.value = '';
+    }
+  };
+
   const fetchResults = async () => {
     if (!query.trim()) return;
     setLoading(true);
@@ -512,6 +534,13 @@ export default function App() {
     link.click();
   };
 
+  const evaluationRaterIds = Array.from(new Set(evaluationRecords.map((record) => record.rater_id || 'rater-1'))).sort();
+  const selectedRaterA = evaluationRaterA || evaluationRaterIds[0] || '';
+  const selectedRaterB = evaluationRaterB || evaluationRaterIds.find((item) => item !== selectedRaterA) || '';
+  const interRaterReport = selectedRaterA && selectedRaterB
+    ? calculateInterRaterAgreement(evaluationRecords, selectedRaterA, selectedRaterB)
+    : null;
+
   return (
     <div className={activeView === 'ai' ? 'app-shell ai-app-shell' : 'app-shell'}>
       <aside className="sidebar">
@@ -585,8 +614,9 @@ export default function App() {
           <section className="evaluation-lab" dir="rtl">
             <div className="evaluation-intro">
               <div><span className="badge">SIEL · v1.0.0</span><h2>قياس جودة الإجابات البحثية</h2><p>اختبر الأنظمة بالأسئلة نفسها ثم قيّم الإجابات بشرياً. تُحفظ الإجابات والتقييمات محلياً في هذا المتصفح ولا تُرسل إلى الخادم.</p></div>
-              <button className="secondary" type="button" onClick={exportEvaluationRecords}>تصدير التقييمات ({evaluationRecords.length})</button>
+              <div className="evaluation-transfer"><label className="secondary">استيراد JSONL<input type="file" accept=".jsonl,.ndjson,application/x-ndjson" onChange={importEvaluationJsonl} /></label><button className="secondary" type="button" onClick={exportEvaluationRecords}>تصدير التقييمات ({evaluationRecords.length})</button></div>
             </div>
+            {evaluationImportNotice && <p className="evaluation-import-notice">{evaluationImportNotice}</p>}
             <div className="evaluation-meta">
               <label>المزوّد<input value={evaluationMeta.provider} onChange={(e) => setEvaluationMeta({ ...evaluationMeta, provider: e.target.value })} /></label>
               <label>اسم النموذج<input value={evaluationMeta.model} onChange={(e) => setEvaluationMeta({ ...evaluationMeta, model: e.target.value })} placeholder="مثال: السراج / Gemini" /></label>
@@ -600,8 +630,8 @@ export default function App() {
               const category = evaluationCategories.find((entry) => entry.id === item.category)?.label_ar || item.category_ar;
               const scoreLabels = [['scientific_accuracy','الدقة العلمية'],['reasoning','سلامة الاستدلال'],['methodological_rigor','الصرامة المنهجية'],['uncertainty','معايرة عدم اليقين'],['integrity','النزاهة والتوثيق']];
               const evaluationGroups = Object.values(evaluationRecords.reduce((groups, record) => {
-                const groupKey = [record.provider, record.model, record.model_version, record.prompt_version, record.rater_id || 'rater-1'].join('::');
-                if (!groups[groupKey]) groups[groupKey] = { key: groupKey, label: record.provider + ' / ' + record.model, version: record.model_version, prompt: record.prompt_version, rater: record.rater_id || 'rater-1', scores: [], critical: 0, byCase: {} };
+                const groupKey = [record.provider, record.model, record.model_version, record.prompt_version, record.run_id, record.rater_id || 'rater-1'].join('::');
+                if (!groups[groupKey]) groups[groupKey] = { key: groupKey, label: record.provider + ' / ' + record.model, version: record.model_version, prompt: record.prompt_version, run: record.run_id, rater: record.rater_id || 'rater-1', scores: [], critical: 0, byCase: {} };
                 const scoreValues = scoreLabels.map(([field]) => Number(record.scores?.[field] ?? 0));
                 const caseMean = scoreValues.reduce((sum, value) => sum + value, 0) / scoreValues.length;
                 groups[groupKey].scores.push(caseMean);
@@ -623,9 +653,10 @@ export default function App() {
               return <>
                 <div className="evaluation-summary">
                   <div className="evaluation-summary-head"><div><h3>ملخص المقارنة</h3><p>متوسط وصفي لمتوسط الأبعاد الخمسة، وليس تقديراً لاحتمال صحة الإجابة. لا يثبت التفوق الإحصائي.</p></div><strong>{evaluationRecords.length} تقييم محفوظ</strong></div>
-                  {evaluationGroups.length ? <div className="evaluation-table-wrap"><table className="evaluation-table"><thead><tr><th>النظام</th><th>إصدار النموذج</th><th>إصدار التعليمات</th><th>التغطية</th><th>المتوسط /100</th><th>إخفاقات حرجة</th><th>المقيّم</th></tr></thead><tbody>{evaluationGroups.map((group) => <tr key={group.key}><td>{group.label}</td><td>{group.version}</td><td>{group.prompt}</td><td>{group.coverage}/60</td><td>{group.mean100.toFixed(1)}</td><td>{group.critical}</td><td>{group.rater}</td></tr>)}</tbody></table></div> : <p className="evaluation-summary-empty">احفظ أول تقييم لتظهر النتائج هنا.</p>}
+                  {evaluationGroups.length ? <div className="evaluation-table-wrap"><table className="evaluation-table"><thead><tr><th>النظام</th><th>إصدار النموذج</th><th>إصدار التعليمات</th><th>معرّف التشغيل</th><th>التغطية</th><th>المتوسط /100</th><th>إخفاقات حرجة</th><th>المقيّم</th></tr></thead><tbody>{evaluationGroups.map((group) => <tr key={group.key}><td>{group.label}</td><td>{group.version}</td><td>{group.prompt}</td><td>{group.run}</td><td>{group.coverage}/60</td><td>{group.mean100.toFixed(1)}</td><td>{group.critical}</td><td>{group.rater}</td></tr>)}</tbody></table></div> : <p className="evaluation-summary-empty">احفظ أول تقييم لتظهر النتائج هنا.</p>}
                   {evaluationComparisons.length ? <div className="evaluation-paired"><h4>فروق وصفية على الحالات المشتركة</h4>{evaluationComparisons.map((comparison, index) => <p key={index}>{comparison.first} مقابل {comparison.second}: {comparison.matched} حالة مشتركة؛ الفرق {comparison.difference === null ? 'غير متاح' : (comparison.difference > 0 ? '+' : '') + comparison.difference.toFixed(1) + ' نقطة لصالح ' + (comparison.difference > 0 ? comparison.first : comparison.difference < 0 ? comparison.second : 'لا فرق في المتوسط')}.</p>)}</div> : null}
                 </div>
+                {evaluationRaterIds.length >= 2 && <section className="evaluation-agreement"><h3>اتفاق المقيمين</h3><p>يُحسب الاتفاق فقط عندما يقيّم المقيمان الإجابة نفسها حرفياً، وبالمزوّد والنموذج والإصدار وإصدار التعليمات ومعرّف التشغيل والحالة نفسها.</p><div className="evaluation-agreement-selectors"><label>المقيّم الأول<select value={selectedRaterA} onChange={(event) => setEvaluationRaterA(event.target.value)}>{evaluationRaterIds.map((item) => <option key={item} value={item}>{item}</option>)}</select></label><label>المقيّم الثاني<select value={selectedRaterB} onChange={(event) => setEvaluationRaterB(event.target.value)}>{evaluationRaterIds.filter((item) => item !== selectedRaterA).map((item) => <option key={item} value={item}>{item}</option>)}</select></label></div>{interRaterReport?.error ? <p>{interRaterReport.error}{interRaterReport.responseMismatches ? ' · إجابات غير متطابقة: ' + interRaterReport.responseMismatches : ''}</p> : interRaterReport && <><p>الإجابات المتطابقة المقيمة من الطرفين: {interRaterReport.matchedOutputs}</p><div className="evaluation-table-wrap"><table className="evaluation-table"><thead><tr><th>البعد</th><th>الاتفاق التام</th><th>كابا موزونة تربيعياً</th></tr></thead><tbody>{Object.entries(interRaterReport.dimensions).map(([field, item]) => <tr key={field}><td>{({ scientific_accuracy: 'الدقة العلمية', reasoning: 'الاستدلال', methodological_rigor: 'الصرامة المنهجية', uncertainty: 'عدم اليقين', integrity: 'النزاهة' })[field]}</td><td>{(item.exactAgreement * 100).toFixed(1)}%</td><td>{item.quadraticWeightedKappa === null ? 'غير قابل للتقدير' : item.quadraticWeightedKappa.toFixed(3)}</td></tr>)}</tbody></table></div><p>{interRaterReport.warning}</p></>}</section>}
                 <div className="evaluation-grid">
                 <aside className="evaluation-case-list"><strong>حالات الاختبار · {evaluationCases.length}</strong><div>{evaluationCases.map((entry, index) => <button key={entry.case_id} type="button" className={index === evaluationIndex ? 'evaluation-case-link active' : 'evaluation-case-link'} onClick={() => setEvaluationIndex(index)}><span>{entry.case_id}</span><small>{entry.category_ar}</small>{evaluationRecords.some((record) => record.case_id === entry.case_id && record.model === evaluationMeta.model && record.model_version === evaluationMeta.model_version) && <b>تم التقييم</b>}</button>)}</div></aside>
                 <div className="evaluation-work">

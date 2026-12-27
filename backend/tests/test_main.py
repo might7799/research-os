@@ -3308,3 +3308,49 @@ def test_workspace_view_reuses_database_connection_for_claim_details(monkeypatch
     assert len(result["claims"]) == 3
     # One connection for ownership validation and one for all workspace/claim data.
     assert opened["count"] == 2
+
+
+def test_evidence_source_locator_is_validated_persisted_and_visible_in_assessment():
+    username, email = unique_identity("locator_owner")
+    password = "StrongPass123"
+    owner = client.post("/api/auth/register", json={"username": username, "email": email, "password": password})
+    headers = {"Authorization": f"Bearer {owner.json()['token']}"}
+    workspace = client.post("/api/workspaces", headers=headers, json={"title": "Locator", "research_question": "Can passages be traced?"})
+    workspace_id = workspace.json()["id"]
+    invalid = client.post("/api/evidence", headers=headers, json={
+        "source_title": "Invalid locator", "doi": "10.1000/invalid", "excerpt": "Excerpt",
+        "evidence_type": "full_text", "source_page_start": 9, "source_page_end": 4,
+        "source_location_status": "available", "source_location_method": "manual",
+        "workspace_id": workspace_id,
+    })
+    assert invalid.status_code == 422
+
+    response = client.post("/api/evidence", headers=headers, json={
+        "source_title": "Located source", "doi": "10.1000/located", "excerpt": "Recorded passage",
+        "evidence_type": "full_text", "relation": "supporting",
+        "source_page_start": 4, "source_page_end": 5, "source_section": "Methods",
+        "source_paragraph": 2, "source_locator": "p4-p5:Methods:p2",
+        "source_location_status": "available", "source_location_method": "manual",
+        "source_location_recorded_at": "2026-12-28T10:00:00Z", "workspace_id": workspace_id,
+    })
+    assert response.status_code == 201
+    evidence = response.json()
+    assert evidence["source_page_start"] == 4
+    assert evidence["source_location_status"] == "available"
+
+    claim = client.post("/api/claims", headers=headers, json={"claim_text": "Test claim", "workspace_id": workspace_id})
+    assert client.post(f"/api/claims/{claim.json()['id']}/evidence", headers=headers, json={"evidence_id": evidence["id"]}).status_code == 200
+    assessment = client.get(f"/api/workspaces/{workspace_id}/council/evidence-quality", headers=headers)
+    assert assessment.status_code == 200
+    item = assessment.json()["assessments"][0]
+    locator = next(f for f in item["findings"] if f["dimension"] == "source_locator")
+    assert locator["status"] == "passed"
+    assert locator["value"]["page_start"] == 4
+    assert "does not independently verify" in locator["message"]
+
+    legacy = client.post("/api/evidence", headers=headers, json={
+        "source_title": "Legacy-compatible", "doi": "10.1000/legacy", "excerpt": "Old style payload",
+        "evidence_type": "abstract", "workspace_id": workspace_id,
+    })
+    assert legacy.status_code == 201
+    assert legacy.json()["source_location_status"] == "missing"

@@ -111,6 +111,73 @@ def test_gemini_chat_uses_server_key_and_returns_answer(monkeypatch):
     assert "server-side-test-key" not in response.text
     assert captured["url"].endswith("/models/gemini-3.8-flash:generateContent")
 
+def test_ai_chat_sessions_persist_full_transcript_and_summary(monkeypatch):
+    username, email = unique_identity("ai_memory")
+    registered = client.post(
+        "/api/auth/register",
+        json={"username": username, "email": email, "password": "StrongPass123!"},
+    )
+    assert registered.status_code == 201
+    headers = {"Authorization": f"Bearer {registered.json()['token']}"}
+    created = client.post("/api/ai/sessions", headers=headers, json={"title": "اختبار الذاكرة"})
+    assert created.status_code == 201
+    session_id = created.json()["id"]
+
+    calls = {"count": 0}
+
+    async def fake_generate(api_key, model, contents, system_instruction, max_output_tokens=1200):
+        calls["count"] += 1
+        if "حدّث الذاكرة التراكمية" in contents[0]["parts"][0]["text"]:
+            return "الملخص التراكمي: الفرضية والقرارات والاعتراضات."
+        return f"إجابة اختبارية {calls['count']}"
+
+    monkeypatch.setenv("GEMINI_API_KEY", "server-test-key")
+    monkeypatch.setattr(main_module, "_gemini_generate", fake_generate)
+
+    for index in range(4):
+        response = client.post(
+            f"/api/ai/sessions/{session_id}/messages",
+            headers=headers,
+            json={"content": f"سؤال بحثي رقم {index + 1}"},
+        )
+        assert response.status_code == 200
+        assert response.json()["answer"].startswith("إجابة اختبارية")
+
+    detail = client.get(f"/api/ai/sessions/{session_id}", headers=headers)
+    assert detail.status_code == 200
+    body = detail.json()
+    assert len(body["messages"]) == 8
+    assert body["session"]["summary"] == "الملخص التراكمي: الفرضية والقرارات والاعتراضات."
+    assert body["session"]["summary_through_message_id"] > 0
+
+    listed = client.get("/api/ai/sessions", headers=headers)
+    assert listed.status_code == 200
+    assert any(item["id"] == session_id for item in listed.json())
+
+
+def test_ai_chat_session_cannot_be_read_by_another_user():
+    first_username, first_email = unique_identity("ai_owner")
+    second_username, second_email = unique_identity("ai_other")
+    first = client.post(
+        "/api/auth/register",
+        json={"username": first_username, "email": first_email, "password": "StrongPass123!"},
+    )
+    second = client.post(
+        "/api/auth/register",
+        json={"username": second_username, "email": second_email, "password": "StrongPass123!"},
+    )
+    created = client.post(
+        "/api/ai/sessions",
+        headers={"Authorization": f"Bearer {first.json()['token']}"},
+        json={"title": "خاص"},
+    )
+    response = client.get(
+        f"/api/ai/sessions/{created.json()['id']}",
+        headers={"Authorization": f"Bearer {second.json()['token']}"},
+    )
+    assert response.status_code == 404
+
+
 def test_health_check():
     response = client.get("/api/health")
     assert response.status_code == 200
@@ -124,6 +191,9 @@ def test_openapi_contains_core_application_routes():
     required_routes = {
         "/api/health": {"get"},
         "/api/ai/chat": {"post"},
+        "/api/ai/sessions": {"get", "post"},
+        "/api/ai/sessions/{session_id}": {"get"},
+        "/api/ai/sessions/{session_id}/messages": {"post"},
         "/api/auth/register": {"post"},
         "/api/auth/login": {"post"},
         "/api/search": {"get"},

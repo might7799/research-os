@@ -1339,8 +1339,11 @@ def test_research_memory_snapshot_contains_structured_history_and_isolates_users
     assert body["critic"] == [
         {
             "claim_id": source_claim_id,
-            "audit_status": "supported",
-            "issues": ["الادعاء يعتمد على دليل واحد فقط."],
+            "audit_status": "supporting_evidence_present",
+            "issues": [
+                "الادعاء يعتمد على دليل واحد فقط.",
+                "وجود أدلة مصنفة داعمة لا يثبت صحة الادعاء؛ هذا الفحص لا يقيّم خطر التحيز أو جودة التصميم أو استقلال الدراسات أو اتساق النتائج.",
+            ],
         },
         {
             "claim_id": target_claim_id,
@@ -2086,7 +2089,7 @@ def test_decision_analysis_is_read_only_deterministic_and_does_not_resolve_confl
             "confidence": 0.95,
         }],
         "claim_relations": [],
-        "critic": [{"claim_id": 900, "audit_status": "supported", "issues": []}],
+        "critic": [{"claim_id": 900, "audit_status": "supporting_evidence_present", "issues": []}],
         "summary": {"search_count": 0, "claim_count": 1, "evidence_count": 1, "claim_relation_count": 0},
     })
     missing_source_decision = decision_analysis_from_input(missing_source_input)[0]

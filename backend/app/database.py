@@ -106,6 +106,9 @@ def verify_database_connection() -> None:
         "SELECT id, user_id, title, research_question, notes, created_at, updated_at FROM research_workspaces LIMIT 0",
         "SELECT id, user_id, title, summary, summary_through_message_id, archived, created_at, updated_at FROM ai_chat_sessions LIMIT 0",
         "SELECT id, session_id, user_id, role, content, created_at FROM ai_chat_messages LIMIT 0",
+        "SELECT id, display_name, role, description, instruction_version, enabled, max_attempts FROM agent_definitions LIMIT 0",
+        "SELECT id, user_id, agent_id, task_type, objective, context_json, status, priority, attempt_count, max_attempts, budget_units, idempotency_key, lease_owner, lease_expires_at, result_json, error_code, created_at, updated_at, completed_at FROM agent_tasks LIMIT 0",
+        "SELECT id, task_id, user_id, event_type, from_status, to_status, metadata_json, created_at FROM agent_task_events LIMIT 0",
     )
     with get_connection() as conn:
         conn.execute("SELECT 1").fetchone()
@@ -269,6 +272,41 @@ def init_db() -> None:
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_ai_chat_sessions_user_updated ON ai_chat_sessions(user_id, updated_at)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_ai_chat_messages_session_id ON ai_chat_messages(session_id, id)")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS agent_definitions (
+                id TEXT PRIMARY KEY, display_name TEXT NOT NULL, role TEXT NOT NULL,
+                description TEXT NOT NULL, instruction_version INTEGER NOT NULL DEFAULT 1,
+                enabled BOOLEAN NOT NULL DEFAULT 1, max_attempts INTEGER NOT NULL DEFAULT 3,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS agent_tasks (
+                id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
+                agent_id TEXT NOT NULL REFERENCES agent_definitions(id), task_type TEXT NOT NULL,
+                objective TEXT NOT NULL, context_json TEXT NOT NULL DEFAULT '{}',
+                status TEXT NOT NULL CHECK (status IN ('queued','running','awaiting_review','succeeded','failed','cancelled','expired','rejected')),
+                priority INTEGER NOT NULL DEFAULT 0, attempt_count INTEGER NOT NULL DEFAULT 0,
+                max_attempts INTEGER NOT NULL DEFAULT 3, budget_units INTEGER NOT NULL DEFAULT 10,
+                idempotency_key TEXT, lease_owner TEXT, lease_expires_at TIMESTAMP,
+                result_json TEXT, error_code TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, completed_at TIMESTAMP,
+                UNIQUE(user_id, idempotency_key)
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS agent_task_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                task_id TEXT NOT NULL REFERENCES agent_tasks(id) ON DELETE CASCADE,
+                user_id INTEGER REFERENCES users(id), event_type TEXT NOT NULL,
+                from_status TEXT, to_status TEXT, metadata_json TEXT NOT NULL DEFAULT '{}',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_tasks_queue ON agent_tasks(status, priority DESC, created_at)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_tasks_user_created ON agent_tasks(user_id, created_at DESC)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_task_events_task ON agent_task_events(task_id, id)")
 
         for table in ("searches", "claims", "evidence", "claim_relations"):
             existing_columns = {

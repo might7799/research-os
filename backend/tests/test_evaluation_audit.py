@@ -53,7 +53,7 @@ def test_real_siel_dataset_reports_missing_keys_sources_and_generic_failures():
     assert "NO_CASE_LEVEL_SOURCES" in codes
     assert "GENERIC_CRITICAL_FAILURES" in codes
     assert "SYNTHETIC_ONLY_DATASET" in codes
-    assert "validity" in report["interpretation_limit"]
+    assert "لا تتحقق" in report["interpretation_limit"]
 
 
 def test_audit_detects_normalized_duplicate_prompts(tmp_path):

@@ -34,7 +34,11 @@ from app.database import (
     verify_database_connection,
 )
 from app.postgres_migrations import migrate_postgres_schema
-from app.research_intelligence import (\n    add_cumulative_context,\n    build_research_system_instruction,\n)\nfrom app.security import (
+from app.research_intelligence import (
+    add_cumulative_context,
+    build_research_system_instruction,
+)
+from app.security import (
     create_password_reset_token,
     decode_password_reset_token,
     verify_password_reset_fingerprint,

@@ -42,7 +42,10 @@ def test_middleware_limits_only_configured_post_paths():
 
     async def scenario():
         middleware = SensitiveRouteRateLimitMiddleware(Downstream())
-        middleware._RULES = ((middleware._RULES[0][0], 1, 60),)
+        middleware._RULES = (
+            (middleware._RULES[0][0], 1, 60),
+            (middleware._RULES[-1][0], 1, 60),
+        )
 
         async def invoke(path, method="POST"):
             sent = []
@@ -75,7 +78,7 @@ def test_middleware_limits_only_configured_post_paths():
         assert second[0]["status"] == 429
         assert dict(second[0]["headers"])[b"retry-after"] == b"60"
         assert dynamic_first[0]["status"] == 204
-        assert dynamic_second[0]["status"] == 204
+        assert dynamic_second[0]["status"] == 429
         assert unrelated[0]["status"] == 204
 
     asyncio.run(scenario())

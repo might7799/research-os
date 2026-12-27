@@ -305,12 +305,19 @@ def test_auth_flow_register_login():
         "/api/search-history",
         headers={"Authorization": f"Bearer {register.json()['token']}"},
     )
-    assert stale_token_response.status_code == 401
+    assert stale_token_response.status_code == 200
     current_token_response = client.get(
         "/api/search-history",
         headers={"Authorization": f"Bearer {payload['token']}"},
     )
     assert current_token_response.status_code == 200
+
+    # A second login must not invalidate the first still-unexpired session.
+    second_login = client.post("/api/auth/login", json={"username": username, "password": password})
+    assert second_login.status_code == 200
+    for session_token in (payload["token"], second_login.json()["token"]):
+        response = client.get("/api/search-history", headers={"Authorization": f"Bearer {session_token}"})
+        assert response.status_code == 200
 
 
 def test_register_rejects_duplicate_email():

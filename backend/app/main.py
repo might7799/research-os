@@ -3127,7 +3127,9 @@ def recover_account_access(payload: AccountRecoveryRequest) -> Dict[str, str]:
             "UPDATE users SET password_hash = ?, api_token = ? WHERE id = ?",
             (new_hash, token_digest(new_api_token), user["id"]),
         )
-    return {"message": "Account password updated. Remove RESEARCH_OS_ACCOUNT_RECOVERY_KEY from Railway now."}
+    logger.warning("Emergency owner recovery completed; remove temporary recovery settings immediately")\n    return {\n        "message": (\n            "Account password updated. Remove RESEARCH_OS_ACCOUNT_RECOVERY_KEY "
+            "and RESEARCH_OS_ACCOUNT_RECOVERY_EXPIRES_AT from Railway now."
+        )\n    }
 
 
 @app.get("/api/search-history")

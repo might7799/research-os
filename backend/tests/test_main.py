@@ -2357,7 +2357,7 @@ def test_synthesis_is_deterministic_conservative_traceable_and_isolated():
     body = synthesis_response.json()
     syntheses = {item["claim_id"]: item for item in body["claim_syntheses"]}
     assert body["synthesis_id"] == f"synthesis:workspace:{workspace_id}"
-    assert body["research_question"] == "What can the recorded evidence support structurally?"
+    assert body["research_question"] == "What relation labels have been recorded?"
     assert body["overall_status"] == "unresolved"
     assert body["summary"]["claim_count"] == 6
     assert body["summary"]["evidence_count"] == 6

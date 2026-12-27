@@ -1,0 +1,96 @@
+"""Process-local sliding-window limits for sensitive HTTP endpoints.
+
+This is a low-cost first layer for the current single-replica deployment.
+It is not a distributed limiter: use a shared store before scaling to multiple
+application replicas.
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+import threading
+import time
+from collections import deque
+from typing import Callable
+
+
+class SlidingWindowLimiter:
+    def __init__(self, clock: Callable[[], float] = time.monotonic, max_keys: int = 20_000):
+        self._clock = clock
+        self._max_keys = max(100, max_keys)
+        self._events: dict[str, deque[float]] = {}
+        self._lock = threading.Lock()
+
+    def check(self, key: str, limit: int, window_seconds: int) -> tuple[bool, int]:
+        now = self._clock()
+        cutoff = now - window_seconds
+        with self._lock:
+            events = self._events.setdefault(key, deque())
+            while events and events[0] <= cutoff:
+                events.popleft()
+
+            if len(events) >= limit:
+                retry_after = max(1, math.ceil(events[0] + window_seconds - now))
+                return False, retry_after
+
+            events.append(now)
+            if len(self._events) > self._max_keys:
+                stale_keys = [
+                    stored_key for stored_key, timestamps in self._events.items()
+                    if not timestamps or timestamps[-1] <= cutoff
+                ]
+                for stale_key in stale_keys:
+                    self._events.pop(stale_key, None)
+                while len(self._events) > self._max_keys:
+                    self._events.pop(next(iter(self._events)))
+            return True, 0
+
+
+class SensitiveRouteRateLimitMiddleware:
+    """Rate-limit selected POST endpoints by the ASGI client's IP address."""
+
+    _RULES = (
+        (re.compile(r"^/api/auth/login$"), 8, 900),
+        (re.compile(r"^/api/auth/register$"), 5, 3600),
+        (re.compile(r"^/api/auth/password-reset/request$"), 3, 3600),
+        (re.compile(r"^/api/auth/password-reset/confirm$"), 8, 900),
+        (re.compile(r"^/api/admin/recover-account$"), 2, 3600),
+        (re.compile(r"^/api/ai/chat$"), 12, 600),
+        (re.compile(r"^/api/ai/sessions/\d+/messages$"), 12, 600),
+    )
+
+    def __init__(self, app, limiter: SlidingWindowLimiter | None = None):
+        self.app = app
+        self.limiter = limiter or SlidingWindowLimiter()
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope.get("method") != "POST":
+            await self.app(scope, receive, send)
+            return
+
+        path = scope.get("path", "")
+        rule = next((item for item in self._RULES if item[0].fullmatch(path)), None)
+        if rule is None:
+            await self.app(scope, receive, send)
+            return
+
+        _, limit, window_seconds = rule
+        client = scope.get("client")
+        client_ip = client[0] if client and client[0] else "unknown"
+        allowed, retry_after = self.limiter.check(f"{path}:{client_ip}", limit, window_seconds)
+        if not allowed:
+            body = json.dumps(
+                {"detail": "Too many requests. Please try again later."}
+            ).encode("utf-8")
+            headers = [
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(body)).encode("ascii")),
+                (b"retry-after", str(retry_after).encode("ascii")),
+                (b"cache-control", b"no-store"),
+            ]
+            await send({"type": "http.response.start", "status": 429, "headers": headers})
+            await send({"type": "http.response.body", "body": body})
+            return
+
+        await self.app(scope, receive, send)

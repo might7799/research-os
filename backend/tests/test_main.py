@@ -111,6 +111,124 @@ def test_gemini_chat_uses_server_key_and_returns_answer(monkeypatch):
     assert "server-side-test-key" not in response.text
     assert captured["url"].endswith("/models/gemini-3.8-flash:generateContent")
 
+def test_ai_chat_sessions_persist_full_transcript_and_summary(monkeypatch):
+    username, email = unique_identity("ai_memory")
+    registered = client.post(
+        "/api/auth/register",
+        json={"username": username, "email": email, "password": "StrongPass123!"},
+    )
+    assert registered.status_code == 201
+    headers = {"Authorization": f"Bearer {registered.json()['token']}"}
+    created = client.post("/api/ai/sessions", headers=headers, json={"title": "اختبار الذاكرة"})
+    assert created.status_code == 201
+    session_id = created.json()["id"]
+
+    calls = {"count": 0}
+
+    async def fake_generate(api_key, model, contents, system_instruction, max_output_tokens=1200):
+        calls["count"] += 1
+        if "حدّث الذاكرة التراكمية" in contents[0]["parts"][0]["text"]:
+            return "الملخص التراكمي: الفرضية والقرارات والاعتراضات."
+        return f"إجابة اختبارية {calls['count']}"
+
+    monkeypatch.setenv("GEMINI_API_KEY", "server-test-key")
+    monkeypatch.setattr(main_module, "_gemini_generate", fake_generate)
+
+    for index in range(4):
+        response = client.post(
+            f"/api/ai/sessions/{session_id}/messages",
+            headers=headers,
+            json={"content": f"سؤال بحثي رقم {index + 1}"},
+        )
+        assert response.status_code == 200
+        assert response.json()["answer"].startswith("إجابة اختبارية")
+
+    detail = client.get(f"/api/ai/sessions/{session_id}", headers=headers)
+    assert detail.status_code == 200
+    body = detail.json()
+    assert len(body["messages"]) == 8
+    assert body["session"]["summary"] == "الملخص التراكمي: الفرضية والقرارات والاعتراضات."
+    assert body["session"]["summary_through_message_id"] > 0
+
+    listed = client.get("/api/ai/sessions", headers=headers)
+    assert listed.status_code == 200
+    assert any(item["id"] == session_id for item in listed.json())
+
+
+def test_ai_chat_session_management_search_archive_restore_delete_and_isolation():
+    first_username, first_email = unique_identity("ai_manage_owner")
+    second_username, second_email = unique_identity("ai_manage_other")
+    first = client.post("/api/auth/register", json={"username": first_username, "email": first_email, "password": "StrongPass123!"})
+    second = client.post("/api/auth/register", json={"username": second_username, "email": second_email, "password": "StrongPass123!"})
+    owner_headers = {"Authorization": f"Bearer {first.json()['token']}"}
+    other_headers = {"Authorization": f"Bearer {second.json()['token']}"}
+    created = client.post("/api/ai/sessions", headers=owner_headers, json={"title": "تحليل الحمل المعرفي"})
+    session_id = created.json()["id"]
+    searched = client.get("/api/ai/sessions?search=الحمل", headers=owner_headers)
+    assert searched.status_code == 200 and [item["id"] for item in searched.json()] == [session_id]
+    renamed = client.patch(f"/api/ai/sessions/{session_id}", headers=owner_headers, json={"title": "تحليل الذاكرة العاملة"})
+    assert renamed.status_code == 200 and renamed.json()["title"] == "تحليل الذاكرة العاملة"
+    assert renamed.json()["archived"] is False
+    assert client.patch(f"/api/ai/sessions/{session_id}", headers=owner_headers, json={"title": "   "}).status_code == 422
+    archived = client.patch(f"/api/ai/sessions/{session_id}", headers=owner_headers, json={"archived": True})
+    assert archived.status_code == 200 and archived.json()["archived"] is True
+    assert client.get("/api/ai/sessions", headers=owner_headers).json() == []
+    archived_list = client.get("/api/ai/sessions?include_archived=true", headers=owner_headers)
+    assert [item["id"] for item in archived_list.json()] == [session_id]
+    assert client.patch(f"/api/ai/sessions/{session_id}", headers=other_headers, json={"title": "غير مصرح"}).status_code == 404
+    assert client.delete(f"/api/ai/sessions/{session_id}", headers=other_headers).status_code == 404
+    restored = client.patch(f"/api/ai/sessions/{session_id}", headers=owner_headers, json={"archived": False})
+    assert restored.status_code == 200 and restored.json()["archived"] is False
+    assert client.delete(f"/api/ai/sessions/{session_id}", headers=owner_headers).status_code == 204
+    assert client.get(f"/api/ai/sessions/{session_id}", headers=owner_headers).status_code == 404
+
+
+def test_ai_chat_failed_request_does_not_break_following_provider_context(monkeypatch):
+    username, email = unique_identity("ai_retry_context")
+    registered = client.post("/api/auth/register", json={"username": username, "email": email, "password": "StrongPass123!"})
+    headers = {"Authorization": f"Bearer {registered.json()['token']}"}
+    session = client.post("/api/ai/sessions", headers=headers, json={}).json()
+    captured = {"calls": 0, "contents": None}
+    async def fake_generate(api_key, model, contents, system_instruction, max_output_tokens=1200):
+        captured["calls"] += 1
+        captured["contents"] = contents
+        if captured["calls"] == 1:
+            raise main_module.httpx.TimeoutException("simulated timeout")
+        return "استجابة سليمة"
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(main_module, "_gemini_generate", fake_generate)
+    failed = client.post(f"/api/ai/sessions/{session['id']}/messages", headers=headers, json={"content": "السؤال الذي انتهت مهلته"})
+    assert failed.status_code == 504
+    succeeded = client.post(f"/api/ai/sessions/{session['id']}/messages", headers=headers, json={"content": "السؤال التالي"})
+    assert succeeded.status_code == 200
+    assert len(captured["contents"]) == 1
+    assert captured["contents"][0]["role"] == "user"
+    assert captured["contents"][0]["parts"][0]["text"] == "السؤال الذي انتهت مهلته\n\nالسؤال التالي"
+
+
+def test_ai_chat_session_cannot_be_read_by_another_user():
+    first_username, first_email = unique_identity("ai_owner")
+    second_username, second_email = unique_identity("ai_other")
+    first = client.post(
+        "/api/auth/register",
+        json={"username": first_username, "email": first_email, "password": "StrongPass123!"},
+    )
+    second = client.post(
+        "/api/auth/register",
+        json={"username": second_username, "email": second_email, "password": "StrongPass123!"},
+    )
+    created = client.post(
+        "/api/ai/sessions",
+        headers={"Authorization": f"Bearer {first.json()['token']}"},
+        json={"title": "خاص"},
+    )
+    response = client.get(
+        f"/api/ai/sessions/{created.json()['id']}",
+        headers={"Authorization": f"Bearer {second.json()['token']}"},
+    )
+    assert response.status_code == 404
+
+
 def test_health_check():
     response = client.get("/api/health")
     assert response.status_code == 200
@@ -124,6 +242,9 @@ def test_openapi_contains_core_application_routes():
     required_routes = {
         "/api/health": {"get"},
         "/api/ai/chat": {"post"},
+        "/api/ai/sessions": {"get", "post"},
+        "/api/ai/sessions/{session_id}": {"get", "patch", "delete"},
+        "/api/ai/sessions/{session_id}/messages": {"post"},
         "/api/auth/register": {"post"},
         "/api/auth/login": {"post"},
         "/api/search": {"get"},

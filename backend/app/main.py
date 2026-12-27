@@ -12,12 +12,12 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Literal
+from typing import Any, Dict, List, Literal, Optional
 from urllib.parse import quote, urlparse
 
 import httpx
 import psycopg
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
@@ -128,6 +128,19 @@ class GeminiChatMessage(BaseModel):
 
 class GeminiChatRequest(BaseModel):
     messages: List[GeminiChatMessage] = Field(..., min_length=1, max_length=12)
+
+
+class AiChatSessionCreate(BaseModel):
+    title: str = Field(default="محادثة جديدة", min_length=1, max_length=160)
+
+
+class AiChatSessionUpdate(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=160)
+    archived: Optional[bool] = None
+
+
+class AiChatMessageCreate(BaseModel):
+    content: str = Field(..., min_length=1, max_length=6000)
 
 
 class PasswordResetRequest(BaseModel):
@@ -2511,65 +2524,278 @@ def index() -> FileResponse:
     return FileResponse(FRONTEND_DIST / "index.html")
 
 
-@app.post("/api/ai/chat")
-async def gemini_research_chat(
-    payload: GeminiChatRequest,
+def _ai_chat_session_dict(row: Any) -> Dict[str, Any]:
+    item = dict(row)
+    item["archived"] = bool(item.get("archived", False))
+    return item
+
+
+@app.get("/api/ai/sessions")
+def list_ai_chat_sessions(
+    search: Optional[str] = Query(default=None, max_length=160),
+    include_archived: bool = False,
     current_user: Dict[str, Any] = Depends(get_current_user),
-) -> Dict[str, str]:
-    """Send a bounded, authenticated research chat request to Gemini."""
+) -> List[Dict[str, Any]]:
+    clauses = ["user_id = ?"]
+    params: List[Any] = [current_user["id"]]
+    if not include_archived:
+        clauses.append("archived = FALSE")
+    if search and search.strip():
+        clauses.append("LOWER(title) LIKE LOWER(?)")
+        params.append(f"%{search.strip()}%")
+    with get_connection() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT id, title, summary, archived, created_at, updated_at
+            FROM ai_chat_sessions
+            WHERE {" AND ".join(clauses)}
+            ORDER BY updated_at DESC, id DESC
+            """,
+            tuple(params),
+        ).fetchall()
+    return [_ai_chat_session_dict(row) for row in rows]
+
+
+@app.post("/api/ai/sessions", status_code=201)
+def create_ai_chat_session(
+    payload: AiChatSessionCreate,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    with get_connection() as conn:
+        session_id = insert_and_get_id(
+            conn,
+            "INSERT INTO ai_chat_sessions (user_id, title) VALUES (?, ?)",
+            (current_user["id"], payload.title.strip() or "محادثة جديدة"),
+        )
+        row = conn.execute(
+            "SELECT id, title, summary, archived, created_at, updated_at FROM ai_chat_sessions WHERE id = ? AND user_id = ?",
+            (session_id, current_user["id"]),
+        ).fetchone()
+    return _ai_chat_session_dict(row)
+
+
+@app.get("/api/ai/sessions/{session_id}")
+def get_ai_chat_session(
+    session_id: int,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    with get_connection() as conn:
+        session = conn.execute(
+            """
+            SELECT id, title, summary, summary_through_message_id, archived, created_at, updated_at
+            FROM ai_chat_sessions WHERE id = ? AND user_id = ?
+            """,
+            (session_id, current_user["id"]),
+        ).fetchone()
+        if not session:
+            raise HTTPException(status_code=404, detail="Chat session not found")
+        rows = conn.execute(
+            """
+            SELECT id, role, content, created_at
+            FROM ai_chat_messages
+            WHERE session_id = ? AND user_id = ?
+            ORDER BY id
+            """,
+            (session_id, current_user["id"]),
+        ).fetchall()
+    return {"session": _ai_chat_session_dict(session), "messages": [dict(row) for row in rows]}
+
+
+@app.patch("/api/ai/sessions/{session_id}")
+def update_ai_chat_session(
+    session_id: int,
+    payload: AiChatSessionUpdate,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    updates = []
+    params: List[Any] = []
+    if payload.title is not None:
+        title = payload.title.strip()
+        if not title:
+            raise HTTPException(status_code=422, detail="Conversation title cannot be empty")
+        updates.append("title = ?")
+        params.append(title)
+    if payload.archived is not None:
+        updates.append("archived = ?")
+        params.append(payload.archived)
+    if not updates:
+        raise HTTPException(status_code=422, detail="No conversation fields were provided")
+    updates.append("updated_at = CURRENT_TIMESTAMP")
+    params.extend([session_id, current_user["id"]])
+    with get_connection() as conn:
+        conn.execute(
+            f"UPDATE ai_chat_sessions SET {', '.join(updates)} WHERE id = ? AND user_id = ?",
+            tuple(params),
+        )
+        row = conn.execute(
+            """
+            SELECT id, title, summary, archived, created_at, updated_at
+            FROM ai_chat_sessions WHERE id = ? AND user_id = ?
+            """,
+            (session_id, current_user["id"]),
+        ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Chat session not found")
+    return _ai_chat_session_dict(row)
+
+
+@app.delete("/api/ai/sessions/{session_id}", status_code=204)
+def delete_ai_chat_session(
+    session_id: int,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> None:
+    with get_connection() as conn:
+        owned = conn.execute(
+            "SELECT id FROM ai_chat_sessions WHERE id = ? AND user_id = ?",
+            (session_id, current_user["id"]),
+        ).fetchone()
+        if not owned:
+            raise HTTPException(status_code=404, detail="Chat session not found")
+        conn.execute(
+            "DELETE FROM ai_chat_messages WHERE session_id = ? AND user_id = ?",
+            (session_id, current_user["id"]),
+        )
+        conn.execute(
+            "DELETE FROM ai_chat_sessions WHERE id = ? AND user_id = ?",
+            (session_id, current_user["id"]),
+        )
+    return None
+
+
+async def _gemini_generate(api_key: str, model: str, contents: List[Dict[str, Any]],
+                           system_instruction: str, max_output_tokens: int = 1200) -> str:
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    request_body = {
+        "systemInstruction": {"parts": [{"text": system_instruction}]},
+        "contents": contents,
+        "generationConfig": {"temperature": 0.4, "maxOutputTokens": max_output_tokens},
+    }
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        response = await client.post(
+            url,
+            headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+            json=request_body,
+        )
+    response.raise_for_status()
+    data = response.json()
+    answer = "".join(
+        part.get("text", "")
+        for candidate in data.get("candidates", [])
+        for part in candidate.get("content", {}).get("parts", [])
+        if isinstance(part, dict)
+    ).strip()
+    if not answer:
+        raise ValueError("Gemini returned an empty response")
+    return answer
+
+
+async def _refresh_ai_chat_summary(
+    api_key: str,
+    model: str,
+    summary: str,
+    pending_rows: List[Dict[str, Any]],
+    session_id: int,
+    user_id: int,
+) -> None:
+    """Refresh cumulative chat memory after the user-facing answer has been returned."""
+    transcript = "\n".join(
+        f'{row["role"]}: {row["content"]}' for row in pending_rows
+    )
+    summary_prompt = (
+        "حدّث الذاكرة التراكمية للمحادثة البحثية. احتفظ فقط بالمعلومات المفيدة لاستمرار العمل: "
+        "موضوع البحث، الفرضيات، القرارات، التعريفات التشغيلية، النتائج، الاعتراضات، "
+        "التصحيحات، القيود، والأسئلة غير المحسومة. ميّز بوضوح بين حقيقة موثقة وفرضية "
+        "واستنتاج ورأي. لا تحوّل ادعاء المستخدم أو المساعد إلى حقيقة لمجرد وروده. "
+        "احذف التكرار، واحتفظ بالتصحيحات الأحدث مع الإشارة إلى الخطأ السابق عند أهميته. "
+        "اكتب ملخصاً عربياً موجزاً منظماً، ولا تجب عن موضوع البحث.\n\n"
+        f"الملخص السابق:\n{summary or 'لا يوجد'}\n\nالرسائل الجديدة:\n{transcript}"
+    )
+    try:
+        updated_summary = await _gemini_generate(
+            api_key, model,
+            [{"role": "user", "parts": [{"text": summary_prompt}]}],
+            "أنت محرر ذاكرة بحثية. أنشئ ملخصاً أميناً لا يختلق معلومات.",
+            max_output_tokens=1000,
+        )
+        with get_connection() as conn:
+            conn.execute(
+                """
+                UPDATE ai_chat_sessions
+                SET summary = ?, summary_through_message_id = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND user_id = ? AND summary_through_message_id < ?
+                """,
+                (updated_summary, pending_rows[-1]["id"], session_id, user_id, pending_rows[-1]["id"]),
+            )
+    except Exception as exc:
+        logger.warning("AI chat memory refresh skipped: %s", type(exc).__name__)
+
+
+@app.post("/api/ai/sessions/{session_id}/messages")
+async def send_ai_chat_message(
+    session_id: int,
+    payload: AiChatMessageCreate,
+    background_tasks: BackgroundTasks,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Persist a message, send only the rolling summary and recent turns, and refresh memory periodically."""
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise HTTPException(status_code=503, detail="AI assistant is not configured")
+    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+    user_id = current_user["id"]
 
-    total_chars = sum(len(message.content) for message in payload.messages)
-    if total_chars > 16000:
-        raise HTTPException(status_code=413, detail="Conversation is too long")
+    with get_connection() as conn:
+        session = conn.execute(
+            """
+            SELECT id, title, summary, summary_through_message_id
+            FROM ai_chat_sessions WHERE id = ? AND user_id = ?
+            """,
+            (session_id, user_id),
+        ).fetchone()
+        if not session:
+            raise HTTPException(status_code=404, detail="Chat session not found")
+        message_id = insert_and_get_id(
+            conn,
+            "INSERT INTO ai_chat_messages (session_id, user_id, role, content) VALUES (?, ?, 'user', ?)",
+            (session_id, user_id, payload.content.strip()),
+        )
+        title = session["title"]
+        if title == "محادثة جديدة":
+            title = payload.content.strip().replace("\n", " ")[:72] or "محادثة جديدة"
+        conn.execute(
+            "UPDATE ai_chat_sessions SET title = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
+            (title, session_id, user_id),
+        )
+        recent_rows = conn.execute(
+            """
+            SELECT role, content FROM ai_chat_messages
+            WHERE session_id = ? AND user_id = ?
+            ORDER BY id DESC LIMIT 12
+            """,
+            (session_id, user_id),
+        ).fetchall()
+        recent_messages = list(reversed(recent_rows))
+        summary = session["summary"] or ""
 
-    contents = [
-        {
-            "role": "model" if message.role == "assistant" else "user",
-            "parts": [{"text": message.content}],
-        }
-        for message in payload.messages
-    ]
-    model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash"
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-    request_body = {
-        "systemInstruction": {
-            "parts": [{
-                "text": (
-                    "أنت مساعد بحث علمي داخل Research OS. أجب بالعربية افتراضياً، "
-                    "وبمنهج نقدي دقيق. ميّز بين الحقائق والفرضيات والاستنتاجات، "
-                    "ولا تختلق مصادر أو نتائج. عند طلب المراجع، لا تذكر مرجعاً "
-                    "إلا إذا كنت واثقاً من وجوده، وصرّح بحدود التحقق. "
-                    "لا تدّعِ أنك أجريت بحثاً تجريبياً أو تحققت من مصدر لم تفعل."
-                )
-            }]
-        },
-        "contents": contents,
-        "generationConfig": {"temperature": 0.4, "maxOutputTokens": 1200},
-    }
+    contents: List[Dict[str, Any]] = []
+    for row in recent_messages:
+        role = "model" if row["role"] == "assistant" else "user"
+        content = row["content"]
+        if contents and contents[-1]["role"] == role:
+            contents[-1]["parts"][0]["text"] += "\n\n" + content
+        else:
+            contents.append({"role": role, "parts": [{"text": content}]})
+    system_instruction = (
+        "أنت مساعد بحث علمي داخل Research OS. أجب بالعربية افتراضياً وبمنهج نقدي دقيق. "
+        "ميّز بين الحقائق والفرضيات والاستنتاجات، ولا تختلق مصادر أو نتائج. "
+        "لا تدّعِ إجراء بحث أو تحقق لم تنفذه. "
+        "الملخص التالي ذاكرة سياقية للمحادثة السابقة، وليس مصدراً للحقيقة؛ "
+        "تحقق من ادعاءاته عند الحاجة وصحح أي خطأ يظهر في الحوار.\n\n"
+        "الملخص التراكمي للمحادثة:\n" + (summary or "لا يوجد ملخص سابق.")
+    )
 
     try:
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            response = await client.post(
-                url,
-                headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-                json=request_body,
-            )
-        response.raise_for_status()
-        data = response.json()
-        answer = "".join(
-            part.get("text", "")
-            for candidate in data.get("candidates", [])
-            for part in candidate.get("content", {}).get("parts", [])
-            if isinstance(part, dict)
-        ).strip()
-        if not answer:
-            raise HTTPException(status_code=502, detail="AI provider returned an empty response")
-        return {"answer": answer, "model": data.get("modelVersion", model)}
-    except HTTPException:
-        raise
+        answer = await _gemini_generate(api_key, model, contents, system_instruction)
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
         logger.warning("Gemini API request failed with HTTP %s", status)
@@ -2581,8 +2807,80 @@ async def gemini_research_chat(
     except (httpx.TimeoutException, httpx.RequestError) as exc:
         logger.warning("Gemini API connection failed: %s", type(exc).__name__)
         raise HTTPException(status_code=504, detail="AI provider timed out; try again") from exc
-    except (ValueError, KeyError, TypeError) as exc:
+    except ValueError as exc:
         logger.exception("Gemini API returned an invalid response")
+        raise HTTPException(status_code=502, detail="AI provider returned an invalid response") from exc
+
+    with get_connection() as conn:
+        assistant_message_id = insert_and_get_id(
+            conn,
+            "INSERT INTO ai_chat_messages (session_id, user_id, role, content) VALUES (?, ?, 'assistant', ?)",
+            (session_id, user_id, answer),
+        )
+        conn.execute(
+            "UPDATE ai_chat_sessions SET updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
+            (session_id, user_id),
+        )
+        pending_rows = [dict(row) for row in conn.execute(
+            """
+            SELECT id, role, content FROM ai_chat_messages
+            WHERE session_id = ? AND user_id = ? AND id > ?
+            ORDER BY id LIMIT 8
+            """,
+            (session_id, user_id, session["summary_through_message_id"]),
+        ).fetchall()]
+
+    # Compact memory after the response is returned; summarization must not delay the answer.
+    if len(pending_rows) >= 8:
+        background_tasks.add_task(
+            _refresh_ai_chat_summary, api_key, model, summary,
+            pending_rows, session_id, user_id,
+        )
+
+    return {
+        "answer": answer,
+        "model": model,
+        "message_id": assistant_message_id,
+        "session_id": session_id,
+    }
+
+
+@app.post("/api/ai/chat")
+async def gemini_research_chat(
+    payload: GeminiChatRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, str]:
+    """Backward-compatible bounded chat endpoint for older clients."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(status_code=503, detail="AI assistant is not configured")
+    if sum(len(message.content) for message in payload.messages) > 16000:
+        raise HTTPException(status_code=413, detail="Conversation is too long")
+
+    contents = [
+        {"role": "model" if message.role == "assistant" else "user",
+         "parts": [{"text": message.content}]}
+        for message in payload.messages
+    ]
+    model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash"
+    system_instruction = (
+        "أنت مساعد بحث علمي داخل Research OS. أجب بالعربية افتراضياً، "
+        "وبمنهج نقدي دقيق. ميّز بين الحقائق والفرضيات والاستنتاجات، "
+        "ولا تختلق مصادر أو نتائج. لا تدّعِ أنك أجريت بحثاً أو تحققت من مصدر لم تفعل."
+    )
+    try:
+        answer = await _gemini_generate(api_key, model, contents, system_instruction)
+        return {"answer": answer, "model": model}
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        if status == 429:
+            raise HTTPException(status_code=429, detail="AI usage limit reached; try again later") from exc
+        if status in {401, 403, 404}:
+            raise HTTPException(status_code=502, detail="Gemini rejected the configured key or model") from exc
+        raise HTTPException(status_code=502, detail="AI provider is temporarily unavailable") from exc
+    except (httpx.TimeoutException, httpx.RequestError) as exc:
+        raise HTTPException(status_code=504, detail="AI provider timed out; try again") from exc
+    except ValueError as exc:
         raise HTTPException(status_code=502, detail="AI provider returned an invalid response") from exc
 
 

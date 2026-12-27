@@ -98,6 +98,12 @@ def test_worker_lease_retry_and_completion_are_auditable():
     assert final.status_code == 200
     assert final.json()["status"] == "succeeded"
     assert final.json()["result"]["critique"].startswith("توجد فرضية")
+    history = client.get(f"/api/agent-tasks/{task_id}/events", headers=headers)
+    assert history.status_code == 200
+    assert [event["event_type"] for event in history.json()] == [
+        "created", "claimed", "retry_scheduled", "claimed", "succeeded"
+    ]
+    assert "worker_id" not in history.json()[1]["metadata"]
     with agent_platform.get_connection() as conn:
         events = conn.execute(
             "SELECT event_type FROM agent_task_events WHERE task_id = ? ORDER BY id",

@@ -19,7 +19,7 @@ This workflow gives Research OS a small, scheduled maintenance cycle while its o
 5. Frontend unit tests.
 6. Frontend production build.
 7. Git whitespace/error check.
-7. A Markdown maintenance report and separate JSON/Markdown SIEL gap-audit reports, retained as workflow artifacts for 30 days.
+8. A Markdown maintenance report and separate JSON/Markdown SIEL gap-audit reports, retained as workflow artifacts for 30 days.
 
 The report is uploaded as a workflow artifact and also written to the GitHub Actions run summary.
 

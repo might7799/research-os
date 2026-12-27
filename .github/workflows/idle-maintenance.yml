@@ -1,0 +1,131 @@
+name: Research OS Idle Maintenance
+
+on:
+  schedule:
+    # Daily at 02:43 UTC (05:43 Baghdad time).
+    - cron: "43 2 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/idle-maintenance.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: research-os-idle-maintenance
+  cancel-in-progress: false
+
+jobs:
+  maintenance-audit:
+    name: Safe daily maintenance audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APP_ENV: development
+      DATABASE_URL: sqlite:////tmp/research-os-maintenance.db
+      JWT_SECRET: ci-only-secret-key-at-least-32-bytes-long
+      PYTHONPATH: backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        id: python_setup
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        id: backend_deps
+        run: python -m pip install --upgrade pip && pip install -r backend/requirements.txt
+
+      - name: Run backend regression tests
+        id: backend_tests
+        run: pytest backend/tests -q
+
+      - name: Validate SIEL dataset and fingerprint
+        id: dataset
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          from app.evaluation_lab import load_cases, dataset_fingerprint
+          cases = load_cases()
+          print(f"case_count={len(cases)}")
+          print(f"sha256={dataset_fingerprint(cases)}")
+          PY
+
+      - name: Check Python dependency consistency
+        id: dependency_check
+        run: python -m pip check
+
+      - name: Set up Node.js
+        id: node_setup
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        id: frontend_deps
+        working-directory: frontend
+        run: npm ci
+
+      - name: Run frontend unit tests
+        id: frontend_tests
+        working-directory: frontend
+        run: npm test
+
+      - name: Build frontend
+        id: frontend_build
+        working-directory: frontend
+        run: npm run build
+
+      - name: Check patch whitespace
+        id: diff_check
+        run: git diff --check
+
+      - name: Write maintenance report
+        if: always()
+        env:
+          BACKEND_TESTS: ${{ steps.backend_tests.outcome }}
+          DATASET_CHECK: ${{ steps.dataset.outcome }}
+          DATASET_CASE_COUNT: ${{ steps.dataset.outputs.case_count }}
+          DATASET_SHA256: ${{ steps.dataset.outputs.sha256 }}
+          DEPENDENCY_CHECK: ${{ steps.dependency_check.outcome }}
+          FRONTEND_TESTS: ${{ steps.frontend_tests.outcome }}
+          FRONTEND_BUILD: ${{ steps.frontend_build.outcome }}
+          DIFF_CHECK: ${{ steps.diff_check.outcome }}
+        run: |
+          report="$RUNNER_TEMP/research-os-maintenance-report.md"
+          {
+            echo "# Research OS — Daily Maintenance Report"
+            echo
+            echo "- UTC time: $(date -u +'%Y-%m-%d %H:%M:%S')"
+            echo "- Commit: $GITHUB_SHA"
+            echo "- Branch: $GITHUB_REF_NAME"
+            echo "- Backend tests: $BACKEND_TESTS"
+            echo "- SIEL dataset integrity: $DATASET_CHECK"
+            echo "- SIEL cases: ${DATASET_CASE_COUNT:-unavailable}"
+            echo "- SIEL SHA-256: ${DATASET_SHA256:-unavailable}"
+            echo "- Python dependencies: $DEPENDENCY_CHECK"
+            echo "- Frontend tests: $FRONTEND_TESTS"
+            echo "- Frontend build: $FRONTEND_BUILD"
+            echo "- Git diff check: $DIFF_CHECK"
+            echo
+            echo "This is an automated technical integrity check, not a scientific validation or model-quality assessment."
+            echo "No model/API calls, production database access, deployment, or repository mutation are performed."
+          } > "$report"
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Store maintenance report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: research-os-maintenance-report-${{ github.run_number }}
+          path: ${{ runner.temp }}/research-os-maintenance-report.md
+          if-no-files-found: warn
+          retention-days: 30

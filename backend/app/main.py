@@ -516,10 +516,10 @@ class ClaimAnalysis(BaseModel):
     claim_text: str
     critic_status: Literal[
         "unsupported",
-        "weakly_supported",
-        "supported",
+        "uncertain",
+        "abstract_only",
+        "supporting_evidence_present",
         "conflicting",
-        "insufficient_evidence",
     ]
     supporting_evidence_ids: List[int] = Field(default_factory=list)
     contradicting_evidence_ids: List[int] = Field(default_factory=list)

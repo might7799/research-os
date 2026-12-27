@@ -536,7 +536,7 @@ export default function App() {
               </div>
               <div className="ai-sidebar-footer"><span>{session.user.username}</span><button type="button" onClick={() => { setActiveView('search'); setAiSidebarOpen(false); }}>العودة إلى مساحة البحث</button></div>
             </aside>
-            <main className="ai-main">
+            <div className="ai-main">
               <header className="ai-topbar"><button className="ai-menu-button" type="button" onClick={() => setAiSidebarOpen(true)} aria-label="فتح قائمة المحادثات">☰</button><div className="ai-current-title"><strong>{aiSessions.find((item) => item.id === activeAiSessionId)?.title || 'مساعد Research OS'}</strong><small>مساعد بحث علمي · Gemini</small></div><button className="ai-return-button" type="button" onClick={() => { setActiveView('search'); setError(''); }}>مساحة البحث</button></header>
               <div className="ai-notice">لا ترسل كلمات مرور أو بيانات شخصية أو مواد بحثية سرية. قد تستخدم Google مدخلات ومخرجات Gemini وفق شروط الخدمة.</div>
               <div className="ai-transcript" ref={aiTranscriptRef} aria-live="polite">
@@ -545,7 +545,7 @@ export default function App() {
               </div>
               <form className="ai-composer" onSubmit={sendAiMessage}><textarea value={aiInput} onChange={(event) => setAiInput(event.target.value)} maxLength={6000} rows={3} placeholder="اكتب سؤالك البحثي..." required disabled={aiSessionsLoading || !activeAiSessionId} /><div className="ai-composer-actions"><span>حتى 6000 حرف · استخدم زر الإرسال</span><button className="primary" type="submit" disabled={aiLoading || aiSessionsLoading || !activeAiSessionId || !aiInput.trim()}>{aiLoading ? 'جارٍ التفكير...' : 'إرسال ←'}</button></div></form>
               {error && <div className="alert ai-error">{error}</div>}
-            </main>
+            </div>
           </section>
         ) : (
           <section className="evidence-workspace">

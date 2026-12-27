@@ -53,7 +53,7 @@
     },
     "reviewers": {
       "type": "array",
-      "minItems": 2,
+      "minItems": 3,
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -61,7 +61,11 @@
           "reviewer_id",
           "role",
           "decision",
-          "rationale"
+          "rationale",
+          "ratings",
+          "clarity",
+          "answerability",
+          "comments"
         ],
         "properties": {
           "reviewer_id": {
@@ -97,9 +101,48 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "ratings": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "domain_fit",
+              "construct_coverage",
+              "anchor_adequacy"
+            ],
+            "properties": {
+              "domain_fit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              },
+              "construct_coverage": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              },
+              "anchor_adequacy": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 4
+              }
+            }
+          },
+          "clarity": {
+            "type": "boolean"
+          },
+          "answerability": {
+            "type": "boolean"
+          },
+          "comments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
-      }
+      },
+      "description": "At least three independent reviewers are required by the SIEL protocol."
     },
     "case_analysis": {
       "type": "object",
@@ -109,7 +152,9 @@
         "intended_skill",
         "assumptions",
         "ambiguities",
-        "scope_limits"
+        "scope_limits",
+        "difficulty_rationale",
+        "critical_failure_applicability"
       ],
       "properties": {
         "target_construct": {
@@ -133,6 +178,15 @@
           }
         },
         "scope_limits": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "difficulty_rationale": {
+          "type": "string"
+        },
+        "critical_failure_applicability": {
           "type": "array",
           "items": {
             "type": "string"
@@ -505,7 +559,8 @@
         "rationale",
         "unresolved_issues",
         "decided_by",
-        "decided_at"
+        "decided_at",
+        "disposition"
       ],
       "properties": {
         "outcome": {
@@ -536,6 +591,14 @@
             "null"
           ],
           "format": "date-time"
+        },
+        "disposition": {
+          "enum": [
+            "retain",
+            "revise",
+            "split",
+            "remove"
+          ]
         }
       }
     },

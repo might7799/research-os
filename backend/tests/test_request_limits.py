@@ -1,3 +1,5 @@
+import asyncio
+
 from app.request_limits import SensitiveRouteRateLimitMiddleware, SlidingWindowLimiter
 
 
@@ -38,35 +40,38 @@ def test_middleware_limits_only_configured_post_paths():
             await send({"type": "http.response.start", "status": 204, "headers": []})
             await send({"type": "http.response.body", "body": b""})
 
-    middleware = SensitiveRouteRateLimitMiddleware(Downstream())
-    middleware._RULES = ((middleware._RULES[0][0], 1, 60),)
+    async def scenario():
+        middleware = SensitiveRouteRateLimitMiddleware(Downstream())
+        middleware._RULES = ((middleware._RULES[0][0], 1, 60),)
 
-    async def invoke(path, method="POST"):
-        sent = []
+        async def invoke(path, method="POST"):
+            sent = []
 
-        async def receive():
-            return {"type": "http.request", "body": b"", "more_body": False}
+            async def receive():
+                return {"type": "http.request", "body": b"", "more_body": False}
 
-        async def send(message):
-            sent.append(message)
+            async def send(message):
+                sent.append(message)
 
-        await middleware(
-            {
-                "type": "http",
-                "method": method,
-                "path": path,
-                "client": ("192.0.2.10", 1234),
-            },
-            receive,
-            send,
-        )
-        return sent
+            await middleware(
+                {
+                    "type": "http",
+                    "method": method,
+                    "path": path,
+                    "client": ("192.0.2.10", 1234),
+                },
+                receive,
+                send,
+            )
+            return sent
 
-    first = await invoke("/api/auth/login")
-    second = await invoke("/api/auth/login")
-    unrelated = await invoke("/api/health")
+        first = await invoke("/api/auth/login")
+        second = await invoke("/api/auth/login")
+        unrelated = await invoke("/api/health")
 
-    assert first[0]["status"] == 204
-    assert second[0]["status"] == 429
-    assert dict(second[0]["headers"])[b"retry-after"] == b"900"
-    assert unrelated[0]["status"] == 204
+        assert first[0]["status"] == 204
+        assert second[0]["status"] == 429
+        assert dict(second[0]["headers"])[b"retry-after"] == b"60"
+        assert unrelated[0]["status"] == 204
+
+    asyncio.run(scenario())

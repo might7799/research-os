@@ -75,10 +75,10 @@ class SensitiveRouteRateLimitMiddleware:
             await self.app(scope, receive, send)
             return
 
-        _, limit, window_seconds = rule
+        route_pattern, limit, window_seconds = rule
         client = scope.get("client")
         client_ip = client[0] if client and client[0] else "unknown"
-        allowed, retry_after = self.limiter.check(f"{path}:{client_ip}", limit, window_seconds)
+        allowed, retry_after = self.limiter.check(f"{route_pattern.pattern}:{client_ip}", limit, window_seconds)
         if not allowed:
             body = json.dumps(
                 {"detail": "Too many requests. Please try again later."}

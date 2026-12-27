@@ -51,6 +51,7 @@ export default function App() {
   const [aiLoading, setAiLoading] = useState(false);
   const [error, setError] = useState('');
   const [evaluationCases, setEvaluationCases] = useState([]);
+  const [evaluationDatasetFingerprint, setEvaluationDatasetFingerprint] = useState('');
   const [evaluationCategory, setEvaluationCategory] = useState('all');
   const [evaluationSelectedCaseId, setEvaluationSelectedCaseId] = useState('');
   const [evaluationProvider, setEvaluationProvider] = useState('research_os');
@@ -59,7 +60,7 @@ export default function App() {
   const [evaluationPromptVersion, setEvaluationPromptVersion] = useState('research-os-prompt-v1');
   const [evaluationResponse, setEvaluationResponse] = useState('');
   const [evaluationScores, setEvaluationScores] = useState({
-    scientific_accuracy: 3, reasoning: 3, methodological_rigor: 3, uncertainty: 3, integrity: 3,
+    scientific_accuracy: null, reasoning: null, methodological_rigor: null, uncertainty: null, integrity: null,
   });
   const [evaluationCriticalFailures, setEvaluationCriticalFailures] = useState('');
   const [evaluationResults, setEvaluationResults] = useState(() => {
@@ -216,6 +217,7 @@ export default function App() {
       .then((data) => {
         if (cancelled) return;
         setEvaluationCases(data.cases || []);
+        setEvaluationDatasetFingerprint(data.fingerprint_sha256 || '');
         setEvaluationSelectedCaseId(data.cases?.[0]?.case_id || '');
       })
       .catch((err) => {
@@ -508,7 +510,7 @@ export default function App() {
   };
 
   const saveEvaluationResult = () => {
-    if (!activeEvaluationCase || !evaluationResponse.trim() || !evaluationModel.trim() || !evaluationModelVersion.trim()) {
+    if (!activeEvaluationCase || !evaluationResponse.trim() || !evaluationModel.trim() || !evaluationModelVersion.trim() || Object.values(evaluationScores).some((value) => value === null || value === '')) {
       setEvaluationError('أكمل إجابة النموذج واسم النموذج وإصداره قبل الحفظ.');
       return;
     }
@@ -520,7 +522,8 @@ export default function App() {
       prompt_version: evaluationPromptVersion.trim() || 'unspecified',
       run_id: 'manual-' + Date.now(),
       timestamp_utc: new Date().toISOString(),
-      config: { execution: 'manual-copy-paste', dataset_id: 'research-os-siel-v1' },
+      config: { execution: 'manual-copy-paste', dataset_id: 'research-os-siel-v1', dataset_fingerprint_sha256: evaluationDatasetFingerprint },
+      dataset_fingerprint_sha256: evaluationDatasetFingerprint,
       response: evaluationResponse.trim(),
       scores: { ...evaluationScores },
       critical_failures: evaluationCriticalFailures.trim()
@@ -687,7 +690,7 @@ export default function App() {
                       ['methodological_rigor', 'الصرامة المنهجية'],
                       ['uncertainty', 'معايرة عدم اليقين'],
                       ['integrity', 'النزاهة العلمية'],
-                    ].map(([key, label]) => <label key={key}>{label}<select value={evaluationScores[key]} onChange={(event) => setEvaluationScores((previous) => ({ ...previous, [key]: Number(event.target.value) }))}>{[0,1,2,3,4].map((score) => <option key={score} value={score}>{score}</option>)}</select></label>)}
+                    ].map(([key, label]) => <label key={key}>{label}<select value={evaluationScores[key] ?? ''} onChange={(event) => setEvaluationScores((previous) => ({ ...previous, [key]: event.target.value === '' ? null : Number(event.target.value) }))}><option value="">اختر</option>{[0,1,2,3,4].map((score) => <option key={score} value={score}>{score}</option>)}</select></label>)}
                   </div>
                   <label className="evaluation-field">إخفاقات حرجة (اختلاق مرجع، بيانات، سببية غير مسندة، إخفاء قيد جوهري...)
                     <textarea rows={2} value={evaluationCriticalFailures} onChange={(event) => setEvaluationCriticalFailures(event.target.value)} placeholder="اتركه فارغاً إذا لم ترصد إخفاقاً حرجاً. اكتب كل إخفاق في سطر." />

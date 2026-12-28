@@ -57,9 +57,12 @@ def verify_excerpt(excerpt: str, source_text: str) -> dict[str, Any]:
         normalized_excerpt, _ = _collapse_whitespace_with_offsets(excerpt)
         if not normalized_excerpt:
             raise ValueError("Evidence excerpt must not be empty")
-        positions = [m.start() for m in re.finditer(
-            rf"(?={re.escape(normalized_excerpt)})", normalized_source
-        )]
+        if len(normalized_excerpt) > len(normalized_source):
+            positions = []
+        else:
+            positions = [m.start() for m in re.finditer(
+                rf"(?={re.escape(normalized_excerpt)})", normalized_source
+            )]
         if len(positions) > 1:
             status, start, end, match_type = "ambiguous", None, None, "whitespace_normalized"
         elif len(positions) == 1:

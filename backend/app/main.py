@@ -29,7 +29,7 @@ from app.agent_reviews import create_review_decision, list_review_runs
 from app.collaboration_room import build_collaboration_room
 from app.agent_platform import (
     AgentTaskError, IdempotencyConflict, cancel_task, create_task, get_task,
-    list_agents, list_task_events, list_tasks, seed_default_agents,
+    append_collaboration_message, record_collaboration_handoff,\n    list_agents, list_task_events, list_tasks, seed_default_agents,
 )
 from app.auth import generate_api_token, hash_password, verify_password
 from app.config import APP_ENV, DATABASE_URL, PRODUCTION_ENVS, PUBLIC_APP_URL
@@ -173,6 +173,15 @@ class AgentTaskCreate(BaseModel):
     task_type: str = Field(default="general_research", min_length=1, max_length=80)
     objective: str = Field(..., min_length=1, max_length=4000)
     context: Dict[str, Any] = Field(default_factory=dict)
+    idempotency_key: Optional[str] = Field(default=None, min_length=1, max_length=128)
+
+
+class CollaborationMessageCreate(BaseModel):
+    content: str = Field(..., min_length=1, max_length=6000)
+
+
+class CollaborationHandoffCreate(BaseModel):
+    objective: str = Field(..., min_length=1, max_length=4000)
     idempotency_key: Optional[str] = Field(default=None, min_length=1, max_length=128)
 
 
@@ -3168,6 +3177,58 @@ def get_agent_task_collaboration_room(
     if events is None or reviews is None:
         raise HTTPException(status_code=404, detail="Task not found")
     return build_collaboration_room(task, events, reviews)
+
+
+@app.post("/api/agent-tasks/{task_id}/messages", status_code=201)
+def add_agent_task_collaboration_message(
+    task_id: str,
+    payload: CollaborationMessageCreate,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    try:
+        message = append_collaboration_message(
+            current_user["id"], task_id, payload.content
+        )
+    except AgentTaskError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if message is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return message
+
+
+@app.post("/api/agent-tasks/{task_id}/handoff", status_code=202)
+def handoff_agent_task_collaboration(
+    task_id: str,
+    payload: CollaborationHandoffCreate,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    parent = get_task(current_user["id"], task_id)
+    if not parent:
+        raise HTTPException(status_code=404, detail="Task not found")
+    try:
+        child = create_task(
+            user_id=current_user["id"],
+            agent_id=parent["agent_id"],
+            task_type=parent["task_type"],
+            objective=payload.objective,
+            context={
+                "parent_task_id": task_id,
+                "handoff_from": "collaboration_room",
+                "parent_task_type": parent["task_type"],
+            },
+            idempotency_key=payload.idempotency_key,
+        )
+    except IdempotencyConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except AgentTaskError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not record_collaboration_handoff(
+        current_user["id"], task_id, child["id"], payload.objective
+    ):
+        raise HTTPException(status_code=409, detail="Could not record task handoff")
+    return {"parent_task_id": task_id, "task": child,
+            "handoff_status": "queued_not_executed",
+            "worker_execution": "not_confirmed"}
 
 
 @app.post("/api/auth/register", status_code=201)

@@ -32,7 +32,12 @@ export default function AttachmentPicker({ token, scopeType = 'general', scopeId
     }
   };
 
-  useEffect(() => { load(); }, [token, scopeType, scopeId]);
+  useEffect(() => {
+    Object.values(previewUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
+    previewUrlsRef.current = {};
+    setPreviews({});
+    load();
+  }, [token, scopeType, scopeId]);
   useEffect(() => () => {
     Object.values(previewUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
   }, []);
@@ -150,6 +155,15 @@ export default function AttachmentPicker({ token, scopeType = 'general', scopeId
         const data = await response.json();
         throw new Error(data.detail || 'تعذر حذف الملف');
       }
+      if (previewUrlsRef.current[id]) {
+        URL.revokeObjectURL(previewUrlsRef.current[id]);
+        delete previewUrlsRef.current[id];
+      }
+      setPreviews((previous) => {
+        const next = { ...previous };
+        delete next[id];
+        return next;
+      });
       setItems((previous) => previous.filter((item) => item.id !== id));
     } catch (err) {
       setError(err.message || 'تعذر حذف الملف');

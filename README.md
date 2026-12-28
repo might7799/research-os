@@ -40,7 +40,7 @@ DATABASE_URL=sqlite:////workspaces/research-os/backend/data/research_os.db
 JWT_SECRET=<generate-a-random-key-of-at-least-32-bytes>
 JWT_ALGORITHM=HS256
 ```
-يُستخدم SQLite للتطوير والاختبارات المعزولة فقط. في الإنتاج، اضبط `APP_ENV=production` ووفّر `DATABASE_URL` لـ PostgreSQL و`JWT_SECRET` قويًا من متغيرات بيئة المنصة. يتوقف التطبيق عند غياب الإعدادات أو فشل الاتصال، ولا ينفّذ تغييرات المخطط تلقائيًا.
+يُستخدم SQLite للتطوير والاختبارات المعزولة فقط. في الإنتاج، اضبط `APP_ENV=production` ووفّر `DATABASE_URL` لـ PostgreSQL و`JWT_SECRET` قويًا من متغيرات بيئة المنصة. يتوقف التطبيق عند غياب الإعدادات أو فشل الاتصال، في الإنتاج، ينفّذ التطبيق فحصاً تمهيدياً غير هدّام لمخطط PostgreSQL عند بدء التشغيل افتراضياً (`RESEARCH_OS_AUTO_MIGRATE_POSTGRES=1` أو عدم ضبط المتغير). ينشئ الجداول والفهارس الناقصة فقط، ويوقف العملية إذا اكتشف مخططاً قائماً غير مكتمل أو جداول Research OS في مخطط آخر. لتعطيل هذا الفحص اضبط `RESEARCH_OS_AUTO_MIGRATE_POSTGRES=0` بعد التأكد من أن المخطط مكتمل.
 
 لـ PostgreSQL استخدم قيمة مثل:
 ```env
@@ -57,7 +57,7 @@ pytest backend/tests -q
 ## تشغيل Docker
 ```bash
 docker build -t research-os .
-docker run -p 8000:10000 research-os
+docker run -p 8000:3000 research-os
 ```
 
 ## النشر على Render

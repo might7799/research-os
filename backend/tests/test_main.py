@@ -3389,6 +3389,21 @@ def test_evidence_source_locator_is_validated_persisted_and_visible_in_assessmen
     })
     assert invalid.status_code == 422
 
+    blank_locator = client.post("/api/evidence", headers=headers, json={
+        "source_title": "Blank locator", "source_id": "blank-locator", "excerpt": "Excerpt",
+        "evidence_type": "full_text", "source_section": "   ",
+        "source_location_status": "available", "workspace_id": workspace_id,
+    })
+    assert blank_locator.status_code == 422
+
+    invalid_timestamp = client.post("/api/evidence", headers=headers, json={
+        "source_title": "Invalid timestamp", "source_id": "invalid-time", "excerpt": "Excerpt",
+        "evidence_type": "full_text", "source_page_start": 2,
+        "source_location_status": "available", "source_location_method": "manual",
+        "source_location_recorded_at": "not-a-date", "workspace_id": workspace_id,
+    })
+    assert invalid_timestamp.status_code == 422
+
     response = client.post("/api/evidence", headers=headers, json={
         "source_title": "Located source", "doi": "10.1000/located", "excerpt": "Recorded passage",
         "evidence_type": "full_text", "relation": "supporting",

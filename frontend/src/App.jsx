@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import AttachmentPicker from './AttachmentPicker';
 import { calculateInterRaterAgreement, evaluationRecordKey, mergeEvaluationRecords, parseEvaluationJsonl } from './evaluationAgreement';
 
 const API_ROOT = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
@@ -569,6 +570,7 @@ export default function App() {
           </div>
           {activeView === 'search' && <button className="primary" onClick={exportCsv} disabled={!results.length}>تصدير النتائج</button>}
         </header>
+        {session?.token && <AttachmentPicker token={session.token} scopeType="general" title="مرفقات مساحة البحث" />}
 
         {activeView === 'search' ? (
           <>
@@ -576,7 +578,6 @@ export default function App() {
               <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ابحث عن موضوع علمي أو عنوان دراسة..." />
               <button onClick={fetchResults} disabled={loading}>{loading ? 'جارٍ البحث...' : 'البحث'}</button>
             </section>
-
             {error && <div className="alert">{error}</div>}
 
             <section className="results">
@@ -708,7 +709,22 @@ export default function App() {
                 {aiMessages.length ? aiMessages.map((message, index) => <article key={index} className={`ai-message ${message.role}`}><div className="ai-message-meta"><strong>{message.role === 'user' ? 'أنت' : 'السراج · المساعد البحثي'}</strong>{message.role === 'assistant' && <button type="button" onClick={() => copyAiMessage(message.content)}>نسخ</button>}</div><div className="ai-message-content">{message.content}</div></article>) : <div className="ai-empty-state"><strong>مرحباً بك في المساعد البحثي – Research OS</strong><p>أنا السراج، شريكك في التفكير العلمي. أساعدك على تحويل الأسئلة والأفكار إلى معرفة منظمة وتحليلات قابلة للفحص واستنتاجات تصمد أمام النقد.</p><div className="ai-welcome-principles"><p><strong>كيف أعمل؟</strong></p><ul><li>أفحص الفرضيات والادعاءات وأكشف مواطن القوة والضعف والتفسيرات البديلة.</li><li>أربط الأدلة بالادعاءات التي تدعمها أو تعارضها أو لا تحسمها.</li><li>أميّز بين الحقيقة المدعومة والفرضية والاستنتاج والرأي والمجهول.</li><li>أساعدك على بناء أسئلة وفرضيات وتصاميم بحثية قابلة للاختبار.</li><li>أراجع حججك نقدياً، ولا أختلق مصادر أو نتائج ولا أدّعي تحققاً لم أنفذه.</li></ul><p><strong>قاعدتنا:</strong> لا نبحث عن إجابة ترضينا، بل عن تفسير تدعمه الأدلة ويصمد أمام الاختبار والنقد.</p><p>ابدأ بفكرة أولية، أو سؤال بحثي، أو دراسة، أو مشكلة منهجية.</p></div></div>}
                 {aiLoading && <div className="ai-thinking"><span className="ai-thinking-dot" /> يُعدّ الإجابة...</div>}
               </div>
-              <form className="ai-composer" onSubmit={sendAiMessage}><textarea value={aiInput} onChange={(event) => setAiInput(event.target.value)} maxLength={6000} rows={3} placeholder="اكتب سؤالك البحثي..." required disabled={aiSessionsLoading || !activeAiSessionId} /><div className="ai-composer-actions"><span>حتى 6000 حرف · استخدم زر الإرسال</span><button className="primary" type="submit" disabled={aiLoading || aiSessionsLoading || !activeAiSessionId || !aiInput.trim()}>{aiLoading ? 'جارٍ التفكير...' : 'إرسال ←'}</button></div></form>
+              <form className="ai-composer" onSubmit={sendAiMessage}><textarea value={aiInput} onChange={(event) => setAiInput(event.target.value)} maxLength={6000} rows={3} placeholder="اكتب سؤالك البحثي..." required disabled={aiSessionsLoading || !activeAiSessionId} />{session?.token && activeAiSessionId && <AttachmentPicker token={session.token} scopeType="chat" scopeId={activeAiSessionId} title="مرفقات هذه المحادثة" onExtract={(result) => {
+                    const prefix = `\\n\\n[مقتطف مستخرج من الملف: ${result.filename}]\\n`;
+                    const available = Math.max(0, 6000 - aiInput.length - prefix.length);
+                    const insertedText = result.text.slice(0, available);
+                    if (!insertedText.length) {
+                      setError("مساحة الرسالة ممتلئة. أرسل الرسالة الحالية أولاً ثم أدرج النص المستخرج.");
+                      return 0;
+                    }
+                    setAiInput((previous) => previous + prefix + insertedText);
+                    if (insertedText.length < result.text.length || result.has_more) {
+                      setError("أُدرج جزء من الملف. أرسل هذه الرسالة ثم اضغط «إدراج الجزء التالي» لمتابعة النص.");
+                    } else if (result.source_truncated) {
+                      setError("وصل الاستخراج إلى حد 50000 حرف؛ بقية الملف لم تُستخرج في هذه العملية.");
+                    }
+                    return insertedText.length;
+                  }} />}<div className="ai-composer-actions"><span>حتى 6000 حرف · استخدم زر الإرسال</span><button className="primary" type="submit" disabled={aiLoading || aiSessionsLoading || !activeAiSessionId || !aiInput.trim()}>{aiLoading ? 'جارٍ التفكير...' : 'إرسال ←'}</button></div></form>
               {error && <div className="alert ai-error">{error}</div>}
             </div>
           </section>
@@ -727,6 +743,7 @@ export default function App() {
               <form className="evidence-form" onSubmit={createEvidence}>
                 <h2>إضافة دليل</h2>
                 <p className="form-context">المصدر: {evidenceForm.source.title}</p>
+                <AttachmentPicker token={session.token} scopeType="claim" scopeId={evidenceForm.claimId} title="ملفات مرتبطة بهذا الادعاء" />
                 <label>
                   نوع الدليل
                   <select value={evidenceForm.evidence_type} onChange={(e) => setEvidenceForm({ ...evidenceForm, evidence_type: e.target.value })}>

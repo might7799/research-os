@@ -333,3 +333,67 @@ h1 { margin: 8px 0 0; font-size: clamp(2rem, 3vw, 2.8rem); }
 .evaluation-score-card summary { cursor: pointer; font-weight: 650; }
 .evaluation-score-card ol { padding-inline-start: 24px; line-height: 1.8; }
 .evaluation-score-card li { margin: 4px 0; }
+
+
+/* Unified research attachments */
+.attachment-picker {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #dce8dc;
+  border-radius: 12px;
+  background: #fbfdfb;
+}
+.attachment-picker-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  color: #285c36;
+  font-size: .9rem;
+}
+.attachment-picker-heading span, .attachment-note {
+  color: #718574;
+  font-size: .76rem;
+}
+.attachment-input { display: none; }
+.attachment-select { justify-self: start; }
+.attachment-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.attachment-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: #eef5ed;
+  color: #294a31;
+  overflow-wrap: anywhere;
+}
+.attachment-list small { color: #758b77; margin-inline-start: 6px; }
+.attachment-remove { flex: 0 0 auto; border: 0; background: transparent; color: #a13d36; cursor: pointer; }
+.attachment-note { margin: 0; }
+.attachment-error { margin: 0; color: #a13d36; font-size: .82rem; }
+.ai-composer .attachment-picker { grid-column: 1 / -1; }
+
+.attachment-item-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
+.attachment-download { border: 0; background: transparent; color: #285c36; cursor: pointer; font-weight: 650; }
+.attachment-download:hover, .attachment-remove:hover { text-decoration: underline; }
+
+.attachment-extract { border: 0; background: transparent; color: #285c36; cursor: pointer; font-weight: 650; }
+.attachment-extract:disabled { opacity: .55; cursor: wait; }
+
+.attachment-preview-toggle { border: 0; background: transparent; color: #285c36; cursor: pointer; font-weight: 650; }
+.attachment-image-preview {
+  flex: 0 0 100%;
+  display: block;
+  margin-top: 8px;
+  max-width: min(100%, 420px);
+  max-height: 260px;
+  object-fit: contain;
+  border: 1px solid #dce8dc;
+  border-radius: 9px;
+  background: #fff;
+}

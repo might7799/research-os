@@ -109,6 +109,7 @@ def verify_database_connection() -> None:
         "SELECT id, display_name, role, description, instruction_version, enabled, max_attempts FROM agent_definitions LIMIT 0",
         "SELECT id, user_id, agent_id, task_type, objective, context_json, status, priority, attempt_count, max_attempts, budget_units, idempotency_key, lease_owner, lease_expires_at, result_json, error_code, created_at, updated_at, completed_at FROM agent_tasks LIMIT 0",
         "SELECT id, task_id, user_id, event_type, from_status, to_status, metadata_json, created_at FROM agent_task_events LIMIT 0",
+        "SELECT id, user_id, scope_type, scope_id, filename, mime_type, size_bytes, sha256, content, created_at FROM attachments LIMIT 0",
     )
     with get_connection() as conn:
         conn.execute("SELECT 1").fetchone()

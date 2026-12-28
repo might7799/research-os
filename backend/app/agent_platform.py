@@ -269,7 +269,8 @@ def heartbeat_task(task_id: str, worker_id: str, lease_seconds: int = 90) -> boo
             cursor = conn.execute(
                 """UPDATE agent_tasks SET lease_expires_at = CURRENT_TIMESTAMP + (? * INTERVAL '1 second'),
                           updated_at = CURRENT_TIMESTAMP
-                   WHERE id = ? AND status = 'running' AND lease_owner = ?""",
+                   WHERE id = ? AND status = 'running' AND lease_owner = ?
+                     AND lease_expires_at >= CURRENT_TIMESTAMP""",
                 (lease_seconds, task_id, worker_id),
             )
         else:
@@ -291,6 +292,7 @@ def finish_task(task_id: str, worker_id: str, result: dict) -> bool:
                       lease_owner = NULL, lease_expires_at = NULL,
                       updated_at = CURRENT_TIMESTAMP, completed_at = CURRENT_TIMESTAMP
                WHERE id = ? AND status = 'running' AND lease_owner = ?
+                     AND lease_expires_at >= CURRENT_TIMESTAMP
                RETURNING user_id""",
             (_json(result), task_id, worker_id),
         ).fetchone()
@@ -306,7 +308,8 @@ def fail_task(task_id: str, worker_id: str, error_code: str, retryable: bool = T
     with get_connection() as conn:
         row = conn.execute(
             """SELECT user_id, attempt_count, max_attempts FROM agent_tasks
-               WHERE id = ? AND status = 'running' AND lease_owner = ?""",
+               WHERE id = ? AND status = 'running' AND lease_owner = ?
+                 AND lease_expires_at >= CURRENT_TIMESTAMP""",
             (task_id, worker_id),
         ).fetchone()
         if not row:

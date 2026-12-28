@@ -13,8 +13,8 @@ Research OS stores user-owned attachments in the existing application database. 
 - Attachments are isolated by authenticated user and may be scoped to a chat, workspace, claim, evidence record, search, or the user's general research area.
 - Downloads are private and set `X-Content-Type-Options: nosniff`.
 - Users can list, download, and delete their own files.
-- An explicit `POST /api/attachments/{id}/extract` extracts selectable text locally from TXT, DOCX, and PDF files. Extraction is capped at 100 PDF pages and 50,000 characters; DOCX XML is parsed without writing files to disk.
-- The chat UI can insert extracted text into the SIRAJ composer, but the user must review and send the message manually. The chat message limit remains 6,000 characters, so only the available portion is inserted at a time.
+- An explicit `POST /api/attachments/{id}/extract` extracts selectable text locally from TXT, DOCX, and PDF files. Extraction is capped at 100 PDF pages and 50,000 characters, returned in 4,500-character chunks; DOCX XML is parsed without writing files to disk.
+- The chat UI can insert extracted text into the SIRAJ composer, but the user must review and send the message manually. The chat message limit remains 6,000 characters, so only the available portion is inserted at a time. The UI tracks insertion offsets so users can send the current message and continue with the next chunk.
 
 ## API
 

@@ -118,3 +118,11 @@ def test_authenticated_api_records_hash_only_and_enforces_ownership():
         json={"source_text": source_text},
     )
     assert denied.status_code == 404
+
+
+def test_repetitive_source_stops_after_detecting_ambiguity():
+    # A million-character repeated source must not accumulate every match offset.
+    result = verify_excerpt("aa", "a" * 500_000)
+    assert result["status"] == "ambiguous"
+    assert result["match_start"] is None
+    assert result["match_end"] is None

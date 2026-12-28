@@ -248,3 +248,62 @@ def test_process_task_enforces_budget_across_all_collaboration_passes():
     assert final.json()["status"] == "failed"
     assert final.json()["error_code"] == "task_budget_exhausted"
     assert final.json()["budget_units_used"] == 2
+
+
+
+def test_process_task_renews_lease_during_long_generation(monkeypatch):
+    from app import worker
+
+    suffix = uuid.uuid4().hex[:10]
+    registered = client.post(
+        "/api/auth/register",
+        json={
+            "username": f"heartbeat_{suffix}",
+            "email": f"{suffix}@example.com",
+            "password": "StrongPass123!",
+        },
+    )
+    assert registered.status_code == 201
+    headers = {"Authorization": f"Bearer {registered.json()['token']}"}
+    created = client.post(
+        "/api/agent-tasks",
+        headers=headers,
+        json={
+            "agent_id": "methodological_reviewer",
+            "task_type": "research_design",
+            "objective": "اختبر تجديد حجز العامل أثناء التنفيذ.",
+        },
+    )
+    assert created.status_code == 202
+    task_id = created.json()["id"]
+    task = agent_platform.claim_next_task(
+        "heartbeat-worker", lease_seconds=300,
+        task_types=tuple(sorted(agent_platform.SUPPORTED_TASK_TYPES)),
+    )
+    assert task["id"] == task_id
+
+    observed = []
+    real_heartbeat = worker.heartbeat_task
+
+    def track_heartbeat(task_id, worker_id, lease_seconds):
+        renewed = real_heartbeat(task_id, worker_id, lease_seconds)
+        observed.append(renewed)
+        return renewed
+
+    monkeypatch.setattr(worker, "heartbeat_task", track_heartbeat)
+    monkeypatch.setattr(worker, "LEASE_HEARTBEAT_INTERVAL_SECONDS", 0.01)
+
+    class SlowProvider:
+        async def generate(self, prompt, system_instruction, max_output_tokens=1200):
+            await asyncio.sleep(0.04)
+            return GenerationResult("مراجعة مكتملة", "fake", "unit-test", 10, 5, 15)
+
+    completed = asyncio.run(process_task(task, "heartbeat-worker", SlowProvider()))
+    assert completed is True
+    assert observed
+    assert all(observed)
+
+    final = client.get(f"/api/agent-tasks/{task_id}", headers=headers)
+    assert final.status_code == 200
+    assert final.json()["status"] == "succeeded"
+    assert final.json()["budget_units_used"] == 1

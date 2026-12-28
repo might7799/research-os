@@ -31,4 +31,4 @@ A successful result establishes only that the stored excerpt occurs uniquely in 
 
 The comparison is deterministic and case-sensitive. It does not normalize punctuation, diacritics, ligatures, OCR errors, or Arabic orthographic variants. OCR noise may therefore cause a false negative. Repeated occurrences are marked ambiguous rather than selecting one arbitrarily.
 
-The API is currently available to authenticated clients; a researcher-facing upload/paste interface and automatic extraction from attached PDFs are separate work items. No automatic source download or OCR is performed.
+The authenticated endpoint is exposed through a researcher-facing paste interface on linked evidence cards. Requests are limited to five verification attempts per client IP in a ten-minute window. The limiter is process-local, consistent with the current single-replica deployment; it must move to shared storage before horizontal scaling. Automatic extraction from attached PDFs and OCR are not implemented. No automatic source download is performed.

@@ -36,7 +36,7 @@ def test_duplicate_exact_and_overlapping_matches_are_ambiguous():
 def test_duplicate_whitespace_normalized_matches_are_ambiguous():
     result = verify_excerpt("same sentence", "same\n sentence; same sentence")
     assert result["status"] == "ambiguous"
-    assert result["match_type"] == "whitespace_normalized"
+    assert result["match_type"] == "multiple"
 
 
 def test_matching_is_case_and_punctuation_sensitive():

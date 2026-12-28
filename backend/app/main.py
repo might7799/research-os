@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 from fastapi.staticfiles import StaticFiles
 
 from app.attachments import create_attachments_router, ensure_sqlite_attachment_schema
-from app.agent_reviews import list_review_runs
+from app.agent_reviews import create_review_decision, list_review_runs
 from app.agent_platform import (
     AgentTaskError, IdempotencyConflict, cancel_task, create_task, get_task,
     list_agents, list_task_events, list_tasks, seed_default_agents,
@@ -163,6 +163,11 @@ class AgentTaskCreate(BaseModel):
     objective: str = Field(..., min_length=1, max_length=4000)
     context: Dict[str, Any] = Field(default_factory=dict)
     idempotency_key: Optional[str] = Field(default=None, min_length=1, max_length=128)
+
+
+class AgentReviewDecisionCreate(BaseModel):
+    decision: Literal["approve", "reject", "request_revision"]
+    rationale: str = Field(..., min_length=20, max_length=4000)
 
 
 class PasswordResetRequest(BaseModel):
@@ -3040,6 +3045,27 @@ def get_agent_task_reviews(
     if reviews is None:
         raise HTTPException(status_code=404, detail="Task not found")
     return reviews
+
+
+@app.post("/api/agent-tasks/{task_id}/reviews/{review_run_id}/decision", status_code=201)
+def submit_agent_review_decision(
+    task_id: str,
+    review_run_id: str,
+    payload: AgentReviewDecisionCreate,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    try:
+        decision = create_review_decision(
+            current_user["id"], task_id, review_run_id,
+            payload.decision, payload.rationale,
+        )
+    except ValueError as exc:
+        message = str(exc)
+        status_code = 409 if "completed review runs" in message or "Both reviewer checkpoints" in message else 422
+        raise HTTPException(status_code=status_code, detail=message) from exc
+    if decision is None:
+        raise HTTPException(status_code=404, detail="Review run not found")
+    return decision
 
 
 @app.post("/api/auth/register", status_code=201)

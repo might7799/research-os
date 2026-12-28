@@ -24,7 +24,7 @@ jobs:
       - name: Resolve dependencies and regenerate lockfile
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Apply non-breaking security fixes to the lockfile
-        run: npm audit fix --package-lock-only --ignore-scripts --no-fund
+        run: npm audit fix --ignore-scripts --no-fund
       - name: Verify clean locked installation
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Build frontend and run unit tests

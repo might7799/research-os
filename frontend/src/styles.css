@@ -377,3 +377,7 @@ h1 { margin: 8px 0 0; font-size: clamp(2rem, 3vw, 2.8rem); }
 .attachment-note { margin: 0; }
 .attachment-error { margin: 0; color: #a13d36; font-size: .82rem; }
 .ai-composer .attachment-picker { grid-column: 1 / -1; }
+
+.attachment-item-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
+.attachment-download { border: 0; background: transparent; color: #285c36; cursor: pointer; font-weight: 650; }
+.attachment-download:hover, .attachment-remove:hover { text-decoration: underline; }

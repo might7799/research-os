@@ -66,7 +66,7 @@ def _detect_type(data: bytes, filename: str) -> str:
             text = data.decode("utf-8-sig")
         except UnicodeDecodeError as exc:
             raise ValueError("Unsupported or unrecognized file type") from exc
-        if not text or sum(ord(ch) < 9 or 13 < ord(ch) < 32 for ch in text) > max(2, len(text) // 100):
+        if not text or "\\x00" in text or sum(ord(ch) < 9 or 13 < ord(ch) < 32 for ch in text) > max(2, len(text) // 100):
             raise ValueError("Unsupported binary file")
         detected = "text/plain"
 

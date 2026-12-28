@@ -8,7 +8,7 @@ from app.agent_reviews import create_review_decision, list_review_runs
 from app.collaboration_room import build_collaboration_room
 from app.providers.base import GenerationResult
 from app.request_limits import SensitiveRouteRateLimitMiddleware
-from app.worker import process_task
+from app.worker import run_worker
 from app.main import app
 
 client = TestClient(app)
@@ -31,8 +31,9 @@ def register_user(prefix):
 class FakeProvider:
     """Deterministic provider double: no network access and no model billing."""
 
-    def __init__(self):
+    def __init__(self, stop_event=None):
         self.calls = []
+        self.stop_event = stop_event
 
     async def generate(self, prompt, system_instruction, max_output_tokens=1200):
         self.calls.append({
@@ -43,6 +44,8 @@ class FakeProvider:
         role = "methodological" if "المراجع المنهجي" in system_instruction else (
             "adversarial" if "المراجع النقدي المضاد" in system_instruction else "synthesis"
         )
+        if self.stop_event is not None and len(self.calls) == 3:
+            self.stop_event.set()
         return GenerationResult(
             text=f"FAKE-{role}: نتيجة اختبارية لا تمثل حكماً علمياً.",
             provider="fake-provider",
@@ -112,24 +115,24 @@ def test_worker_fake_provider_completes_three_role_review_and_human_decision():
             "UPDATE agent_tasks SET priority = 2147483647 WHERE id = ?",
             (created.json()["id"],),
         )
-    task = agent_platform.claim_next_task(
-        "fake-e2e-worker",
-        lease_seconds=300,
-        task_types=tuple(sorted(agent_platform.SUPPORTED_TASK_TYPES)),
-    )
-    assert task and task["id"] == created.json()["id"]
-
-    provider = FakeProvider()
-    completed = asyncio.run(process_task(task, "fake-e2e-worker", provider))
-    assert completed is True
+    stop_event = asyncio.Event()
+    provider = FakeProvider(stop_event=stop_event)
+    # Exercise the real worker poll/claim/lease/process loop, not just the
+    # lower-level processor. The fake provider stops the loop after three calls.
+    asyncio.run(run_worker(
+        stop_event=stop_event,
+        provider=provider,
+        worker_id=f"fake-e2e-worker-{uuid.uuid4().hex[:8]}",
+    ))
     assert len(provider.calls) == 3
 
-    stored_task = client.get(f"/api/agent-tasks/{task['id']}", headers=owner)
+    task_id = created.json()["id"]
+    stored_task = client.get(f"/api/agent-tasks/{task_id}", headers=owner)
     assert stored_task.status_code == 200
     assert stored_task.json()["status"] == "succeeded"
     assert stored_task.json()["result"]["collaboration"]["provider_count"] == 1
 
-    review_runs = list_review_runs(task["user_id"], task["id"])
+    review_runs = list_review_runs(stored_task.json()["user_id"], task_id)
     assert len(review_runs) == 1
     review = review_runs[0]
     assert review["status"] == "completed"
@@ -141,16 +144,16 @@ def test_worker_fake_provider_completes_three_role_review_and_human_decision():
     assert review["arbitration"]["scientific_truth_assessment"] == "not_performed"
 
     decision = create_review_decision(
-        task["user_id"], task["id"], review["id"], "request_revision",
+        stored_task.json()["user_id"], task_id, review["id"], "request_revision",
         "قرار اختباري: يلزم إرفاق مصدر أولي قبل اعتماد أي استنتاج.",
     )
     assert decision["decision_scope"] == "review_workflow_only_not_scientific_validation"
 
-    events = agent_platform.list_task_events(task["user_id"], task["id"])
+    events = agent_platform.list_task_events(stored_task.json()["user_id"], task_id)
     room = build_collaboration_room(
-        client.get(f"/api/agent-tasks/{task['id']}", headers=owner).json(),
+        stored_task.json(),
         events,
-        list_review_runs(task["user_id"], task["id"]),
+        list_review_runs(stored_task.json()["user_id"], task_id),
     )
     assert any(item["kind"] == "review_checkpoint" for item in room["feed"])
     assert room["review_runs"][0]["current_decision"]["decision"] == "request_revision"

@@ -312,3 +312,90 @@ def test_collaboration_room_requires_authentication_and_hides_unknown_tasks():
         "/api/agent-tasks/not-a-task/collaboration", headers=headers
     )
     assert missing.status_code == 404
+
+
+def test_collaboration_messages_are_durable_and_handoffs_create_linked_queued_tasks():
+    owner = register_user("collaboration_writer")
+    other = register_user("collaboration_reader")
+    created = client.post(
+        "/api/agent-tasks",
+        headers=owner,
+        json={
+            "agent_id": "research_orchestrator",
+            "task_type": "evidence_assessment",
+            "objective": "قيّم حدود الدليل قبل بناء الاستنتاج.",
+            "context": {"claim_id": 31},
+        },
+    )
+    assert created.status_code == 202
+    parent_id = created.json()["id"]
+
+    saved = client.post(
+        f"/api/agent-tasks/{parent_id}/messages",
+        headers=owner,
+        json={"content": "يرجى فصل ما تثبته الدراسة عما لا تسمح بياناتها باستنتاجه."},
+    )
+    assert saved.status_code == 201
+    assert saved.json()["metadata"]["actor"] == "user"
+
+    hidden_message = client.post(
+        f"/api/agent-tasks/{parent_id}/messages",
+        headers=other,
+        json={"content": "رسالة لا يحق لهذا المستخدم إضافتها."},
+    )
+    assert hidden_message.status_code == 404
+
+    handoff = client.post(
+        f"/api/agent-tasks/{parent_id}/handoff",
+        headers=owner,
+        json={
+            "objective": "افحص التفسيرات البديلة وحدد ما يحتاج إلى مصدر إضافي.",
+            "idempotency_key": "follow-up-collaboration-31",
+        },
+    )
+    assert handoff.status_code == 202
+    child = handoff.json()["task"]
+    assert child["status"] == "queued"
+    assert child["context"]["parent_task_id"] == parent_id
+    assert handoff.json()["handoff_status"] == "queued_not_executed"
+    assert handoff.json()["worker_execution"] == "not_confirmed"
+
+    room = client.get(
+        f"/api/agent-tasks/{parent_id}/collaboration", headers=owner
+    )
+    assert room.status_code == 200
+    kinds = [entry["kind"] for entry in room.json()["feed"]]
+    assert "message" in kinds
+    assert "handoff" in kinds
+    handoff_entry = next(entry for entry in room.json()["feed"] if entry["kind"] == "handoff")
+    assert handoff_entry["metadata"]["child_task_id"] == child["id"]
+
+    foreign_room = client.get(
+        f"/api/agent-tasks/{parent_id}/collaboration", headers=other
+    )
+    assert foreign_room.status_code == 404
+
+
+def test_collaboration_message_rejects_blank_and_oversized_content():
+    owner = register_user("collaboration_limits")
+    created = client.post(
+        "/api/agent-tasks",
+        headers=owner,
+        json={
+            "agent_id": "research_orchestrator",
+            "task_type": "general_research",
+            "objective": "اختبر حدود الرسائل.",
+            "context": {},
+        },
+    )
+    task_id = created.json()["id"]
+    blank = client.post(
+        f"/api/agent-tasks/{task_id}/messages", headers=owner,
+        json={"content": "   "},
+    )
+    assert blank.status_code == 422
+    oversized = client.post(
+        f"/api/agent-tasks/{task_id}/messages", headers=owner,
+        json={"content": "x" * 6001},
+    )
+    assert oversized.status_code == 422

@@ -361,6 +361,16 @@ def init_db() -> None:
             metadata_json TEXT NOT NULL DEFAULT '{}', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             UNIQUE(review_run_id, sequence))""")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_review_runs_task ON agent_review_runs(task_id, attempt_number)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS agent_review_decisions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            review_run_id TEXT NOT NULL REFERENCES agent_review_runs(id) ON DELETE CASCADE,
+            task_id TEXT NOT NULL REFERENCES agent_tasks(id) ON DELETE CASCADE,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            decision TEXT NOT NULL CHECK(decision IN ('approve','reject','request_revision')),
+            rationale TEXT NOT NULL CHECK(length(rationale) BETWEEN 20 AND 4000),
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )""")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_review_decisions_run ON agent_review_decisions(review_run_id, id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_review_checkpoints_run ON agent_review_checkpoints(review_run_id, sequence)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_task_events_task ON agent_task_events(task_id, id)")
 

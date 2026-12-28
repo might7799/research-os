@@ -417,6 +417,16 @@ def test_worker_persists_partial_review_run_and_keeps_it_after_retry():
     assert len(partial.json()) == 1
     assert partial.json()[0]["status"] == "failed"
     assert [item["sequence"] for item in partial.json()[0]["checkpoints"]] == [1]
+    incomplete_run_id = partial.json()[0]["id"]
+    blocked_decision = client.post(
+        f"/api/agent-tasks/{task_id}/reviews/{incomplete_run_id}/decision",
+        headers=headers,
+        json={
+            "decision": "approve",
+            "rationale": "لا ينبغي اعتماد جولة لم تكتمل مراجعاتها المطلوبة.",
+        },
+    )
+    assert blocked_decision.status_code == 409
 
     second_attempt = agent_platform.claim_next_task(
         "review-retry-worker-b", lease_seconds=300,
@@ -485,3 +495,93 @@ def test_checkpoint_is_idempotent_but_rejects_conflicting_duplicate_and_expired_
     reviews = client.get(f"/api/agent-tasks/{task_id}/reviews", headers=headers)
     assert reviews.status_code == 200
     assert [item["sequence"] for item in reviews.json()[0]["checkpoints"]] == [1]
+
+
+
+def test_structural_arbitration_and_append_only_human_decisions_are_tenant_scoped():
+    suffix = uuid.uuid4().hex[:10]
+    owner = client.post("/api/auth/register", json={
+        "username": f"arbitration_{suffix}",
+        "email": f"arb_{suffix}@example.com",
+        "password": "StrongPass123!",
+    })
+    other = client.post("/api/auth/register", json={
+        "username": f"outsider_{suffix}",
+        "email": f"out_{suffix}@example.com",
+        "password": "StrongPass123!",
+    })
+    assert owner.status_code == other.status_code == 201
+    headers = {"Authorization": f"Bearer {owner.json()['token']}"}
+    outsider_headers = {"Authorization": f"Bearer {other.json()['token']}"}
+    created = client.post("/api/agent-tasks", headers=headers, json={
+        "agent_id": "research_orchestrator",
+        "task_type": "research_design",
+        "objective": "اختبار التحكيم البنيوي وقرارات المستخدم.",
+    })
+    assert created.status_code == 202
+    task_id = created.json()["id"]
+    with agent_platform.get_connection() as conn:
+        conn.execute("UPDATE agent_tasks SET priority = 2147483647 WHERE id = ?", (task_id,))
+    task = agent_platform.claim_next_task(
+        "arbitration-worker", lease_seconds=300,
+        task_types=tuple(sorted(agent_platform.SUPPORTED_TASK_TYPES)),
+    )
+    assert task["id"] == task_id
+
+    class SameModelProvider:
+        async def generate(self, prompt, system_instruction, max_output_tokens=1200):
+            if "أنت الآن المراجع المنهجي" in prompt:
+                output = "تقرير منهجي: يلزم تحديد وحدة التخصيص."
+            elif "أنت الآن المراجع النقدي المضاد" in prompt:
+                output = "تقرير مضاد: يحتمل وجود تحيز انتقاء."
+            else:
+                output = "تركيب: تبقى المخاوف المنهجية دون حسم."
+            return GenerationResult(output, "fake-provider", "same-model", 12, 8, 20)
+
+    assert asyncio.run(process_task(task, "arbitration-worker", SameModelProvider())) is True
+    reviews_response = client.get(
+        f"/api/agent-tasks/{task_id}/reviews", headers=headers
+    )
+    assert reviews_response.status_code == 200
+    run = reviews_response.json()[0]
+    run_id = run["id"]
+    assert run["arbitration"]["status"] == "ready_for_human_review"
+    assert run["arbitration"]["model_relationship"] == "same_provider_and_model_role_separation_only"
+    assert run["arbitration"]["semantic_agreement"] == "not_assessed"
+    assert run["arbitration"]["conflict_resolution"] == "unresolved_pending_human_review"
+    assert run["decisions"] == []
+
+    decision_url = f"/api/agent-tasks/{task_id}/reviews/{run_id}/decision"
+    decision = client.post(decision_url, headers=headers, json={
+        "decision": "approve",
+        "rationale": "راجعت التقريرين وسياق المهمة، وأوافق على اعتماد حزمة المراجعة للعمل البحثي اللاحق.",
+    })
+    assert decision.status_code == 201
+    assert decision.json()["decision"] == "approve"
+
+    second_decision = client.post(decision_url, headers=headers, json={
+        "decision": "request_revision",
+        "rationale": "أطلب توضيح وحدة التخصيص قبل استخدام التقرير في اتخاذ قرار منهجي.",
+    })
+    assert second_decision.status_code == 201
+    final_reviews = client.get(
+        f"/api/agent-tasks/{task_id}/reviews", headers=headers
+    ).json()
+    assert [item["decision"] for item in final_reviews[0]["decisions"]] == [
+        "approve", "request_revision",
+    ]
+
+    assert client.get(
+        f"/api/agent-tasks/{task_id}/reviews", headers=outsider_headers
+    ).status_code == 404
+    assert client.post(
+        decision_url, headers=outsider_headers, json={
+            "decision": "approve",
+            "rationale": "محاولة وصول من مستخدم لا يملك المهمة.",
+        },
+    ).status_code == 404
+    task_after_decision = client.get(
+        f"/api/agent-tasks/{task_id}", headers=headers
+    )
+    assert task_after_decision.status_code == 200
+    assert task_after_decision.json()["status"] == "succeeded"

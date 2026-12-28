@@ -83,6 +83,8 @@ class SensitiveRouteRateLimitMiddleware:
         (re.compile(r"^/api/ai/chat$"), 12, 600),
         (re.compile(r"^/api/ai/sessions/\d+/messages$"), 12, 600),
         (re.compile(r"^/api/agent-tasks$"), 5, 600),
+        # Source text matching is CPU/memory bounded but accepts large payloads.
+        (re.compile(r"^/api/evidence/\\d+/verify-excerpt$"), 5, 600),
     )
 
     def __init__(self, app, limiter: SlidingWindowLimiter | None = None):

@@ -226,21 +226,13 @@ def create_review_decision(
         packet = _arbitration_packet([dict(row) for row in checkpoint_rows])
         if packet["status"] != "ready_for_human_review":
             raise ValueError("Both reviewer checkpoints are required before human review")
-        cursor = conn.execute(
+        inserted = conn.execute(
             """INSERT INTO agent_review_decisions
                (review_run_id, task_id, user_id, decision, rationale)
-               VALUES (?, ?, ?, ?, ?)""",
+               VALUES (?, ?, ?, ?, ?) RETURNING id""",
             (review_run_id, task_id, user_id, decision, rationale),
-        )
-        decision_id = cursor.lastrowid
-        if decision_id is None:
-            row = conn.execute(
-                """SELECT id FROM agent_review_decisions
-                   WHERE review_run_id = ? AND user_id = ?
-                   ORDER BY id DESC LIMIT 1""",
-                (review_run_id, user_id),
-            ).fetchone()
-            decision_id = row["id"] if row else None
+        ).fetchone()
+        decision_id = inserted["id"] if inserted else None
         stored = conn.execute(
             """SELECT id, decision, rationale, created_at FROM agent_review_decisions
                WHERE id = ? AND review_run_id = ? AND user_id = ?""",

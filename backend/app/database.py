@@ -112,6 +112,7 @@ def verify_database_connection() -> None:
         "SELECT id, task_id, user_id, worker_id, attempt_number, workflow_version, status, error_code, created_at, updated_at, completed_at FROM agent_review_runs LIMIT 0",
         "SELECT id, review_run_id, task_id, user_id, sequence, agent_id, role, status, provider, model, input_sha256, output_text, metadata_json, created_at FROM agent_review_checkpoints LIMIT 0",
         "SELECT id, user_id, scope_type, scope_id, filename, mime_type, size_bytes, sha256, content, created_at FROM attachments LIMIT 0",
+        "SELECT id, evidence_id, user_id, source_text_sha256, excerpt_sha256, status, match_type, match_start, match_end, verification_method, checked_at FROM evidence_quote_verifications LIMIT 0",
     )
     with get_connection() as conn:
         conn.execute("SELECT 1").fetchone()
@@ -221,6 +222,26 @@ def init_db() -> None:
             if column not in evidence_columns:
                 conn.execute(f"ALTER TABLE evidence ADD COLUMN {column} {column_type}")
 
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS evidence_quote_verifications (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                evidence_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                source_text_sha256 TEXT NOT NULL,
+                excerpt_sha256 TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('matched_exact','matched_whitespace_normalized','not_found','ambiguous')),
+                match_type TEXT NOT NULL,
+                match_start INTEGER,
+                match_end INTEGER,
+                verification_method TEXT NOT NULL,
+                checked_at TEXT NOT NULL,
+                FOREIGN KEY(evidence_id) REFERENCES evidence(id) ON DELETE CASCADE,
+                FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_evidence_quote_verifications_owner ON evidence_quote_verifications(user_id, evidence_id, id)")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS claim_evidence (

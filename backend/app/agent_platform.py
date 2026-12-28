@@ -344,7 +344,8 @@ def fail_task(task_id: str, worker_id: str, error_code: str, retryable: bool = T
             """UPDATE agent_tasks SET status = ?, error_code = ?, lease_owner = NULL,
                       lease_expires_at = NULL, updated_at = CURRENT_TIMESTAMP,
                       completed_at = CASE WHEN ? = 'failed' THEN CURRENT_TIMESTAMP ELSE NULL END
-               WHERE id = ? AND status = 'running' AND lease_owner = ? AND attempt_count = ?""",
+               WHERE id = ? AND status = 'running' AND lease_owner = ? AND attempt_count = ?
+                 AND lease_expires_at >= CURRENT_TIMESTAMP""",
             (new_status, error_code, new_status, task_id, worker_id, row["attempt_count"]),
         )
         if cursor.rowcount != 1:

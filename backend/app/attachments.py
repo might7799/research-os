@@ -123,7 +123,12 @@ def _extract_text(mime_type: str, data: bytes) -> dict:
                 raise HTTPException(status_code=422, detail="Encrypted PDFs are not supported")
             if len(reader.pages) > MAX_PDF_PAGES:
                 raise HTTPException(status_code=413, detail="PDF exceeds the 100-page extraction limit")
-            extracted = "\n".join((page.extract_text() or "") for page in reader.pages)
+            page_text = []
+            for page_number, page in enumerate(reader.pages, start=1):
+                text = (page.extract_text() or "").strip()
+                if text:
+                    page_text.append(f"[صفحة {page_number}]\\n{text}")
+            extracted = "\n\n".join(page_text)
         except HTTPException:
             raise
         except Exception as exc:

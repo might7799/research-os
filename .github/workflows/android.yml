@@ -7,6 +7,14 @@ on:
       - main
     tags:
       - "v*"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "frontend/package.json"
+      - "frontend/package-lock.json"
+      - "frontend/android/**"
+      - ".github/workflows/android.yml"
 
 permissions:
   contents: write

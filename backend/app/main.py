@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 from fastapi.staticfiles import StaticFiles
 
 from app.attachments import create_attachments_router, ensure_sqlite_attachment_schema
+from app.agent_reviews import list_review_runs
 from app.agent_platform import (
     AgentTaskError, IdempotencyConflict, cancel_task, create_task, get_task,
     list_agents, list_task_events, list_tasks, seed_default_agents,
@@ -3028,6 +3029,17 @@ def get_agent_task_events(
     if events is None:
         raise HTTPException(status_code=404, detail="Task not found")
     return events
+
+
+@app.get("/api/agent-tasks/{task_id}/reviews")
+def get_agent_task_reviews(
+    task_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> List[Dict[str, Any]]:
+    reviews = list_review_runs(current_user["id"], task_id)
+    if reviews is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return reviews
 
 
 @app.post("/api/auth/register", status_code=201)

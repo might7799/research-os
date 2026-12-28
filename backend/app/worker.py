@@ -13,6 +13,7 @@ import os
 import socket
 from typing import Any
 
+from app.agent_reviews import create_review_run, record_review_checkpoint, set_review_run_status
 from app.agent_platform import (
     SUPPORTED_TASK_TYPES, claim_next_task, fail_task, finish_task,
     heartbeat_task, reserve_task_budget_unit,
@@ -83,7 +84,7 @@ def _usage_total(results: list[GenerationResult], field: str) -> int | None:
     return sum(value or 0 for value in values)
 
 
-async def execute_task(task: dict, provider: ModelProvider) -> dict[str, Any]:
+async def execute_task(task: dict, provider: ModelProvider, review_run_id: str | None = None, worker_id: str | None = None) -> dict[str, Any]:
     """Run one role, or a bounded three-pass collaboration for the orchestrator.
 
     The collaboration uses one configured provider/model with distinct role
@@ -93,12 +94,36 @@ async def execute_task(task: dict, provider: ModelProvider) -> dict[str, Any]:
     base_prompt = build_task_prompt(task)
     agent_id = task.get("agent_id", "research_orchestrator")
 
-    if agent_id != "research_orchestrator":
+    async def generate_checkpoint(sequence: int, role_agent_id: str,
+                                  prompt: str, max_tokens: int) -> GenerationResult:
+        role_task = {**task, "agent_id": role_agent_id}
+        instruction = build_task_instruction(role_task)
         generated = await provider.generate(
-            prompt=base_prompt,
-            system_instruction=build_task_instruction(task),
-            max_output_tokens=1600,
+            prompt=prompt, system_instruction=instruction,
+            max_output_tokens=max_tokens,
         )
+        if review_run_id is None:
+            return generated
+        stored = await asyncio.to_thread(
+            record_review_checkpoint,
+            review_run_id, task["id"], task["user_id"], worker_id,
+            sequence, role_agent_id,
+            role_agent_id,
+            prompt, instruction, generated.text, generated.provider, generated.model,
+            {"input_tokens": generated.input_tokens,
+             "output_tokens": generated.output_tokens,
+             "total_tokens": generated.total_tokens},
+        )
+        if not stored:
+            raise ProviderError(
+                "worker_lease_lost",
+                "Review checkpoint could not be persisted under the active lease",
+                False,
+            )
+        return generated
+
+    if agent_id != "research_orchestrator":
+        generated = await generate_checkpoint(1, agent_id, base_prompt, 1600)
         results = [generated]
         return {
             "answer": generated.text,
@@ -112,17 +137,19 @@ async def execute_task(task: dict, provider: ModelProvider) -> dict[str, Any]:
         }
 
     # Two bounded review passes followed by a synthesis pass: 3 calls total.
-    methodological = await _generate_role(
-        task, provider, "methodological_reviewer",
+    methodological_prompt = (
         base_prompt + "\n\nأنت الآن المراجع المنهجي. أخرج تقريراً مستقلاً منظماً: نقاط القوة، "
-        "التهديدات المنهجية، الافتراضات، والتعديلات المطلوبة. لا تفترض صحة الادعاء.",
-        1000,
+        "التهديدات المنهجية، الافتراضات، والتعديلات المطلوبة. لا تفترض صحة الادعاء."
     )
-    adversarial = await _generate_role(
-        task, provider, "adversarial_reviewer",
+    methodological = await generate_checkpoint(
+        1, "methodological_reviewer", methodological_prompt, 1000
+    )
+    adversarial_prompt = (
         base_prompt + "\n\nأنت الآن المراجع النقدي المضاد. أخرج أقوى اعتراضاتك، "
-        "والتفسيرات البديلة، والأدلة اللازمة لدحض الادعاء، وما لا يمكن استنتاجه.",
-        1000,
+        "والتفسيرات البديلة، والأدلة اللازمة لدحض الادعاء، وما لا يمكن استنتاجه."
+    )
+    adversarial = await generate_checkpoint(
+        2, "adversarial_reviewer", adversarial_prompt, 1000
     )
     synthesis_prompt = (
         base_prompt
@@ -140,11 +167,7 @@ async def execute_task(task: dict, provider: ModelProvider) -> dict[str, Any]:
         + "\nأنت الآن المنسق الذي يدمج تقريرين من جولتي مراجعة منفصلتين. "
         "لا تستخدم التصويت أو الاتفاق بوصفه دليلاً، واحتفظ بالخلافات غير المحسومة."
     )
-    synthesis = await provider.generate(
-        prompt=synthesis_prompt,
-        system_instruction=synthesis_instruction,
-        max_output_tokens=1600,
-    )
+    synthesis = await generate_checkpoint(3, "research_orchestrator", synthesis_prompt, 1600)
     results = [methodological, adversarial, synthesis]
     return {
         "answer": synthesis.text,
@@ -222,10 +245,10 @@ async def _maintain_task_lease(
                 )
 
 
-async def _execute_with_lease(task: dict, worker_id: str, provider: ModelProvider) -> dict:
+async def _execute_with_lease(task: dict, worker_id: str, provider: ModelProvider, review_run_id: str) -> dict:
     stop_event = asyncio.Event()
     execution = asyncio.create_task(
-        execute_task(task, BudgetedProvider(task["id"], worker_id, provider))
+        execute_task(task, BudgetedProvider(task["id"], worker_id, provider), review_run_id, worker_id)
     )
     heartbeat = asyncio.create_task(
         _maintain_task_lease(task["id"], worker_id, stop_event)
@@ -247,20 +270,31 @@ async def _execute_with_lease(task: dict, worker_id: str, provider: ModelProvide
 
 
 async def process_task(task: dict, worker_id: str, provider: ModelProvider) -> bool:
+    review_run_id = None
     try:
-        result = await _execute_with_lease(task, worker_id, provider)
+        review_run_id = await asyncio.to_thread(create_review_run, task, worker_id)
+        result = await _execute_with_lease(task, worker_id, provider, review_run_id)
         completed = finish_task(task["id"], worker_id, result)
-        if not completed:
+        if completed:
+            set_review_run_status(review_run_id, worker_id, "completed")
+        else:
+            set_review_run_status(review_run_id, worker_id, "interrupted", "worker_lease_lost")
             logger.warning("Task lease lost before completion; task_id=%s", task["id"])
         return completed
     except ProviderError as exc:
+        if review_run_id:
+            set_review_run_status(review_run_id, worker_id, "failed", exc.code)
         fail_task(task["id"], worker_id, exc.code, retryable=exc.retryable)
         logger.warning("Provider task failed; task_id=%s code=%s retryable=%s",
                        task["id"], exc.code, exc.retryable)
         return False
     except asyncio.CancelledError:
+        if review_run_id:
+            set_review_run_status(review_run_id, worker_id, "interrupted", "worker_cancelled")
         raise
     except Exception:
+        if review_run_id:
+            set_review_run_status(review_run_id, worker_id, "failed", "worker_internal_error")
         fail_task(task["id"], worker_id, "worker_internal_error", retryable=False)
         logger.exception("Unexpected worker failure; task_id=%s", task["id"])
         return False

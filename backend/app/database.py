@@ -109,6 +109,8 @@ def verify_database_connection() -> None:
         "SELECT id, display_name, role, description, instruction_version, enabled, max_attempts FROM agent_definitions LIMIT 0",
         "SELECT id, user_id, agent_id, task_type, objective, context_json, status, priority, attempt_count, max_attempts, budget_units, budget_units_used, idempotency_key, lease_owner, lease_expires_at, result_json, error_code, created_at, updated_at, completed_at FROM agent_tasks LIMIT 0",
         "SELECT id, task_id, user_id, event_type, from_status, to_status, metadata_json, created_at FROM agent_task_events LIMIT 0",
+        "SELECT id, task_id, user_id, worker_id, attempt_number, workflow_version, status, error_code, created_at, updated_at, completed_at FROM agent_review_runs LIMIT 0",
+        "SELECT id, review_run_id, task_id, user_id, sequence, agent_id, role, status, provider, model, input_sha256, output_text, metadata_json, created_at FROM agent_review_checkpoints LIMIT 0",
         "SELECT id, user_id, scope_type, scope_id, filename, mime_type, size_bytes, sha256, content, created_at FROM attachments LIMIT 0",
     )
     with get_connection() as conn:
@@ -339,6 +341,27 @@ def init_db() -> None:
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_tasks_queue ON agent_tasks(status, priority DESC, created_at)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_tasks_user_created ON agent_tasks(user_id, created_at DESC)")
+        conn.execute("""CREATE TABLE IF NOT EXISTS agent_review_runs (
+            id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES agent_tasks(id) ON DELETE CASCADE,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            worker_id TEXT NOT NULL, attempt_number INTEGER NOT NULL, workflow_version TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN ('running','completed','failed','interrupted')),
+            error_code TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, completed_at TIMESTAMP,
+            UNIQUE(task_id, attempt_number))""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS agent_review_checkpoints (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            review_run_id TEXT NOT NULL REFERENCES agent_review_runs(id) ON DELETE CASCADE,
+            task_id TEXT NOT NULL REFERENCES agent_tasks(id) ON DELETE CASCADE,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            sequence INTEGER NOT NULL CHECK(sequence BETWEEN 1 AND 10),
+            agent_id TEXT NOT NULL, role TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN ('completed','failed')),
+            provider TEXT, model TEXT, input_sha256 TEXT NOT NULL, output_text TEXT NOT NULL,
+            metadata_json TEXT NOT NULL DEFAULT '{}', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(review_run_id, sequence))""")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_review_runs_task ON agent_review_runs(task_id, attempt_number)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_review_checkpoints_run ON agent_review_checkpoints(review_run_id, sequence)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_task_events_task ON agent_task_events(task_id, id)")
 
         for table in ("searches", "claims", "evidence", "claim_relations"):

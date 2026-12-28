@@ -467,8 +467,10 @@ def test_checkpoint_is_idempotent_but_rejects_conflicting_duplicate_and_expired_
     )
     assert record_review_checkpoint(*args) is True
     assert record_review_checkpoint(*args) is True
+    conflicting = list(args)
+    conflicting[9] = "مخرج مختلف"
     with pytest.raises(ValueError, match="different result"):
-        record_review_checkpoint(*args[:-4], "prompt", "instruction", "مخرج مختلف", "fake", "test-model")
+        record_review_checkpoint(*conflicting)
     with agent_platform.get_connection() as conn:
         conn.execute(
             "UPDATE agent_tasks SET lease_expires_at = '2000-01-01 00:00:00' WHERE id = ?",

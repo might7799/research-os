@@ -165,3 +165,52 @@ def test_expired_worker_lease_is_requeued_and_audited():
         ("lease_expired", "running", "queued"),
         ("claimed", "queued", "running"),
     ]
+
+
+
+def test_task_type_allowlist_rejects_unregistered_work_before_queueing():
+    headers = register_user("agent_allowlist")
+    response = client.post(
+        "/api/agent-tasks",
+        headers=headers,
+        json={
+            "agent_id": "research_orchestrator",
+            "task_type": "arbitrary_external_action",
+            "objective": "يجب رفض هذا النوع قبل دخوله الطابور.",
+        },
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Unsupported task type"
+
+
+def test_generation_budget_reservation_is_atomic_and_auditable():
+    headers = register_user("agent_budget")
+    created = client.post(
+        "/api/agent-tasks",
+        headers=headers,
+        json={
+            "agent_id": "research_orchestrator",
+            "task_type": "research_design",
+            "objective": "اختبر الحد الصارم لاستدعاءات النموذج.",
+        },
+    )
+    assert created.status_code == 202
+    task_id = created.json()["id"]
+    claimed = agent_platform.claim_next_task("budget-worker", lease_seconds=60)
+    assert claimed["id"] == task_id
+
+    with agent_platform.get_connection() as conn:
+        conn.execute("UPDATE agent_tasks SET budget_units = 1 WHERE id = ?", (task_id,))
+
+    first = agent_platform.reserve_task_budget_unit(task_id, "budget-worker")
+    second = agent_platform.reserve_task_budget_unit(task_id, "budget-worker")
+    assert first == {"reserved": True, "used": 1, "limit": 1}
+    assert second == {
+        "reserved": False, "reason": "budget_exhausted", "used": 1, "limit": 1,
+    }
+
+    task = client.get(f"/api/agent-tasks/{task_id}", headers=headers).json()
+    assert task["budget_units"] == 1
+    assert task["budget_units_used"] == 1
+    events = client.get(f"/api/agent-tasks/{task_id}/events", headers=headers).json()
+    assert [event["event_type"] for event in events][-1] == "budget_unit_reserved"

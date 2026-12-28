@@ -37,7 +37,7 @@ def _collapse_whitespace_with_offsets(value: str) -> tuple[str, list[int]]:
 
 
 def verify_excerpt(excerpt: str, source_text: str) -> dict[str, Any]:
-    """Find a unique exact or whitespace-normalized occurrence, case-sensitively."""
+    """Find a unique occurrence, allowing whitespace differences only."""
     if not excerpt or not excerpt.strip():
         raise ValueError("Evidence excerpt must not be empty")
     if not source_text or not source_text.strip():
@@ -45,34 +45,34 @@ def verify_excerpt(excerpt: str, source_text: str) -> dict[str, Any]:
     if len(source_text) > MAX_SOURCE_TEXT_CHARS:
         raise ValueError("Source text exceeds the 1,000,000 character limit")
 
-    first_exact = source_text.find(excerpt)
-    second_exact = source_text.find(excerpt, first_exact + 1) if first_exact >= 0 else -1
-    if first_exact >= 0:
-        status = "matched_exact" if second_exact < 0 else "ambiguous"
-        start = first_exact if second_exact < 0 else None
-        end = start + len(excerpt) if start is not None else None
-        match_type = "exact"
+    normalized_source, source_offsets = _collapse_whitespace_with_offsets(source_text)
+    normalized_excerpt, _ = _collapse_whitespace_with_offsets(excerpt)
+    if not normalized_excerpt:
+        raise ValueError("Evidence excerpt must not be empty")
+
+    if len(normalized_excerpt) > len(normalized_source):
+        positions = []
     else:
-        normalized_source, source_offsets = _collapse_whitespace_with_offsets(source_text)
-        normalized_excerpt, _ = _collapse_whitespace_with_offsets(excerpt)
-        if not normalized_excerpt:
-            raise ValueError("Evidence excerpt must not be empty")
-        if len(normalized_excerpt) > len(normalized_source):
-            positions = []
-        else:
-            positions = [m.start() for m in re.finditer(
+        positions = [
+            match.start()
+            for match in re.finditer(
                 rf"(?={re.escape(normalized_excerpt)})", normalized_source
-            )]
-        if len(positions) > 1:
-            status, start, end, match_type = "ambiguous", None, None, "whitespace_normalized"
-        elif len(positions) == 1:
-            position = positions[0]
-            last = position + len(normalized_excerpt) - 1
-            start = source_offsets[position]
-            end = source_offsets[last] + 1
-            status, match_type = "matched_whitespace_normalized", "whitespace_normalized"
+            )
+        ]
+
+    if len(positions) > 1:
+        status, match_type, start, end = "ambiguous", "multiple", None, None
+    elif not positions:
+        status, match_type, start, end = "not_found", "none", None, None
+    else:
+        position = positions[0]
+        last = position + len(normalized_excerpt) - 1
+        start = source_offsets[position]
+        end = source_offsets[last] + 1
+        if source_text[start:end] == excerpt:
+            status, match_type = "matched_exact", "exact"
         else:
-            status, start, end, match_type = "not_found", None, None, "none"
+            status, match_type = "matched_whitespace_normalized", "whitespace_normalized"
 
     return {
         "status": status,

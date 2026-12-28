@@ -42,6 +42,8 @@ export default function CollaborationRoom({ token }) {
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [handoffing, setHandoffing] = useState(false);
+  const [decisionDrafts, setDecisionDrafts] = useState({});
+  const [decisionSaving, setDecisionSaving] = useState({});
   const [error, setError] = useState('');
 
   const loadTasks = useCallback(async (preferredId = selectedTaskId) => {
@@ -133,6 +135,37 @@ export default function CollaborationRoom({ token }) {
     } finally { setSending(false); }
   };
 
+  const submitHumanDecision = async (event, reviewRunId) => {
+    event.preventDefault();
+    const draft = decisionDrafts[reviewRunId] || {};
+    const rationale = (draft.rationale || '').trim();
+    if (rationale.length < 20 || rationale.length > 4000) {
+      setError('يجب أن يتراوح تبرير القرار بين 20 و4000 حرف.');
+      return;
+    }
+    setDecisionSaving((previous) => ({ ...previous, [reviewRunId]: true }));
+    setError('');
+    try {
+      await apiRequest(
+        `/agent-tasks/${encodeURIComponent(selectedTaskId)}/reviews/${encodeURIComponent(reviewRunId)}/decision`,
+        token,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            decision: draft.decision || 'request_revision',
+            rationale,
+          }),
+        },
+      );
+      setDecisionDrafts((previous) => ({ ...previous, [reviewRunId]: { ...previous[reviewRunId], rationale: '' } }));
+      await loadRoom(selectedTaskId);
+    } catch (err) {
+      setError(err.message || 'تعذر حفظ قرار الباحث');
+    } finally {
+      setDecisionSaving((previous) => ({ ...previous, [reviewRunId]: false }));
+    }
+  };
+
   const requestHandoff = async (event) => {
     event.preventDefault();
     const objective = followupObjective.trim();
@@ -215,6 +248,62 @@ export default function CollaborationRoom({ token }) {
                 ))}
                 {!feed.length && !loading && <p className="collab-muted">لا توجد رسائل أو مراجعات مسجلة لهذه المهمة بعد.</p>}
               </div>
+
+              {!!room?.review_runs?.length && (
+                <section className="collab-decisions">
+                  <h4>مراجعات الوكلاء والتحكيم البشري</h4>
+                  {room.review_runs.map((run) => (
+                    <article className="collab-review-run" key={run.id}>
+                      <div className="collab-entry-head">
+                        <strong>جولة المراجعة {run.attempt_number} · {run.status}</strong>
+                        <small>{run.workflow_version}</small>
+                      </div>
+                      <p>اكتمال الأدوار المطلوبة: {run.arbitration?.status === 'ready_for_human_review' ? 'مكتملة' : 'غير مكتملة'}</p>
+                      <p>علاقة النماذج: {run.arbitration?.model_relationship || 'غير متاحة'} · الاتفاق الدلالي: لم يُقيّم.</p>
+                      {run.current_decision ? (
+                        <div className="collab-human-decision">
+                          <strong>آخر قرار للباحث: {({ approve: 'اعتماد المراجعة إجرائياً', reject: 'رفض المراجعة', request_revision: 'طلب مراجعة جديدة' })[run.current_decision.decision] || run.current_decision.decision}</strong>
+                          <p>{run.current_decision.rationale}</p>
+                          <small>هذا القرار يخص سير المراجعة فقط، ولا يثبت صحة الادعاء العلمي.</small>
+                        </div>
+                      ) : run.status === 'completed' && run.arbitration?.status === 'ready_for_human_review' ? (
+                        <form className="collab-decision-form" onSubmit={(event) => submitHumanDecision(event, run.id)}>
+                          <label>قرار الباحث
+                            <select
+                              value={decisionDrafts[run.id]?.decision || 'request_revision'}
+                              onChange={(event) => setDecisionDrafts((previous) => ({
+                                ...previous,
+                                [run.id]: { ...previous[run.id], decision: event.target.value },
+                              }))}
+                            >
+                              <option value="approve">اعتماد المراجعة إجرائياً</option>
+                              <option value="reject">رفض المراجعة</option>
+                              <option value="request_revision">طلب مراجعة جديدة</option>
+                            </select>
+                          </label>
+                          <textarea
+                            rows={3}
+                            minLength={20}
+                            maxLength={4000}
+                            required
+                            value={decisionDrafts[run.id]?.rationale || ''}
+                            onChange={(event) => setDecisionDrafts((previous) => ({
+                              ...previous,
+                              [run.id]: { ...previous[run.id], rationale: event.target.value },
+                            }))}
+                            placeholder="اكتب مبررات القرار (20 حرفاً على الأقل)..."
+                          />
+                          <button className="secondary" type="submit" disabled={Boolean(decisionSaving[run.id]) || (decisionDrafts[run.id]?.rationale || '').trim().length < 20}>
+                            {decisionSaving[run.id] ? 'جارٍ حفظ القرار...' : 'حفظ قرار الباحث'}
+                          </button>
+                        </form>
+                      ) : (
+                        <p className="collab-muted">لا يمكن إصدار قرار قبل اكتمال المراجعتين المنهجية والنقدية.</p>
+                      )}
+                    </article>
+                  ))}
+                </section>
+              )}
 
               <form className="collab-composer" onSubmit={sendMessage}>
                 <label htmlFor="collab-message">رسالة الباحث</label>

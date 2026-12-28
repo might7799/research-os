@@ -201,3 +201,44 @@ def test_middleware_limits_search_get_and_agent_task_post_separately():
         assert await invoke("/api/agent-tasks", "POST") == 429
 
     asyncio.run(scenario())
+
+
+def test_middleware_limits_evidence_excerpt_verification_across_evidence_ids():
+    import re
+
+    class Downstream:
+        async def __call__(self, scope, receive, send):
+            await send({"type": "http.response.start", "status": 204, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+    async def scenario():
+        middleware = SensitiveRouteRateLimitMiddleware(Downstream())
+        middleware._RULES = ((re.compile(r"^/api/evidence/\\d+/verify-excerpt$"), 1, 60),)
+
+        async def invoke(path):
+            sent = []
+
+            async def receive():
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+            async def send(message):
+                sent.append(message)
+
+            await middleware(
+                {
+                    "type": "http",
+                    "method": "POST",
+                    "path": path,
+                    "client": ("192.0.2.40", 1234),
+                    "headers": [],
+                },
+                receive,
+                send,
+            )
+            return sent[0]["status"]
+
+        assert await invoke("/api/evidence/101/verify-excerpt") == 204
+        # A caller cannot evade the per-IP limit by rotating evidence IDs.
+        assert await invoke("/api/evidence/202/verify-excerpt") == 429
+
+    asyncio.run(scenario())

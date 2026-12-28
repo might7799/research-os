@@ -4,10 +4,11 @@ const API_ROOT = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, ''
 const ACCEPTED = '.pdf,.docx,.txt,.md,.csv,.png,.jpg,.jpeg,.gif,.webp';
 const MAX_BYTES = 2 * 1024 * 1024;
 
-export default function AttachmentPicker({ token, scopeType = 'general', scopeId = null, title = 'الملفات والصور' }) {
+export default function AttachmentPicker({ token, scopeType = 'general', scopeId = null, title = 'الملفات والصور', onExtract = null }) {
   const inputRef = useRef(null);
   const [items, setItems] = useState([]);
   const [busy, setBusy] = useState(false);
+  const [extractingId, setExtractingId] = useState(null);
   const [error, setError] = useState('');
 
   const query = new URLSearchParams({ scope_type: scopeType });
@@ -58,6 +59,25 @@ export default function AttachmentPicker({ token, scopeType = 'general', scopeId
       setError(err.message || 'تعذر رفع الملف');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const extract = async (item) => {
+    setExtractingId(item.id);
+    setError('');
+    try {
+      const response = await fetch(API_ROOT + '/attachments/' + item.id + '/extract', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token },
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'تعذر استخراج النص');
+      if (onExtract) onExtract(data);
+      else setError('تم استخراج النص، لكن لا توجد وجهة لإدراجه في هذه الواجهة.');
+    } catch (err) {
+      setError(err.message || 'تعذر استخراج النص');
+    } finally {
+      setExtractingId(null);
     }
   };
 
@@ -113,6 +133,7 @@ export default function AttachmentPicker({ token, scopeType = 'general', scopeId
             <li key={item.id}>
               <span>{item.filename} <small>{Math.ceil(item.size_bytes / 1024)} KB</small></span>
               <div className="attachment-item-actions">
+                {onExtract && !item.mime_type.startsWith('image/') && <button type="button" className="attachment-extract" onClick={() => extract(item)} disabled={extractingId === item.id}>{extractingId === item.id ? 'استخراج...' : 'إدراج النص'}</button>}
                 <button type="button" className="attachment-download" onClick={() => download(item)}>تنزيل</button>
                 <button type="button" className="attachment-remove" onClick={() => remove(item.id)} aria-label={`حذف ${item.filename}`}>حذف</button>
               </div>

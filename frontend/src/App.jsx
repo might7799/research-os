@@ -570,6 +570,7 @@ export default function App() {
           </div>
           {activeView === 'search' && <button className="primary" onClick={exportCsv} disabled={!results.length}>تصدير النتائج</button>}
         </header>
+        {session?.token && <AttachmentPicker token={session.token} scopeType="general" title="مرفقات مساحة البحث" />}
 
         {activeView === 'search' ? (
           <>
@@ -577,8 +578,6 @@ export default function App() {
               <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ابحث عن موضوع علمي أو عنوان دراسة..." />
               <button onClick={fetchResults} disabled={loading}>{loading ? 'جارٍ البحث...' : 'البحث'}</button>
             </section>
-            {session?.token && <AttachmentPicker token={session.token} scopeType="general" title="مرفقات الباحث العلمي" />}
-
             {error && <div className="alert">{error}</div>}
 
             <section className="results">

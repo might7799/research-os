@@ -17,6 +17,8 @@ from fastapi.responses import Response
 from app.database import get_connection, insert_and_get_id
 
 MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024
+MAX_ACCOUNT_STORAGE_BYTES = 20 * 1024 * 1024
+MAX_TOTAL_STORAGE_BYTES = 200 * 1024 * 1024
 ALLOWED_SCOPES = {"general", "workspace", "chat", "claim", "evidence", "search"}
 ALLOWED_MIME = {
     "image/jpeg", "image/png", "image/gif", "image/webp",
@@ -166,10 +168,10 @@ def create_attachments_router(get_current_user):
             if getattr(conn, "is_postgresql", False):
                 conn.execute("SELECT pg_advisory_xact_lock(?)", (734921680215,))
             used = conn.execute("SELECT COALESCE(SUM(size_bytes), 0) AS total FROM attachments WHERE user_id = ?", (user_id,)).fetchone()["total"]
-            if int(used) + len(data) > 20 * 1024 * 1024:
+            if int(used) + len(data) > MAX_ACCOUNT_STORAGE_BYTES:
                 raise HTTPException(status_code=413, detail="Your 20 MiB attachment quota is full")
             total_used = conn.execute("SELECT COALESCE(SUM(size_bytes), 0) AS total FROM attachments").fetchone()["total"]
-            if int(total_used) + len(data) > 200 * 1024 * 1024:
+            if int(total_used) + len(data) > MAX_TOTAL_STORAGE_BYTES:
                 raise HTTPException(status_code=413, detail="Research OS attachment storage is at its 200 MiB safety limit")
             attachment_id = insert_and_get_id(
                 conn,

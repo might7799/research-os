@@ -3418,3 +3418,115 @@ def test_evidence_source_locator_is_validated_persisted_and_visible_in_assessmen
     })
     assert legacy.status_code == 201
     assert legacy.json()["source_location_status"] == "missing"
+
+
+def test_locator_status_is_distinct_from_bibliographic_references_and_flows_to_verification_and_synthesis():
+    # DOI/URL identify a publication, not the passage containing an excerpt.
+    assert main_module.source_location_trace({
+        "id": 901, "doi": "10.1000/example", "url": "https://example.org/paper",
+        "source_location_status": "missing",
+    })["status"] == "locator_missing"
+    assert main_module.source_location_trace({
+        "id": 902, "source_location_status": "not_applicable",
+    })["status"] == "locator_not_applicable"
+    assert main_module.source_location_trace({
+        "id": 903, "source_location_status": "available", "source_page_start": 7,
+        "source_location_method": "ai", "source_location_recorded_at": "2026-12-28T10:00:00Z",
+    })["status"] == "locator_present"
+
+    username, email = unique_identity("locator_trace")
+    registered = client.post(
+        "/api/auth/register",
+        json={"username": username, "email": email, "password": "StrongPass123!"},
+    )
+    headers = {"Authorization": f"Bearer {registered.json()['token']}"}
+    workspace = client.post(
+        "/api/workspaces",
+        headers=headers,
+        json={"title": "Locator traceability", "research_question": "Can source passages be traced?"},
+    )
+    workspace_id = workspace.json()["id"]
+    claim = client.post(
+        "/api/claims",
+        headers=headers,
+        json={"claim_text": "A testable claim", "workspace_id": workspace_id},
+    ).json()
+
+    evidence_ids = {}
+    payloads = [
+        ("present", "locator-present", {
+            "source_page_start": 7, "source_section": "Results",
+            "source_location_status": "available", "source_location_method": "ai",
+            "source_location_recorded_at": "2026-12-28T10:00:00Z",
+        }),
+        ("missing", "locator-missing", {"source_location_status": "missing"}),
+        ("not_applicable", "locator-na", {"source_location_status": "not_applicable"}),
+    ]
+    for key, source_id, locator_fields in payloads:
+        response = client.post(
+            "/api/evidence",
+            headers=headers,
+            json={
+                "source_id": source_id,
+                "source_title": f"Source {key}",
+                "excerpt": f"Excerpt {key}",
+                "evidence_type": "full_text",
+                "relation": "supporting",
+                "workspace_id": workspace_id,
+                **locator_fields,
+            },
+        )
+        assert response.status_code == 201
+        evidence = response.json()
+        expected = {
+            "present": "locator_present",
+            "missing": "locator_missing",
+            "not_applicable": "locator_not_applicable",
+        }[key]
+        assert evidence["locator_status"] == expected
+        evidence_ids[key] = evidence["id"]
+        assert client.post(
+            f"/api/claims/{claim['id']}/evidence",
+            headers=headers,
+            json={"evidence_id": evidence["id"]},
+        ).status_code == 200
+
+    quality = client.get(
+        f"/api/workspaces/{workspace_id}/council/evidence-quality",
+        headers=headers,
+    )
+    assert quality.status_code == 200
+    quality_by_id = {
+        item["evidence_id"]: next(
+            finding for finding in item["findings"] if finding["dimension"] == "source_locator"
+        )
+        for item in quality.json()["assessments"]
+    }
+    assert quality_by_id[evidence_ids["present"]]["value"]["status"] == "locator_present"
+    assert quality_by_id[evidence_ids["missing"]]["value"]["status"] == "locator_missing"
+    assert quality_by_id[evidence_ids["not_applicable"]]["value"]["status"] == "locator_not_applicable"
+    assert "not been performed" in quality_by_id[evidence_ids["present"]]["message"]
+
+    verification = client.get(
+        f"/api/workspaces/{workspace_id}/sources/verification",
+        headers=headers,
+    )
+    assert verification.status_code == 200
+    verification_by_source = {item["source_id"]: item for item in verification.json()["sources"]}
+    present_source = verification_by_source["locator-present"]
+    assert present_source["traceability"]["passage_content_verification"] == "not_performed"
+    assert present_source["traceability"]["evidence_locations"][0]["status"] == "locator_present"
+    assert next(
+        check for check in present_source["verification_checks"] if check["name"] == "passage_locator"
+    )["status"] == "passed"
+
+    synthesis = client.get(
+        f"/api/workspaces/{workspace_id}/council/synthesis",
+        headers=headers,
+    )
+    assert synthesis.status_code == 200
+    claim_synthesis = synthesis.json()["claim_syntheses"][0]
+    locations = {item["evidence_id"]: item for item in claim_synthesis["traceability"]["evidence_locations"]}
+    assert locations[evidence_ids["present"]]["status"] == "locator_present"
+    assert locations[evidence_ids["missing"]]["status"] == "locator_missing"
+    assert locations[evidence_ids["not_applicable"]]["status"] == "locator_not_applicable"

@@ -2,6 +2,7 @@ import asyncio
 import uuid
 
 from fastapi.testclient import TestClient
+import pytest
 
 from app import agent_platform
 from app.agent_reviews import create_review_decision, list_review_runs
@@ -169,3 +170,9 @@ def test_collaboration_routes_have_explicit_rate_limit_rules():
     ))
     assert messages[1:] == (30, 600)
     assert handoff[1:] == (10, 600)
+
+
+def test_worker_still_requires_provider_credentials_in_production_mode(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    with pytest.raises(RuntimeError, match="GEMINI_API_KEY is required"):
+        asyncio.run(run_worker(stop_event=asyncio.Event()))

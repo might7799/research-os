@@ -228,20 +228,20 @@ async def _execute_with_lease(task: dict, worker_id: str, provider: ModelProvide
     heartbeat = asyncio.create_task(
         _maintain_task_lease(task["id"], worker_id, stop_event)
     )
-    done, _ = await asyncio.wait(
-        {execution, heartbeat}, return_when=asyncio.FIRST_COMPLETED
-    )
-    if heartbeat in done:
-        try:
+    try:
+        done, _ = await asyncio.wait(
+            {execution, heartbeat}, return_when=asyncio.FIRST_COMPLETED
+        )
+        if heartbeat in done:
+            # A completed heartbeat task means lease renewal failed.
             heartbeat.result()
-        except Exception:
-            execution.cancel()
-            await asyncio.gather(execution, return_exceptions=True)
-            raise
-        # The heartbeat loop only returns normally after stop_event is set.
-    stop_event.set()
-    await heartbeat
-    return await execution
+        return await execution
+    finally:
+        stop_event.set()
+        for child in (execution, heartbeat):
+            if not child.done():
+                child.cancel()
+        await asyncio.gather(execution, heartbeat, return_exceptions=True)
 
 
 async def process_task(task: dict, worker_id: str, provider: ModelProvider) -> bool:

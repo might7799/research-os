@@ -61,6 +61,25 @@ export default function AttachmentPicker({ token, scopeType = 'general', scopeId
     }
   };
 
+  const download = async (item) => {
+    try {
+      const response = await fetch(`${API_ROOT}/attachments/${item.id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) throw new Error("تعذر تنزيل الملف");
+      const url = URL.createObjectURL(await response.blob());
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = item.filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err.message || "تعذر تنزيل الملف");
+    }
+  };
+
   const remove = async (id) => {
     setError('');
     try {
@@ -93,7 +112,10 @@ export default function AttachmentPicker({ token, scopeType = 'general', scopeId
           {items.map((item) => (
             <li key={item.id}>
               <span>{item.filename} <small>{Math.ceil(item.size_bytes / 1024)} KB</small></span>
-              <button type="button" className="attachment-remove" onClick={() => remove(item.id)} aria-label={`حذف ${item.filename}`}>حذف</button>
+              <div className="attachment-item-actions">
+                <button type="button" className="attachment-download" onClick={() => download(item)}>تنزيل</button>
+                <button type="button" className="attachment-remove" onClick={() => remove(item.id)} aria-label={`حذف ${item.filename}`}>حذف</button>
+              </div>
             </li>
           ))}
         </ul>

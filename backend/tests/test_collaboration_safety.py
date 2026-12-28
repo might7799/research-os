@@ -70,6 +70,12 @@ def test_collaboration_handoff_retry_reuses_child_and_does_not_duplicate_feed_ev
         "objective": "تحقق من التفسير البديل نفسه.",
         "idempotency_key": "stable-handoff-retry-key",
     }
+    missing_key = client.post(
+        f"/api/agent-tasks/{task_id}/handoff",
+        headers=owner,
+        json={"objective": payload["objective"]},
+    )
+    assert missing_key.status_code == 422
 
     first = client.post(f"/api/agent-tasks/{task_id}/handoff", headers=owner, json=payload)
     retry = client.post(f"/api/agent-tasks/{task_id}/handoff", headers=owner, json=payload)

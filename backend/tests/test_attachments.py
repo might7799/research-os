@@ -1,6 +1,7 @@
 import uuid
 from io import BytesIO
 from zipfile import ZipFile
+from pypdf import PdfWriter
 
 from fastapi.testclient import TestClient
 
@@ -183,3 +184,21 @@ def test_image_extraction_reports_ocr_unavailable():
     response = client.post(f"/api/attachments/{image.json()['id']}/extract", headers=headers)
     assert response.status_code == 422
     assert "image OCR is not available" in response.json()["detail"]
+
+
+
+def test_pdf_extraction_rejects_scanned_or_empty_text_without_claiming_ocr():
+    headers = _headers()
+    buffer = BytesIO()
+    writer = PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+    writer.write(buffer)
+    uploaded = client.post(
+        "/api/attachments",
+        headers={**headers, "x-file-name": "blank.pdf"},
+        content=buffer.getvalue(),
+    )
+    assert uploaded.status_code == 201
+    response = client.post(f"/api/attachments/{uploaded.json()['id']}/extract", headers=headers)
+    assert response.status_code == 422
+    assert "scanned PDFs and image OCR are not supported" in response.json()["detail"]

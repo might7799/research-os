@@ -1,9 +1,26 @@
 import os
 from pathlib import Path
+from urllib.parse import urlparse
 
 BASE_DIR = Path(__file__).resolve().parents[1]
 APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
 PRODUCTION_ENVS = {"prod", "production"}
+
+PUBLIC_APP_URL = os.getenv(
+    "PUBLIC_APP_URL",
+    "https://research-os-production-e58a.up.railway.app",
+).strip().rstrip("/")
+_public_app_url_parts = urlparse(PUBLIC_APP_URL)
+if (
+    _public_app_url_parts.scheme not in ({"https"} if APP_ENV in PRODUCTION_ENVS else {"http", "https"})
+    or not _public_app_url_parts.hostname
+    or _public_app_url_parts.username is not None
+    or _public_app_url_parts.password is not None
+    or _public_app_url_parts.path not in ("", "/")
+    or _public_app_url_parts.query
+    or _public_app_url_parts.fragment
+):
+    raise RuntimeError("PUBLIC_APP_URL must be a valid HTTPS origin in production")
 
 DATABASE_URL = os.getenv("DATABASE_URL")
 if not DATABASE_URL:

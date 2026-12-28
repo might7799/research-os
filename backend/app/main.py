@@ -30,7 +30,7 @@ from app.agent_platform import (
     list_agents, list_task_events, list_tasks, seed_default_agents,
 )
 from app.auth import generate_api_token, hash_password, verify_password
-from app.config import APP_ENV, DATABASE_URL, PRODUCTION_ENVS
+from app.config import APP_ENV, DATABASE_URL, PRODUCTION_ENVS, PUBLIC_APP_URL
 from app.database import (
     DATABASE_ERRORS,
     get_connection,
@@ -45,6 +45,7 @@ from app.research_intelligence import (
     add_cumulative_context,
     build_research_system_instruction,
 )
+from app.request_limits import SensitiveRouteRateLimitMiddleware
 from app.security import (
     create_password_reset_token,
     decode_password_reset_token,
@@ -53,6 +54,7 @@ from app.security import (
     decode_token_value,
     decode_access_token,
     password_fingerprint,
+    recovery_window_is_active,
 )
 
 logger = logging.getLogger(__name__)
@@ -65,6 +67,12 @@ configured_origins = [
     for origin in os.getenv("CORS_ORIGINS", "").split(",")
     if origin.strip()
 ]
+rate_limit_enabled = os.getenv(
+    "RESEARCH_OS_RATE_LIMIT_ENABLED",
+    "1" if APP_ENV in PRODUCTION_ENVS or DATABASE_URL.startswith("postgresql://") else "0",
+).strip().lower() in {"1", "true", "yes"}
+if rate_limit_enabled:
+    app.add_middleware(SensitiveRouteRateLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(dict.fromkeys([
@@ -78,6 +86,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept", "X-File-Name"],
 )
+
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 app.mount(
     "/assets",
@@ -3124,7 +3133,7 @@ def login(payload: LoginRequest) -> Dict[str, Any]:
 
 
 @app.post("/api/auth/password-reset/request")
-def request_password_reset(payload: PasswordResetRequest, request: Request) -> Dict[str, str]:
+def request_password_reset(payload: PasswordResetRequest) -> Dict[str, str]:
     generic = {"message": "If the email is registered, a password-reset link has been sent."}
     email = payload.email.strip().lower()
     if not email or len(email) > 254:
@@ -3136,11 +3145,16 @@ def request_password_reset(payload: PasswordResetRequest, request: Request) -> D
         ).fetchone()
     if not user:
         return generic
+
+    # Keep the public response identical for known/unknown addresses and for
+    # unavailable email delivery. Never expose account existence via provider config.
     api_key = os.getenv("RESEND_API_KEY", "").strip()
     if not api_key:
-        raise HTTPException(status_code=503, detail="Password reset email is temporarily unavailable")
+        logger.warning("Password reset requested while email delivery is not configured")
+        return generic
+
     reset_token = create_password_reset_token(user["username"], user["email"], user["password_hash"])
-    reset_url = str(request.base_url).rstrip("/") + "/?reset_token=" + quote(reset_token, safe="")
+    reset_url = PUBLIC_APP_URL + "/?reset_token=" + quote(reset_token, safe="")
     sender = os.getenv("RESEND_FROM_EMAIL", "onboarding@resend.dev").strip()
     try:
         response = httpx.post(
@@ -3159,8 +3173,8 @@ def request_password_reset(payload: PasswordResetRequest, request: Request) -> D
             timeout=10.0,
         )
         response.raise_for_status()
-    except httpx.HTTPError as exc:
-        raise HTTPException(status_code=503, detail="Password reset email could not be sent. Check the email service configuration.") from exc
+    except httpx.HTTPError:
+        logger.exception("Password reset email delivery failed")
     return generic
 
 
@@ -3185,9 +3199,14 @@ def confirm_password_reset(payload: PasswordResetConfirm) -> Dict[str, str]:
 
 @app.post("/api/admin/recover-account")
 def recover_account_access(payload: AccountRecoveryRequest) -> Dict[str, str]:
-    """Temporarily recover the single owner account using an out-of-band Railway secret."""
+    """Temporarily recover the single owner account using a short-lived Railway secret."""
     configured_key = os.getenv("RESEARCH_OS_ACCOUNT_RECOVERY_KEY", "").strip()
-    if not configured_key or len(configured_key) < 32:
+    recovery_expires_at = os.getenv("RESEARCH_OS_ACCOUNT_RECOVERY_EXPIRES_AT", "").strip()
+    if (
+        not configured_key
+        or len(configured_key) < 32
+        or not recovery_window_is_active(recovery_expires_at)
+    ):
         raise HTTPException(status_code=404, detail="Not found")
     if not hmac.compare_digest(configured_key, payload.recovery_key):
         raise HTTPException(status_code=404, detail="Not found")
@@ -3208,7 +3227,13 @@ def recover_account_access(payload: AccountRecoveryRequest) -> Dict[str, str]:
             "UPDATE users SET password_hash = ?, api_token = ? WHERE id = ?",
             (new_hash, token_digest(new_api_token), user["id"]),
         )
-    return {"message": "Account password updated. Remove RESEARCH_OS_ACCOUNT_RECOVERY_KEY from Railway now."}
+    logger.warning("Emergency owner recovery completed; remove temporary recovery settings immediately")
+    return {
+        "message": (
+            "Account password updated. Remove RESEARCH_OS_ACCOUNT_RECOVERY_KEY "
+            "and RESEARCH_OS_ACCOUNT_RECOVERY_EXPIRES_AT from Railway now."
+        )
+    }
 
 
 @app.get("/api/search-history")
@@ -3557,7 +3582,7 @@ def get_claim_relations(claim_id: int, user: Dict[str, Any] = Depends(get_curren
 
 @app.get("/api/search")
 async def search(
-    query: str = Query(..., alias="q"),
+    query: str = Query(..., alias="q", min_length=2, max_length=240),
     workspace_id: int | None = Query(default=None),
     authorization: str | None = Header(default=None, alias="Authorization"),
 ) -> Dict[str, Any]:

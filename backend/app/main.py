@@ -23,6 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from fastapi.staticfiles import StaticFiles
 
+from app.attachments import create_attachments_router, ensure_sqlite_attachment_schema
 from app.agent_platform import (
     AgentTaskError, IdempotencyConflict, cancel_task, create_task, get_task,
     list_agents, list_task_events, list_tasks, seed_default_agents,
@@ -94,6 +95,7 @@ if APP_ENV in PRODUCTION_ENVS or DATABASE_URL.startswith("postgresql://"):
     verify_database_connection()
 else:
     init_db()
+    ensure_sqlite_attachment_schema()
 
 seed_default_agents()
 
@@ -957,6 +959,9 @@ def get_user_from_access_token(token: str) -> Dict[str, Any]:
 
 def get_current_user(user_token: str = Depends(decode_token)) -> Dict[str, Any]:
     return get_user_from_access_token(user_token)
+
+
+app.include_router(create_attachments_router(get_current_user))
 
 
 def get_owned_workspace(user_id: int, workspace_id: int) -> Dict[str, Any]:

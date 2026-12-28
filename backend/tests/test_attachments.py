@@ -1,4 +1,6 @@
 import uuid
+from io import BytesIO
+from zipfile import ZipFile
 
 from fastapi.testclient import TestClient
 
@@ -132,3 +134,52 @@ def test_capacitor_cors_allows_attachment_filename_header():
     )
     assert response.status_code == 200
     assert "x-file-name" in response.headers["access-control-allow-headers"].lower()
+
+
+
+def test_text_and_docx_extraction_is_local_and_user_scoped():
+    headers = _headers()
+    text_upload = client.post(
+        "/api/attachments",
+        headers={**headers, "x-file-name": "notes.txt"},
+        content="نص بحثي قابل للاستخراج".encode("utf-8"),
+    )
+    assert text_upload.status_code == 201
+    text_result = client.post(f"/api/attachments/{text_upload.json()['id']}/extract", headers=headers)
+    assert text_result.status_code == 200
+    assert text_result.json()["text"] == "نص بحثي قابل للاستخراج"
+    assert text_result.json()["external_processing"] is False
+    assert text_result.json()["method"] == "utf8"
+
+    docx_buffer = BytesIO()
+    document_xml = (
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        '<w:body><w:p><w:r><w:t>First research paragraph</w:t></w:r></w:p>'
+        '<w:p><w:r><w:t>Second paragraph</w:t></w:r></w:p></w:body></w:document>'
+    )
+    with ZipFile(docx_buffer, "w") as archive:
+        archive.writestr("[Content_Types].xml", "<Types/>")
+        archive.writestr("word/document.xml", document_xml)
+    docx_upload = client.post(
+        "/api/attachments",
+        headers={**headers, "x-file-name": "paper.docx"},
+        content=docx_buffer.getvalue(),
+    )
+    assert docx_upload.status_code == 201
+    docx_result = client.post(f"/api/attachments/{docx_upload.json()['id']}/extract", headers=headers)
+    assert docx_result.status_code == 200
+    assert docx_result.json()["text"] == "First research paragraph\\nSecond paragraph"
+    assert docx_result.json()["method"] == "docx_xml"
+
+
+def test_image_extraction_reports_ocr_unavailable():
+    headers = _headers()
+    image = client.post(
+        "/api/attachments",
+        headers={**headers, "x-file-name": "figure.png"},
+        content=b"\\x89PNG\\r\\n\\x1a\\n",
+    )
+    assert image.status_code == 201
+    response = client.post(f"/api/attachments/{image.json()['id']}/extract", headers=headers)
+    assert response.status_code == 422
+    assert "image OCR is not available" in response.json()["detail"]

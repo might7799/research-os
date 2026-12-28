@@ -12,7 +12,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 from urllib.parse import quote, unquote
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from pypdf import PdfReader
 
@@ -92,6 +92,7 @@ def _detect_type(data: bytes, filename: str) -> str:
 
 MAX_EXTRACTED_CHARS = 50_000
 MAX_PDF_PAGES = 100
+EXTRACTION_CHUNK_CHARS = 4_500
 
 
 def _extract_text(mime_type: str, data: bytes) -> dict:
@@ -266,7 +267,7 @@ def create_attachments_router(get_current_user):
 
 
     @router.post("/{attachment_id}/extract")
-    def extract_attachment(attachment_id: int, user: dict = Depends(get_current_user)):
+    def extract_attachment(attachment_id: int, offset: int = Query(default=0, ge=0, le=MAX_EXTRACTED_CHARS), user: dict = Depends(get_current_user)):
         with get_connection() as conn:
             row = conn.execute(
                 "SELECT filename, mime_type, content FROM attachments WHERE id = ? AND user_id = ?",
@@ -275,11 +276,23 @@ def create_attachments_router(get_current_user):
         if not row:
             raise HTTPException(status_code=404, detail="Attachment not found")
         extracted = _extract_text(row["mime_type"], bytes(row["content"]))
+        full_text = extracted["text"]
+        if offset >= len(full_text):
+            raise HTTPException(status_code=416, detail="No more extracted text remains")
+        chunk = full_text[offset:offset + EXTRACTION_CHUNK_CHARS]
+        next_offset = offset + len(chunk)
         return {
             "attachment_id": attachment_id,
             "filename": row["filename"],
             "mime_type": row["mime_type"],
-            **extracted,
+            "text": chunk,
+            "method": extracted["method"],
+            "characters": len(chunk),
+            "offset": offset,
+            "next_offset": next_offset,
+            "total_characters": len(full_text),
+            "has_more": next_offset < len(full_text),
+            "source_truncated": extracted["truncated"],
             "external_processing": False,
         }
 

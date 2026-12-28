@@ -13,7 +13,10 @@ import os
 import socket
 from typing import Any
 
-from app.agent_platform import claim_next_task, fail_task, finish_task
+from app.agent_platform import (
+    SUPPORTED_TASK_TYPES, claim_next_task, fail_task, finish_task,
+    heartbeat_task, reserve_task_budget_unit,
+)
 from app.providers.base import ModelProvider, ProviderError, GenerationResult
 from app.providers.gemini import GeminiProvider
 from app.research_intelligence import build_research_system_instruction
@@ -169,9 +172,81 @@ async def execute_task(task: dict, provider: ModelProvider) -> dict[str, Any]:
     }
 
 
+class BudgetedProvider:
+    """Reserve one durable task budget unit before every external generation call."""
+
+    def __init__(self, task_id: str, worker_id: str, provider: ModelProvider):
+        self.task_id = task_id
+        self.worker_id = worker_id
+        self.provider = provider
+
+    async def generate(self, prompt: str, system_instruction: str,
+                       max_output_tokens: int = 1200) -> GenerationResult:
+        reservation = await asyncio.to_thread(
+            reserve_task_budget_unit, self.task_id, self.worker_id
+        )
+        if not reservation["reserved"]:
+            reason = reservation.get("reason")
+            if reason == "budget_exhausted":
+                raise ProviderError(
+                    "task_budget_exhausted",
+                    "Task generation-call budget is exhausted",
+                    False,
+                )
+            raise ProviderError(
+                "worker_lease_lost",
+                "Worker no longer owns a valid task lease",
+                False,
+            )
+        return await self.provider.generate(
+            prompt, system_instruction, max_output_tokens=max_output_tokens
+        )
+
+
+async def _maintain_task_lease(
+    task_id: str, worker_id: str, stop_event: asyncio.Event
+) -> None:
+    while True:
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=45)
+            return
+        except asyncio.TimeoutError:
+            renewed = await asyncio.to_thread(heartbeat_task, task_id, worker_id, 300)
+            if not renewed:
+                raise ProviderError(
+                    "worker_lease_lost",
+                    "Worker lease could not be renewed",
+                    False,
+                )
+
+
+async def _execute_with_lease(task: dict, worker_id: str, provider: ModelProvider) -> dict:
+    stop_event = asyncio.Event()
+    execution = asyncio.create_task(
+        execute_task(task, BudgetedProvider(task["id"], worker_id, provider))
+    )
+    heartbeat = asyncio.create_task(
+        _maintain_task_lease(task["id"], worker_id, stop_event)
+    )
+    done, _ = await asyncio.wait(
+        {execution, heartbeat}, return_when=asyncio.FIRST_COMPLETED
+    )
+    if heartbeat in done:
+        try:
+            heartbeat.result()
+        except Exception:
+            execution.cancel()
+            await asyncio.gather(execution, return_exceptions=True)
+            raise
+        # The heartbeat loop only returns normally after stop_event is set.
+    stop_event.set()
+    await heartbeat
+    return await execution
+
+
 async def process_task(task: dict, worker_id: str, provider: ModelProvider) -> bool:
     try:
-        result = await execute_task(task, provider)
+        result = await _execute_with_lease(task, worker_id, provider)
         completed = finish_task(task["id"], worker_id, result)
         if not completed:
             logger.warning("Task lease lost before completion; task_id=%s", task["id"])
@@ -181,6 +256,8 @@ async def process_task(task: dict, worker_id: str, provider: ModelProvider) -> b
         logger.warning("Provider task failed; task_id=%s code=%s retryable=%s",
                        task["id"], exc.code, exc.retryable)
         return False
+    except asyncio.CancelledError:
+        raise
     except Exception:
         fail_task(task["id"], worker_id, "worker_internal_error", retryable=False)
         logger.exception("Unexpected worker failure; task_id=%s", task["id"])
@@ -201,7 +278,9 @@ async def run_worker(stop_event: asyncio.Event | None = None) -> None:
     while not stop_event.is_set():
         # A collaboration is capped at three 60-second provider calls. A five-minute
         # lease covers that bounded sequence without introducing a permanent worker.
-        task = await asyncio.to_thread(claim_next_task, worker_id, 300)
+        task = await asyncio.to_thread(
+            claim_next_task, worker_id, 300, tuple(SUPPORTED_TASK_TYPES)
+        )
         if task is None:
             try:
                 await asyncio.wait_for(stop_event.wait(), timeout=poll_seconds)

@@ -710,7 +710,7 @@ export default function App() {
                 {aiLoading && <div className="ai-thinking"><span className="ai-thinking-dot" /> يُعدّ الإجابة...</div>}
               </div>
               <form className="ai-composer" onSubmit={sendAiMessage}><textarea value={aiInput} onChange={(event) => setAiInput(event.target.value)} maxLength={6000} rows={3} placeholder="اكتب سؤالك البحثي..." required disabled={aiSessionsLoading || !activeAiSessionId} />{session?.token && activeAiSessionId && <AttachmentPicker token={session.token} scopeType="chat" scopeId={activeAiSessionId} title="مرفقات هذه المحادثة" onExtract={(result) => {
-                    const prefix = `\\n\\n[مقتطف مستخرج من الملف: ${result.filename}]\\n`;
+                    const prefix = `\n\n[مقتطف مستخرج من الملف: ${result.filename}]\n`;
                     const available = Math.max(0, 6000 - aiInput.length - prefix.length);
                     const insertedText = result.text.slice(0, available);
                     if (!insertedText.length) {

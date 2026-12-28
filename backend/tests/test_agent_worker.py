@@ -5,8 +5,14 @@ import httpx
 import pytest
 
 from app.providers.base import GenerationResult, ProviderError
+from fastapi.testclient import TestClient
+
+from app import agent_platform
+from app.main import app
 from app.providers.gemini import GeminiProvider
-from app.worker import build_task_instruction, build_task_prompt, execute_task
+from app.worker import build_task_instruction, build_task_prompt, execute_task, process_task
+
+client = TestClient(app)
 
 
 def test_gemini_provider_parses_answer_and_usage_without_leaking_key():
@@ -180,3 +186,61 @@ def test_orchestrator_does_not_synthesize_if_a_review_pass_fails():
         asyncio.run(execute_task(task, provider))
     assert caught.value.code == "provider_rate_limited"
     assert provider.calls == 2
+
+
+
+def test_process_task_enforces_budget_across_all_collaboration_passes():
+    suffix = __import__("uuid").uuid4().hex[:10]
+    registered = client.post(
+        "/api/auth/register",
+        json={
+            "username": f"budget_{suffix}",
+            "email": f"{suffix}@example.com",
+            "password": "StrongPass123!",
+        },
+    )
+    assert registered.status_code == 201
+    headers = {"Authorization": f"Bearer {registered.json()['token']}"}
+    created = client.post(
+        "/api/agent-tasks",
+        headers=headers,
+        json={
+            "agent_id": "research_orchestrator",
+            "task_type": "research_design",
+            "objective": "نفذ مراجعتين ثم توقف قبل تجاوز الميزانية.",
+        },
+    )
+    assert created.status_code == 202
+    task_id = created.json()["id"]
+    task = agent_platform.claim_next_task("budgeted-process-worker", lease_seconds=300)
+    assert task["id"] == task_id
+
+    with agent_platform.get_connection() as conn:
+        conn.execute("UPDATE agent_tasks SET budget_units = 2 WHERE id = ?", (task_id,))
+        task["budget_units"] = 2
+
+    class CountingProvider:
+        def __init__(self):
+            self.calls = 0
+
+        async def generate(self, prompt, system_instruction, max_output_tokens=1200):
+            self.calls += 1
+            return GenerationResult(
+                text=f"مخرج المراجعة {self.calls}",
+                provider="fake",
+                model="unit-test",
+                input_tokens=10,
+                output_tokens=5,
+                total_tokens=15,
+            )
+
+    provider = CountingProvider()
+    completed = asyncio.run(process_task(task, "budgeted-process-worker", provider))
+    assert completed is False
+    assert provider.calls == 2
+
+    final = client.get(f"/api/agent-tasks/{task_id}", headers=headers)
+    assert final.status_code == 200
+    assert final.json()["status"] == "failed"
+    assert final.json()["error_code"] == "task_budget_exhausted"
+    assert final.json()["budget_units_used"] == 2

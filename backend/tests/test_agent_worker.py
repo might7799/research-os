@@ -520,6 +520,8 @@ def test_structural_arbitration_and_append_only_human_decisions_are_tenant_scope
     })
     assert created.status_code == 202
     task_id = created.json()["id"]
+    with agent_platform.get_connection() as conn:
+        conn.execute("UPDATE agent_tasks SET priority = 100 WHERE id = ?", (task_id,))
     task = agent_platform.claim_next_task(
         "arbitration-worker", lease_seconds=300,
         task_types=tuple(sorted(agent_platform.SUPPORTED_TASK_TYPES)),

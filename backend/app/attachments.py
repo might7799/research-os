@@ -111,7 +111,7 @@ def _extract_text(mime_type: str, data: bytes) -> dict:
                 ]
                 if parts:
                     paragraphs.append("".join(parts))
-            extracted = "\\n".join(paragraphs)
+            extracted = "\n".join(paragraphs)
         except (KeyError, ET.ParseError, zipfile.BadZipFile, OSError) as exc:
             raise HTTPException(status_code=422, detail="Unable to extract text from this DOCX file") from exc
         method = "docx_xml"
@@ -122,7 +122,7 @@ def _extract_text(mime_type: str, data: bytes) -> dict:
                 raise HTTPException(status_code=422, detail="Encrypted PDFs are not supported")
             if len(reader.pages) > MAX_PDF_PAGES:
                 raise HTTPException(status_code=413, detail="PDF exceeds the 100-page extraction limit")
-            extracted = "\\n".join((page.extract_text() or "") for page in reader.pages)
+            extracted = "\n".join((page.extract_text() or "") for page in reader.pages)
         except HTTPException:
             raise
         except Exception as exc:

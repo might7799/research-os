@@ -172,6 +172,24 @@ def test_text_and_docx_extraction_is_local_and_user_scoped():
     assert docx_result.json()["text"] == "First research paragraph\nSecond paragraph"
     assert docx_result.json()["method"] == "docx_xml"
 
+    long_text = "A" * 5000
+    long_upload = client.post(
+        "/api/attachments",
+        headers={**headers, "x-file-name": "long.txt"},
+        content=long_text.encode("utf-8"),
+    )
+    first_chunk = client.post(f"/api/attachments/{long_upload.json()['id']}/extract", headers=headers)
+    assert first_chunk.status_code == 200
+    assert len(first_chunk.json()["text"]) == 4500
+    assert first_chunk.json()["has_more"] is True
+    second_chunk = client.post(
+        f"/api/attachments/{long_upload.json()['id']}/extract?offset={first_chunk.json()['next_offset']}",
+        headers=headers,
+    )
+    assert second_chunk.status_code == 200
+    assert second_chunk.json()["text"] == "A" * 500
+    assert second_chunk.json()["has_more"] is False
+
 
 def test_image_extraction_reports_ocr_unavailable():
     headers = _headers()

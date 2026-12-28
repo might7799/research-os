@@ -229,6 +229,66 @@ def list_task_events(user_id: int, task_id: str) -> list[dict] | None:
     return events
 
 
+
+
+def append_collaboration_message(user_id: int, task_id: str, content: str) -> dict | None:
+    """Append a researcher message to the task's durable, tenant-scoped event log."""
+    content = (content or "").strip()
+    if not content or len(content) > 6000:
+        raise AgentTaskError("Message must contain 1–6000 characters")
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT status FROM agent_tasks WHERE id = ? AND user_id = ?",
+            (task_id, user_id),
+        ).fetchone()
+        if not row:
+            return None
+        _event(
+            conn, task_id, user_id, "collaboration_message",
+            row["status"], row["status"],
+            {"actor": "user", "actor_label": "الباحث",
+             "message_type": "human_message", "content": content},
+        )
+        stored = conn.execute(
+            """SELECT event_type, from_status, to_status, metadata_json, created_at
+               FROM agent_task_events
+               WHERE task_id = ? AND user_id = ? AND event_type = 'collaboration_message'
+               ORDER BY id DESC LIMIT 1""",
+            (task_id, user_id),
+        ).fetchone()
+    metadata = json.loads(stored["metadata_json"] or "{}")
+    return {
+        "event_type": stored["event_type"], "from_status": stored["from_status"],
+        "to_status": stored["to_status"], "metadata": metadata,
+        "created_at": stored["created_at"],
+    }
+
+
+def record_collaboration_handoff(
+    user_id: int, parent_task_id: str, child_task_id: str, objective: str,
+) -> bool:
+    """Record an explicit parent-to-follow-up task handoff without claiming execution."""
+    with get_connection() as conn:
+        parent = conn.execute(
+            "SELECT status FROM agent_tasks WHERE id = ? AND user_id = ?",
+            (parent_task_id, user_id),
+        ).fetchone()
+        child = conn.execute(
+            "SELECT id FROM agent_tasks WHERE id = ? AND user_id = ?",
+            (child_task_id, user_id),
+        ).fetchone()
+        if not parent or not child:
+            return False
+        _event(
+            conn, parent_task_id, user_id, "collaboration_handoff",
+            parent["status"], parent["status"],
+            {"actor": "user", "actor_label": "الباحث",
+             "child_task_id": child_task_id, "objective": objective[:4000],
+             "handoff_status": "queued_not_executed"},
+        )
+    return True
+
+
 def claim_next_task(worker_id: str, lease_seconds: int = 90,
                     task_types: tuple[str, ...] | None = None) -> dict | None:
     """Atomically claim one task; PostgreSQL uses row locks and SKIP LOCKED."""

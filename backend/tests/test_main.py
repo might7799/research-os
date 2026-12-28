@@ -2403,6 +2403,17 @@ def test_synthesis_is_deterministic_conservative_traceable_and_isolated():
         "claim_ids": [support_id],
         "decision_ids": [f"decision:workspace:{workspace_id}:claim:{support_id}"],
         "evidence_ids": [support["id"]],
+        "evidence_locations": [{
+            "evidence_id": support["id"],
+            "status": "locator_missing",
+            "page_start": None,
+            "page_end": None,
+            "section": None,
+            "paragraph": None,
+            "locator": None,
+            "method": None,
+            "recorded_at": None,
+        }],
         "conflict_ids": [],
         "relation_ids": [],
         "source_ids": ["synthesis-support"],
@@ -3425,7 +3436,7 @@ def test_evidence_source_locator_is_validated_persisted_and_visible_in_assessmen
     locator = next(f for f in item["findings"] if f["dimension"] == "source_locator")
     assert locator["status"] == "passed"
     assert locator["value"]["page_start"] == 4
-    assert "does not independently verify" in locator["message"]
+    assert "content matching has not been performed" in locator["message"]
 
     legacy = client.post("/api/evidence", headers=headers, json={
         "source_title": "Legacy-compatible", "doi": "10.1000/legacy", "excerpt": "Old style payload",

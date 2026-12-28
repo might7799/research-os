@@ -269,9 +269,13 @@ def record_collaboration_handoff(
 ) -> bool:
     """Record an explicit parent-to-follow-up task handoff without claiming execution."""
     with get_connection() as conn:
+        parent_query = "SELECT status FROM agent_tasks WHERE id = ? AND user_id = ?"
+        if getattr(conn, "is_postgresql", False):
+            # Serialize concurrent retries on the same parent before checking
+            # whether this child handoff has already been appended.
+            parent_query += " FOR UPDATE"
         parent = conn.execute(
-            "SELECT status FROM agent_tasks WHERE id = ? AND user_id = ?",
-            (parent_task_id, user_id),
+            parent_query, (parent_task_id, user_id)
         ).fetchone()
         child = conn.execute(
             "SELECT id FROM agent_tasks WHERE id = ? AND user_id = ?",

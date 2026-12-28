@@ -279,6 +279,18 @@ def record_collaboration_handoff(
         ).fetchone()
         if not parent or not child:
             return False
+        # A retried HTTP request can resolve to the same child task through
+        # create_task idempotency. Do not append a second handoff event for it.
+        existing_events = conn.execute(
+            """SELECT metadata_json FROM agent_task_events
+               WHERE task_id = ? AND user_id = ? AND event_type = 'collaboration_handoff'
+               ORDER BY id DESC""",
+            (parent_task_id, user_id),
+        ).fetchall()
+        for existing in existing_events:
+            metadata = json.loads(existing["metadata_json"] or "{}")
+            if metadata.get("child_task_id") == child_task_id:
+                return True
         _event(
             conn, parent_task_id, user_id, "collaboration_handoff",
             parent["status"], parent["status"],

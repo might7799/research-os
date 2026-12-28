@@ -170,12 +170,20 @@ def _arbitration_packet(checkpoints: list[dict]) -> dict:
         model_relationship = "not_assessable"
     else:
         status = "ready_for_human_review"
+        provider_metadata_complete = bool(
+            methodological.get("provider") and adversarial.get("provider")
+            and methodological.get("model") and adversarial.get("model")
+        )
         same_provider = methodological.get("provider") == adversarial.get("provider")
         same_model = methodological.get("model") == adversarial.get("model")
         model_relationship = (
-            "same_provider_and_model_role_separation_only"
-            if same_provider and same_model
-            else "provider_or_model_diversity_recorded_not_independence_proof"
+            "provider_model_metadata_incomplete"
+            if not provider_metadata_complete
+            else (
+                "same_provider_and_model_role_separation_only"
+                if same_provider and same_model
+                else "provider_or_model_diversity_recorded_not_independence_proof"
+            )
         )
     return {
         "status": status,

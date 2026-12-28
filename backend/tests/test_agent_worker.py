@@ -374,3 +374,67 @@ def test_generation_budget_is_not_reset_when_task_retries():
     assert final.json()["error_code"] == "task_budget_exhausted"
     assert final.json()["attempt_count"] == 2
     assert final.json()["budget_units_used"] == 1
+
+
+def test_worker_persists_partial_review_run_and_keeps_it_after_retry():
+    suffix = uuid.uuid4().hex[:10]
+    registered = client.post("/api/auth/register", json={
+        "username": f"reviewretry_{suffix}",
+        "email": f"{suffix}@example.com",
+        "password": "StrongPass123!",
+    })
+    assert registered.status_code == 201
+    headers = {"Authorization": f"Bearer {registered.json()['token']}"}
+    created = client.post("/api/agent-tasks", headers=headers, json={
+        "agent_id": "research_orchestrator",
+        "task_type": "research_design",
+        "objective": "احفظ المراجعة الأولى حتى إذا فشلت الثانية.",
+    })
+    assert created.status_code == 202
+    task_id = created.json()["id"]
+
+    first_attempt = agent_platform.claim_next_task(
+        "review-retry-worker-a", lease_seconds=300,
+        task_types=tuple(sorted(agent_platform.SUPPORTED_TASK_TYPES)),
+    )
+    assert first_attempt["id"] == task_id
+
+    class FailOnSecondCall:
+        def __init__(self):
+            self.calls = 0
+
+        async def generate(self, prompt, system_instruction, max_output_tokens=1200):
+            self.calls += 1
+            if self.calls == 2:
+                raise ProviderError("provider_rate_limited", "limited", True)
+            return GenerationResult("مخرج محفوظ", "fake", "unit-test", 10, 5, 15)
+
+    assert asyncio.run(process_task(first_attempt, "review-retry-worker-a", FailOnSecondCall())) is False
+    partial = client.get(f"/api/agent-tasks/{task_id}/reviews", headers=headers)
+    assert partial.status_code == 200
+    assert len(partial.json()) == 1
+    assert partial.json()[0]["status"] == "failed"
+    assert [item["sequence"] for item in partial.json()[0]["checkpoints"]] == [1]
+
+    second_attempt = agent_platform.claim_next_task(
+        "review-retry-worker-b", lease_seconds=300,
+        task_types=tuple(sorted(agent_platform.SUPPORTED_TASK_TYPES)),
+    )
+    assert second_attempt["id"] == task_id
+    class SuccessProvider:
+        def __init__(self):
+            self.calls = 0
+        async def generate(self, prompt, system_instruction, max_output_tokens=1200):
+            self.calls += 1
+            return GenerationResult(f"مخرج {self.calls}", "fake", "unit-test", 10, 5, 15)
+
+    assert asyncio.run(process_task(second_attempt, "review-retry-worker-b", SuccessProvider())) is True
+    final = client.get(f"/api/agent-tasks/{task_id}/reviews", headers=headers)
+    assert final.status_code == 200
+    runs = final.json()
+    assert len(runs) == 2
+    assert [run["attempt_number"] for run in runs] == [1, 2]
+    assert [item["sequence"] for item in runs[0]["checkpoints"]] == [1]
+    assert [item["sequence"] for item in runs[1]["checkpoints"]] == [1, 2, 3]
+    assert runs[1]["status"] == "completed"
+    assert runs[0]["checkpoints"][0]["output_text"] == "مخرج محفوظ"

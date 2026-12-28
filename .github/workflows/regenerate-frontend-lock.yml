@@ -23,7 +23,9 @@ jobs:
           node-version: "22"
       - name: Resolve dependencies and regenerate lockfile
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-      - name: Apply non-breaking security fixes to the lockfile
+      - name: Update all dependencies within declared semver ranges
+        run: npm update --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Apply remaining compatible security fixes
         run: npm audit fix --ignore-scripts --no-fund
       - name: Verify clean locked installation
         run: npm ci --ignore-scripts --no-audit --no-fund

@@ -43,15 +43,20 @@ def _collapse_whitespace_with_offsets(value: str) -> tuple[str, array]:
 
 
 def _find_occurrences(haystack: str, needle: str) -> list[int]:
-    """Find overlapping literal occurrences using the optimized string search."""
+    """Find at most two overlapping occurrences using optimized string search.
+
+    The caller only needs to distinguish zero, one, or multiple matches. Capping
+    at two prevents repetitive input from allocating an unbounded positions list.
+    """
     positions: list[int] = []
     start = 0
-    while True:
+    while len(positions) < 2:
         position = haystack.find(needle, start)
         if position < 0:
-            return positions
+            break
         positions.append(position)
         start = position + 1
+    return positions
 
 
 def verify_excerpt(excerpt: str, source_text: str) -> dict[str, Any]:

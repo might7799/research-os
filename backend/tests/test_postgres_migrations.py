@@ -74,6 +74,7 @@ def test_migration_creates_all_thirteen_missing_tables_without_altering_existing
             "agent_definitions",
             "agent_tasks",
             "agent_task_events",
+            "attachments",
         ],
         "existing_tables": [],
     }

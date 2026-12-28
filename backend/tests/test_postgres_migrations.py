@@ -78,6 +78,7 @@ def test_migration_creates_all_seventeen_missing_tables_without_altering_existin
             "agent_review_checkpoints",
             "agent_review_decisions",
             "attachments",
+            "evidence_quote_verifications",
         ],
         "existing_tables": [],
     }

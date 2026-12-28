@@ -108,7 +108,7 @@ async def execute_task(task: dict, provider: ModelProvider, review_run_id: str |
             record_review_checkpoint,
             review_run_id, task["id"], task["user_id"], worker_id,
             sequence, role_agent_id,
-            ROLE_INSTRUCTIONS.get(role_agent_id, "research_agent"),
+            role_agent_id,
             prompt, instruction, generated.text, generated.provider, generated.model,
             {"input_tokens": generated.input_tokens,
              "output_tokens": generated.output_tokens,

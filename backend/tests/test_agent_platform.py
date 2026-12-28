@@ -263,3 +263,49 @@ def test_worker_claim_filter_leaves_legacy_unsupported_tasks_queued():
     legacy = client.get(f"/api/agent-tasks/{legacy_id}", headers=headers)
     assert legacy.status_code == 200
     assert legacy.json()["status"] == "queued"
+
+
+def test_collaboration_room_exposes_auditable_timeline_and_limits():
+    owner = register_user("room_owner")
+    other = register_user("room_other")
+    created = client.post(
+        "/api/agent-tasks",
+        headers=owner,
+        json={
+            "agent_id": "research_orchestrator",
+            "task_type": "evidence_assessment",
+            "objective": "افحص قوة الدليل وحدود الاستنتاج دون افتراض صحة الادعاء.",
+            "context": {"claim_id": 17},
+        },
+    )
+    assert created.status_code == 202
+    task_id = created.json()["id"]
+
+    room = client.get(f"/api/agent-tasks/{task_id}/collaboration", headers=owner)
+    assert room.status_code == 200
+    payload = room.json()
+    assert payload["room_scope"] == "auditable_task_review_timeline_not_realtime_group_chat"
+    assert {item["id"] for item in payload["participants"]} >= {
+        "user", "research_orchestrator", "methodological_reviewer",
+        "adversarial_reviewer", "system",
+    }
+    assert any(
+        item["kind"] == "task" and item["actor"] == "user"
+        and "قوة الدليل" in item["content"]
+        for item in payload["feed"]
+    )
+    assert payload["collaboration_limits"]["independent_model_corroboration"] is False
+    assert payload["collaboration_limits"]["semantic_agreement"] == "not_assessed"
+    assert payload["collaboration_limits"]["scientific_truth_assessment"] == "not_performed"
+
+    hidden = client.get(f"/api/agent-tasks/{task_id}/collaboration", headers=other)
+    assert hidden.status_code == 404
+
+
+def test_collaboration_room_requires_authentication_and_hides_unknown_tasks():
+    assert client.get("/api/agent-tasks/not-a-task/collaboration").status_code == 403
+    headers = register_user("room_missing")
+    missing = client.get(
+        "/api/agent-tasks/not-a-task/collaboration", headers=headers
+    )
+    assert missing.status_code == 404

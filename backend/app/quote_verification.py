@@ -45,10 +45,11 @@ def verify_excerpt(excerpt: str, source_text: str) -> dict[str, Any]:
     if len(source_text) > MAX_SOURCE_TEXT_CHARS:
         raise ValueError("Source text exceeds the 1,000,000 character limit")
 
-    exact_count = source_text.count(excerpt)
-    if exact_count:
-        status = "matched_exact" if exact_count == 1 else "ambiguous"
-        start = source_text.find(excerpt) if exact_count == 1 else None
+    first_exact = source_text.find(excerpt)
+    second_exact = source_text.find(excerpt, first_exact + 1) if first_exact >= 0 else -1
+    if first_exact >= 0:
+        status = "matched_exact" if second_exact < 0 else "ambiguous"
+        start = first_exact if second_exact < 0 else None
         end = start + len(excerpt) if start is not None else None
         match_type = "exact"
     else:

@@ -3480,6 +3480,10 @@ def create_evidence(payload: EvidenceCreate, user: Dict[str, Any] = Depends(get_
         raise HTTPException(status_code=422, detail="Evidence requires a source reference")
     if not payload.excerpt:
         raise HTTPException(status_code=422, detail="Evidence requires an excerpt or abstract")
+    if payload.source_section is not None:
+        payload.source_section = payload.source_section.strip() or None
+    if payload.source_locator is not None:
+        payload.source_locator = payload.source_locator.strip() or None
     if payload.source_page_start is not None and payload.source_page_end is not None and payload.source_page_end < payload.source_page_start:
         raise HTTPException(status_code=422, detail="Source page end cannot precede source page start")
     locator_values = (payload.source_page_start, payload.source_page_end, payload.source_section, payload.source_paragraph, payload.source_locator)
@@ -3495,6 +3499,16 @@ def create_evidence(payload: EvidenceCreate, user: Dict[str, Any] = Depends(get_
         raise HTTPException(status_code=422, detail="Location method requires an available source location")
     if payload.source_location_recorded_at and payload.source_location_status != "available":
         raise HTTPException(status_code=422, detail="Location timestamp requires an available source location")
+    if payload.source_location_recorded_at:
+        try:
+            parsed_location_time = datetime.fromisoformat(
+                payload.source_location_recorded_at.replace("Z", "+00:00")
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="Source location timestamp must be ISO 8601") from exc
+        if parsed_location_time.tzinfo is None:
+            raise HTTPException(status_code=422, detail="Source location timestamp must include a timezone")
+        payload.source_location_recorded_at = parsed_location_time.astimezone(timezone.utc).isoformat()
 
     with get_connection() as conn:
         evidence_id = insert_and_get_id(

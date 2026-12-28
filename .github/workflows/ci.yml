@@ -75,6 +75,7 @@ jobs:
     env:
       APP_ENV: development
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/research
+      RESEARCH_OS_TEST_POSTGRES: "1"
       JWT_SECRET: ci-only-secret-key-at-least-32-bytes-long
       PYTHONPATH: backend
     steps:

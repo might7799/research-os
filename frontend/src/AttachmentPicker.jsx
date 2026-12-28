@@ -11,6 +11,8 @@ export default function AttachmentPicker({ token, scopeType = 'general', scopeId
   const [extractingId, setExtractingId] = useState(null);
   const [extractOffsets, setExtractOffsets] = useState({});
   const [extractTotals, setExtractTotals] = useState({});
+  const [previews, setPreviews] = useState({});
+  const previewUrlsRef = useRef({});
   const [error, setError] = useState('');
 
   const query = new URLSearchParams({ scope_type: scopeType });
@@ -31,6 +33,9 @@ export default function AttachmentPicker({ token, scopeType = 'general', scopeId
   };
 
   useEffect(() => { load(); }, [token, scopeType, scopeId]);
+  useEffect(() => () => {
+    Object.values(previewUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
+  }, []);
 
   const upload = async (event) => {
     const files = Array.from(event.target.files || []);
@@ -61,6 +66,32 @@ export default function AttachmentPicker({ token, scopeType = 'general', scopeId
       setError(err.message || 'تعذر رفع الملف');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const togglePreview = async (item) => {
+    if (previews[item.id]) {
+      URL.revokeObjectURL(previewUrlsRef.current[item.id]);
+      delete previewUrlsRef.current[item.id];
+      setPreviews((previous) => {
+        const next = { ...previous };
+        delete next[item.id];
+        return next;
+      });
+      return;
+    }
+    try {
+      const response = await fetch(API_ROOT + '/attachments/' + item.id, {
+        headers: { Authorization: 'Bearer ' + token },
+      });
+      if (!response.ok) throw new Error('تعذر تحميل معاينة الصورة');
+      const blob = await response.blob();
+      if (!blob.type.startsWith('image/')) throw new Error('نوع الصورة غير مدعوم للمعاينة');
+      const url = URL.createObjectURL(blob);
+      previewUrlsRef.current[item.id] = url;
+      setPreviews((previous) => ({ ...previous, [item.id]: url }));
+    } catch (err) {
+      setError(err.message || 'تعذر معاينة الصورة');
     }
   };
 
@@ -141,10 +172,12 @@ export default function AttachmentPicker({ token, scopeType = 'general', scopeId
             <li key={item.id}>
               <span>{item.filename} <small>{Math.ceil(item.size_bytes / 1024)} KB</small></span>
               <div className="attachment-item-actions">
+                {item.mime_type.startsWith('image/') && <button type="button" className="attachment-preview-toggle" onClick={() => togglePreview(item)}>{previews[item.id] ? 'إخفاء المعاينة' : 'معاينة'}</button>}
                 {onExtract && !item.mime_type.startsWith('image/') && <button type="button" className="attachment-extract" onClick={() => extract(item)} disabled={extractingId === item.id || (extractTotals[item.id] != null && (extractOffsets[item.id] || 0) >= extractTotals[item.id])}>{extractingId === item.id ? 'استخراج...' : extractTotals[item.id] != null && (extractOffsets[item.id] || 0) >= extractTotals[item.id] ? 'اكتمل الإدراج' : (extractOffsets[item.id] || 0) > 0 ? 'إدراج الجزء التالي' : 'إدراج النص'}</button>}
                 <button type="button" className="attachment-download" onClick={() => download(item)}>تنزيل</button>
                 <button type="button" className="attachment-remove" onClick={() => remove(item.id)} aria-label={`حذف ${item.filename}`}>حذف</button>
               </div>
+              {previews[item.id] && <img className="attachment-image-preview" src={previews[item.id]} alt={item.filename} loading="lazy" />}
             </li>
           ))}
         </ul>

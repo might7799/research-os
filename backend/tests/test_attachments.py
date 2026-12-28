@@ -118,3 +118,17 @@ def test_global_attachment_quota_is_enforced(monkeypatch):
     )
     assert blocked.status_code == 413
     assert "200 MiB safety limit" in blocked.json()["detail"]
+
+
+
+def test_capacitor_cors_allows_attachment_filename_header():
+    response = client.options(
+        "/api/attachments",
+        headers={
+            "Origin": "capacitor://localhost",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type,x-file-name",
+        },
+    )
+    assert response.status_code == 200
+    assert "x-file-name" in response.headers["access-control-allow-headers"].lower()

@@ -417,6 +417,16 @@ def test_worker_persists_partial_review_run_and_keeps_it_after_retry():
     assert len(partial.json()) == 1
     assert partial.json()[0]["status"] == "failed"
     assert [item["sequence"] for item in partial.json()[0]["checkpoints"]] == [1]
+    incomplete_run_id = partial.json()[0]["id"]
+    blocked_decision = client.post(
+        f"/api/agent-tasks/{task_id}/reviews/{incomplete_run_id}/decision",
+        headers=headers,
+        json={
+            "decision": "approve",
+            "rationale": "لا ينبغي اعتماد جولة لم تكتمل مراجعاتها المطلوبة.",
+        },
+    )
+    assert blocked_decision.status_code == 409
 
     second_attempt = agent_platform.claim_next_task(
         "review-retry-worker-b", lease_seconds=300,

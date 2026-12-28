@@ -38,3 +38,8 @@ The workspace evidence-quality endpoint exposes a `source_locator` finding with 
 - SQLite bootstrap adds missing columns with a safe `missing` default.
 - PostgreSQL bootstrap validates all non-additive legacy columns first, then adds only the eight locator columns.
 - No rows are deleted, rewritten, or assigned inferred locations.
+
+
+## Passage-content verification
+
+A separate authenticated endpoint can compare an evidence excerpt with text explicitly supplied by the user. See [Evidence excerpt verification](evidence-excerpt-verification.md). A match means only that the excerpt occurs in the supplied text; it does not authenticate the source or assess scientific support.

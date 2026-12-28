@@ -41,6 +41,9 @@ export default function App() {
   const [evidenceForm, setEvidenceForm] = useState(null);
   const [currentClaim, setCurrentClaim] = useState(null);
   const [evidenceLoading, setEvidenceLoading] = useState(false);
+  const [quoteVerificationDrafts, setQuoteVerificationDrafts] = useState({});
+  const [quoteVerificationResults, setQuoteVerificationResults] = useState({});
+  const [quoteVerificationLoading, setQuoteVerificationLoading] = useState({});
   const [aiMessages, setAiMessages] = useState([]);
   const [aiSessions, setAiSessions] = useState([]);
   const [activeAiSessionId, setActiveAiSessionId] = useState(null);
@@ -363,6 +366,30 @@ export default function App() {
       setError(err.message || 'Failed to save evidence');
     } finally {
       setEvidenceLoading(false);
+    }
+  };
+
+  const verifyEvidenceExcerpt = async (evidenceId) => {
+    const sourceText = (quoteVerificationDrafts[evidenceId] || '').trim();
+    if (!sourceText) {
+      setError('الصق نص المصدر قبل بدء مطابقة الاقتباس.');
+      return;
+    }
+    setQuoteVerificationLoading((previous) => ({ ...previous, [evidenceId]: true }));
+    setError('');
+    try {
+      const response = await fetch(`${API_ROOT}/evidence/${evidenceId}/verify-excerpt`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source_text: sourceText }),
+      });
+      const data = await readApiResponse(response);
+      if (!response.ok) throw new Error(data.detail || 'تعذر التحقق من الاقتباس');
+      setQuoteVerificationResults((previous) => ({ ...previous, [evidenceId]: data }));
+    } catch (err) {
+      setError(err.message || 'حدث خطأ أثناء التحقق من الاقتباس');
+    } finally {
+      setQuoteVerificationLoading((previous) => ({ ...previous, [evidenceId]: false }));
     }
   };
 
@@ -783,6 +810,45 @@ export default function App() {
                     </div>
                     <p>{item.excerpt}</p>
                     <small>{item.source_title}{item.year ? ` · ${item.year}` : ''}{item.confidence != null ? ` · درجة الثقة ${item.confidence}` : ''}</small>
+                    <details className="quote-verification">
+                      <summary>مطابقة الاقتباس مع نص المصدر</summary>
+                      <label>
+                        الصق النص المستخرج من المصدر الأصلي (حد أقصى مليون حرف)
+                        <textarea
+                          rows="5"
+                          value={quoteVerificationDrafts[item.id] || ''}
+                          onChange={(event) => setQuoteVerificationDrafts((previous) => ({ ...previous, [item.id]: event.target.value }))}
+                          placeholder="الصق هنا النص من ملف PDF أو صفحة المصدر..."
+                        />
+                      </label>
+                      <button
+                        className="secondary"
+                        type="button"
+                        disabled={Boolean(quoteVerificationLoading[item.id])}
+                        onClick={() => verifyEvidenceExcerpt(item.id)}
+                      >
+                        {quoteVerificationLoading[item.id] ? 'جارٍ فحص المطابقة...' : 'تحقق من وجود الاقتباس'}
+                      </button>
+                      {quoteVerificationResults[item.id] && (
+                        <div className="quote-verification-result" role="status">
+                          <strong>
+                            {{
+                              matched_exact: 'مطابقة حرفية وحيدة',
+                              matched_whitespace_normalized: 'مطابقة بعد توحيد المسافات',
+                              not_found: 'لم يُعثر على الاقتباس',
+                              ambiguous: 'مطابقة ملتبسة: تكرر النص أكثر من مرة',
+                            }[quoteVerificationResults[item.id].status]}
+                          </strong>
+                          {quoteVerificationResults[item.id].match_start != null && (
+                            <p>موضع النص في المادة المقدمة: من {quoteVerificationResults[item.id].match_start} إلى {quoteVerificationResults[item.id].match_end} (نهاية غير مشمولة).</p>
+                          )}
+                          <small>
+                            بصمة النص: {quoteVerificationResults[item.id].source_text_sha256.slice(0, 16)}…
+                            {' · '}المصدر المقدم غير موثق الهوية؛ المطابقة لا تثبت صحة المصدر أو دعمه للادعاء.
+                          </small>
+                        </div>
+                      )}
+                    </details>
                   </div>
                 )) : <p className="empty-state">لا توجد أدلة مرتبطة بعد. أضف دليلاً من إحدى نتائج البحث.</p>}
               </article>

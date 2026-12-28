@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 from fastapi.staticfiles import StaticFiles
 
 from app.attachments import create_attachments_router, ensure_sqlite_attachment_schema
+from app.quote_verification import verify_excerpt
 from app.agent_reviews import create_review_decision, list_review_runs
 from app.agent_platform import (
     AgentTaskError, IdempotencyConflict, cancel_task, create_task, get_task,
@@ -233,6 +234,10 @@ class EvidenceCreate(BaseModel):
     relation: Literal["supporting", "contradicting", "uncertain"] = "uncertain"
     confidence: float | None = Field(default=None, ge=0, le=1)
     workspace_id: int | None = None
+
+
+class EvidenceExcerptVerificationCreate(BaseModel):
+    source_text: str = Field(..., min_length=1, max_length=1_000_000)
 
 
 class EvidenceLink(BaseModel):
@@ -3543,6 +3548,86 @@ def create_evidence(payload: EvidenceCreate, user: Dict[str, Any] = Depends(get_
         )
         row = conn.execute("SELECT * FROM evidence WHERE id = ? AND user_id = ?", (evidence_id, user["id"])).fetchone()
     return evidence_from_row(row)
+
+
+@app.post("/api/evidence/{evidence_id}/verify-excerpt", status_code=201)
+def verify_evidence_excerpt(
+    evidence_id: int,
+    payload: EvidenceExcerptVerificationCreate,
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    with get_connection() as conn:
+        evidence = conn.execute(
+            "SELECT id, excerpt FROM evidence WHERE id = ? AND user_id = ?",
+            (evidence_id, user["id"]),
+        ).fetchone()
+        if not evidence:
+            raise HTTPException(status_code=404, detail="Evidence not found")
+        try:
+            result = verify_excerpt(evidence["excerpt"] or "", payload.source_text)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        checked_at = datetime.now(timezone.utc).isoformat()
+        verification_id = insert_and_get_id(
+            conn,
+            """
+            INSERT INTO evidence_quote_verifications
+                (evidence_id, user_id, source_text_sha256, excerpt_sha256, status,
+                 match_type, match_start, match_end, verification_method, checked_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                evidence_id, user["id"], result["source_text_sha256"],
+                result["excerpt_sha256"], result["status"], result["match_type"],
+                result["match_start"], result["match_end"],
+                result["verification_method"], checked_at,
+            ),
+        )
+    return {
+        "id": verification_id,
+        "evidence_id": evidence_id,
+        **result,
+        "checked_at": checked_at,
+        "interpretation": (
+            "The excerpt was found in the user-supplied text. This does not authenticate "
+            "the source or establish that it supports the claim."
+            if result["status"] in {"matched_exact", "matched_whitespace_normalized"}
+            else "The supplied text did not provide one unique match for this excerpt."
+        ),
+    }
+
+
+@app.get("/api/evidence/{evidence_id}/quote-verifications")
+def list_evidence_quote_verifications(
+    evidence_id: int,
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> List[Dict[str, Any]]:
+    with get_connection() as conn:
+        evidence = conn.execute(
+            "SELECT id FROM evidence WHERE id = ? AND user_id = ?",
+            (evidence_id, user["id"]),
+        ).fetchone()
+        if not evidence:
+            raise HTTPException(status_code=404, detail="Evidence not found")
+        rows = conn.execute(
+            """
+            SELECT id, evidence_id, source_text_sha256, excerpt_sha256, status,
+                   match_type, match_start, match_end, verification_method, checked_at
+            FROM evidence_quote_verifications
+            WHERE evidence_id = ? AND user_id = ?
+            ORDER BY id DESC LIMIT 50
+            """,
+            (evidence_id, user["id"]),
+        ).fetchall()
+    return [
+        {
+            **dict(row),
+            "source_text_origin": "user_supplied",
+            "source_authenticity_verified": False,
+            "claim_support_assessed": False,
+        }
+        for row in rows
+    ]
 
 
 @app.post("/api/claims/{claim_id}/evidence")

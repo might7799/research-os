@@ -458,6 +458,8 @@ def test_checkpoint_is_idempotent_but_rejects_conflicting_duplicate_and_expired_
         "objective": "اختبار سلامة كتابة checkpoint.",
     })
     task_id = created.json()["id"]
+    with agent_platform.get_connection() as conn:
+        conn.execute("UPDATE agent_tasks SET priority = 100 WHERE id = ?", (task_id,))
     task = agent_platform.claim_next_task("checkpoint-guard-worker", lease_seconds=60)
     run_id = create_review_run(task, "checkpoint-guard-worker")
     args = (

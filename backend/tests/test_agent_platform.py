@@ -145,6 +145,12 @@ def test_expired_worker_lease_is_requeued_and_audited():
             (task_id,),
         )
 
+    # A worker whose lease has expired must not revive or complete the task,
+    # even if no replacement worker has claimed it yet.
+    assert agent_platform.heartbeat_task(task_id, "worker-crashed", 30) is False
+    assert agent_platform.finish_task(task_id, "worker-crashed", {"late": True}) is False
+    assert agent_platform.fail_task(task_id, "worker-crashed", "late_failure") is False
+
     recovered = agent_platform.claim_next_task("worker-recovery", lease_seconds=30)
     assert recovered["id"] == task_id
     assert recovered["attempt_count"] == 2

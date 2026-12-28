@@ -11,6 +11,10 @@ from typing import Any
 
 from app.database import get_connection
 
+SUPPORTED_TASK_TYPES = frozenset({"general_research", "research_design", "evidence_assessment"})
+DEFAULT_TASK_BUDGET_UNITS = 10
+
+
 DEFAULT_AGENTS = (
     ("research_orchestrator", "منسق البحث", "research_orchestrator",
      "تفكيك الطلب البحثي إلى مهام محددة وتوجيهها ضمن حدود الصلاحيات والميزانية.", 1, 3),
@@ -82,8 +86,8 @@ def create_task(user_id: int, agent_id: str, task_type: str, objective: str,
     task_type = (task_type or "").strip()
     if not objective or len(objective) > 4000:
         raise AgentTaskError("Objective must contain 1–4000 characters")
-    if not task_type or len(task_type) > 80:
-        raise AgentTaskError("Task type must contain 1–80 characters")
+    if task_type not in SUPPORTED_TASK_TYPES:
+        raise AgentTaskError("Unsupported task type")
     context = context or {}
     if not isinstance(context, dict) or len(_json(context)) > 12000:
         raise AgentTaskError("Task context must be an object no larger than 12 KB")
@@ -105,7 +109,12 @@ def create_task(user_id: int, agent_id: str, task_type: str, objective: str,
             ).fetchone()
             if prior:
                 existing = _task_dict(prior)
-                if existing["objective"] != objective or existing["agent_id"] != agent_id:
+                if (
+                    existing["objective"] != objective
+                    or existing["agent_id"] != agent_id
+                    or existing["task_type"] != task_type
+                    or existing["context"] != context
+                ):
                     raise IdempotencyConflict("Idempotency key was already used for a different task")
                 return existing
 
@@ -113,9 +122,10 @@ def create_task(user_id: int, agent_id: str, task_type: str, objective: str,
         conn.execute(
             """INSERT INTO agent_tasks
                (id, user_id, agent_id, task_type, objective, context_json,
-                status, priority, attempt_count, max_attempts, budget_units, idempotency_key)
-               VALUES (?, ?, ?, ?, ?, ?, 'queued', 0, 0, 3, 10, ?)""",
-            (task_id, user_id, agent_id, task_type, objective, _json(context), idempotency_key),
+                status, priority, attempt_count, max_attempts, budget_units, budget_units_used, idempotency_key)
+               VALUES (?, ?, ?, ?, ?, ?, 'queued', 0, 0, 3, ?, 0, ?)""",
+            (task_id, user_id, agent_id, task_type, objective, _json(context),
+             DEFAULT_TASK_BUDGET_UNITS, idempotency_key),
         )
         _event(conn, task_id, user_id, "created", None, "queued",
                {"agent_id": agent_id, "task_type": task_type})
@@ -204,56 +214,77 @@ def list_task_events(user_id: int, task_id: str) -> list[dict] | None:
     return events
 
 
-def claim_next_task(worker_id: str, lease_seconds: int = 90) -> dict | None:
+def claim_next_task(worker_id: str, lease_seconds: int = 90,
+                    task_types: tuple[str, ...] | None = None) -> dict | None:
     """Atomically claim one task; PostgreSQL uses row locks and SKIP LOCKED."""
     worker_id = (worker_id or "").strip()
     if not worker_id or len(worker_id) > 120:
         raise AgentTaskError("Worker identity is required")
     lease_seconds = max(15, min(int(lease_seconds), 600))
+    if task_types is not None:
+        task_types = tuple(dict.fromkeys(
+            task_type.strip() for task_type in task_types
+            if isinstance(task_type, str) and task_type.strip()
+        ))
+        if not task_types:
+            return None
     with get_connection() as conn:
+        is_postgresql = getattr(conn, "is_postgresql", False)
+        lease_clock = "clock_timestamp()" if is_postgresql else "CURRENT_TIMESTAMP"
         expired_rows = conn.execute(
-            """SELECT id, user_id, attempt_count, max_attempts FROM agent_tasks
-               WHERE status = 'running' AND lease_expires_at < CURRENT_TIMESTAMP"""
+            f"""SELECT id, user_id, attempt_count, max_attempts FROM agent_tasks
+               WHERE status = 'running' AND lease_expires_at < {lease_clock}"""
         ).fetchall()
         for expired in expired_rows:
             recovered_status = "failed" if expired["attempt_count"] >= expired["max_attempts"] else "queued"
             cursor = conn.execute(
-                """UPDATE agent_tasks SET status = ?, lease_owner = NULL,
+                f"""UPDATE agent_tasks SET status = ?, lease_owner = NULL,
                           lease_expires_at = NULL, error_code = 'lease_expired',
                           updated_at = CURRENT_TIMESTAMP,
                           completed_at = CASE WHEN ? = 'failed' THEN CURRENT_TIMESTAMP ELSE NULL END
                    WHERE id = ? AND status = 'running'
-                     AND lease_expires_at < CURRENT_TIMESTAMP""",
+                     AND lease_expires_at < {lease_clock}""",
                 (recovered_status, recovered_status, expired["id"]),
             )
             if cursor.rowcount == 1:
                 _event(conn, expired["id"], expired["user_id"], "lease_expired",
                        "running", recovered_status,
                        {"attempt": expired["attempt_count"]})
-        if getattr(conn, "is_postgresql", False):
+        if is_postgresql:
+            type_filter = ""
+            type_params: tuple[str, ...] = ()
+            if task_types is not None:
+                type_filter = " AND task_type IN (" + ", ".join("?" for _ in task_types) + ")"
+                type_params = task_types
             row = conn.execute(
-                """WITH candidate AS (
+                f"""WITH candidate AS (
                        SELECT id FROM agent_tasks WHERE status = 'queued' AND attempt_count < max_attempts
+                         {type_filter}
                        ORDER BY priority DESC, created_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED
                    )
                    UPDATE agent_tasks AS task
                    SET status = 'running', attempt_count = task.attempt_count + 1,
-                       lease_owner = ?, lease_expires_at = CURRENT_TIMESTAMP + (? * INTERVAL '1 second'),
+                       lease_owner = ?, lease_expires_at = clock_timestamp() + (? * INTERVAL '1 second'),
                        updated_at = CURRENT_TIMESTAMP
                    FROM candidate WHERE task.id = candidate.id RETURNING task.*""",
-                (worker_id, lease_seconds),
+                (*type_params, worker_id, lease_seconds),
             ).fetchone()
         else:
+            type_filter = ""
+            type_params: tuple[str, ...] = ()
+            if task_types is not None:
+                type_filter = " AND task_type IN (" + ", ".join("?" for _ in task_types) + ")"
+                type_params = task_types
             row = conn.execute(
-                """UPDATE agent_tasks SET status = 'running', attempt_count = attempt_count + 1,
+                f"""UPDATE agent_tasks SET status = 'running', attempt_count = attempt_count + 1,
                        lease_owner = ?, lease_expires_at = datetime('now', '+' || ? || ' seconds'),
                        updated_at = CURRENT_TIMESTAMP
                    WHERE id = (
                        SELECT id FROM agent_tasks WHERE status = 'queued'
-                         AND attempt_count < max_attempts
+                         AND attempt_count < max_attempts {type_filter}
                        ORDER BY priority DESC, created_at ASC LIMIT 1
                    ) RETURNING *""",
-                (worker_id, lease_seconds),
+                (worker_id, lease_seconds, *type_params),
             ).fetchone()
         if not row:
             return None
@@ -267,16 +298,18 @@ def heartbeat_task(task_id: str, worker_id: str, lease_seconds: int = 90) -> boo
     with get_connection() as conn:
         if getattr(conn, "is_postgresql", False):
             cursor = conn.execute(
-                """UPDATE agent_tasks SET lease_expires_at = CURRENT_TIMESTAMP + (? * INTERVAL '1 second'),
+                """UPDATE agent_tasks SET lease_expires_at = clock_timestamp() + (? * INTERVAL '1 second'),
                           updated_at = CURRENT_TIMESTAMP
-                   WHERE id = ? AND status = 'running' AND lease_owner = ?""",
+                   WHERE id = ? AND status = 'running' AND lease_owner = ?
+                     AND lease_expires_at >= clock_timestamp()""",
                 (lease_seconds, task_id, worker_id),
             )
         else:
             cursor = conn.execute(
                 """UPDATE agent_tasks SET lease_expires_at = datetime('now', '+' || ? || ' seconds'),
                           updated_at = CURRENT_TIMESTAMP
-                   WHERE id = ? AND status = 'running' AND lease_owner = ?""",
+                   WHERE id = ? AND status = 'running' AND lease_owner = ?
+                     AND lease_expires_at >= CURRENT_TIMESTAMP""",
                 (lease_seconds, task_id, worker_id),
             )
         return cursor.rowcount == 1
@@ -286,11 +319,13 @@ def finish_task(task_id: str, worker_id: str, result: dict) -> bool:
     if not isinstance(result, dict) or len(_json(result)) > 24000:
         raise AgentTaskError("Task result must be an object no larger than 24 KB")
     with get_connection() as conn:
+        lease_clock = "clock_timestamp()" if getattr(conn, "is_postgresql", False) else "CURRENT_TIMESTAMP"
         row = conn.execute(
-            """UPDATE agent_tasks SET status = 'succeeded', result_json = ?,
+            f"""UPDATE agent_tasks SET status = 'succeeded', result_json = ?,
                       lease_owner = NULL, lease_expires_at = NULL,
                       updated_at = CURRENT_TIMESTAMP, completed_at = CURRENT_TIMESTAMP
                WHERE id = ? AND status = 'running' AND lease_owner = ?
+                     AND lease_expires_at >= {lease_clock}
                RETURNING user_id""",
             (_json(result), task_id, worker_id),
         ).fetchone()
@@ -304,19 +339,22 @@ def finish_task(task_id: str, worker_id: str, result: dict) -> bool:
 def fail_task(task_id: str, worker_id: str, error_code: str, retryable: bool = True) -> bool:
     error_code = (error_code or "worker_error")[:80]
     with get_connection() as conn:
+        lease_clock = "clock_timestamp()" if getattr(conn, "is_postgresql", False) else "CURRENT_TIMESTAMP"
         row = conn.execute(
-            """SELECT user_id, attempt_count, max_attempts FROM agent_tasks
-               WHERE id = ? AND status = 'running' AND lease_owner = ?""",
+            f"""SELECT user_id, attempt_count, max_attempts FROM agent_tasks
+               WHERE id = ? AND status = 'running' AND lease_owner = ?
+                 AND lease_expires_at >= {lease_clock}""",
             (task_id, worker_id),
         ).fetchone()
         if not row:
             return False
         new_status = "queued" if retryable and row["attempt_count"] < row["max_attempts"] else "failed"
         cursor = conn.execute(
-            """UPDATE agent_tasks SET status = ?, error_code = ?, lease_owner = NULL,
+            f"""UPDATE agent_tasks SET status = ?, error_code = ?, lease_owner = NULL,
                       lease_expires_at = NULL, updated_at = CURRENT_TIMESTAMP,
                       completed_at = CASE WHEN ? = 'failed' THEN CURRENT_TIMESTAMP ELSE NULL END
-               WHERE id = ? AND status = 'running' AND lease_owner = ? AND attempt_count = ?""",
+               WHERE id = ? AND status = 'running' AND lease_owner = ? AND attempt_count = ?
+                 AND lease_expires_at >= {lease_clock}""",
             (new_status, error_code, new_status, task_id, worker_id, row["attempt_count"]),
         )
         if cursor.rowcount != 1:
@@ -325,3 +363,51 @@ def fail_task(task_id: str, worker_id: str, error_code: str, retryable: bool = T
                "failed" if new_status == "failed" else "retry_scheduled",
                "running", new_status, {"error_code": error_code})
         return True
+
+
+
+def reserve_task_budget_unit(task_id: str, worker_id: str) -> dict:
+    """Atomically reserve one generation-call unit before contacting a provider."""
+    with get_connection() as conn:
+        lease_clock = "clock_timestamp()" if getattr(conn, "is_postgresql", False) else "CURRENT_TIMESTAMP"
+        row = conn.execute(
+            f"""UPDATE agent_tasks
+               SET budget_units_used = budget_units_used + 1,
+                   updated_at = CURRENT_TIMESTAMP
+               WHERE id = ? AND status = 'running' AND lease_owner = ?
+                 AND lease_expires_at >= {lease_clock}
+                 AND budget_units_used < budget_units
+               RETURNING user_id, budget_units_used, budget_units""",
+            (task_id, worker_id),
+        ).fetchone()
+        if row:
+            _event(
+                conn, task_id, row["user_id"], "budget_unit_reserved",
+                "running", "running",
+                {"used": row["budget_units_used"], "limit": row["budget_units"]},
+            )
+            return {
+                "reserved": True,
+                "used": row["budget_units_used"],
+                "limit": row["budget_units"],
+            }
+
+        state = conn.execute(
+            f"""SELECT status, lease_owner, lease_expires_at < {lease_clock} AS lease_expired,
+                      budget_units, budget_units_used
+               FROM agent_tasks WHERE id = ?""",
+            (task_id,),
+        ).fetchone()
+        if not state:
+            return {"reserved": False, "reason": "task_missing"}
+        if (state["status"] != "running" or state["lease_owner"] != worker_id
+                or state["lease_expired"]):
+            reason = "lease_lost"
+        else:
+            reason = "budget_exhausted"
+        return {
+            "reserved": False,
+            "reason": reason,
+            "used": state["budget_units_used"],
+            "limit": state["budget_units"],
+        }

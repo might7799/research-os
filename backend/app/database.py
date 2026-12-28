@@ -107,7 +107,7 @@ def verify_database_connection() -> None:
         "SELECT id, user_id, title, summary, summary_through_message_id, archived, created_at, updated_at FROM ai_chat_sessions LIMIT 0",
         "SELECT id, session_id, user_id, role, content, created_at FROM ai_chat_messages LIMIT 0",
         "SELECT id, display_name, role, description, instruction_version, enabled, max_attempts FROM agent_definitions LIMIT 0",
-        "SELECT id, user_id, agent_id, task_type, objective, context_json, status, priority, attempt_count, max_attempts, budget_units, idempotency_key, lease_owner, lease_expires_at, result_json, error_code, created_at, updated_at, completed_at FROM agent_tasks LIMIT 0",
+        "SELECT id, user_id, agent_id, task_type, objective, context_json, status, priority, attempt_count, max_attempts, budget_units, budget_units_used, idempotency_key, lease_owner, lease_expires_at, result_json, error_code, created_at, updated_at, completed_at FROM agent_tasks LIMIT 0",
         "SELECT id, task_id, user_id, event_type, from_status, to_status, metadata_json, created_at FROM agent_task_events LIMIT 0",
         "SELECT id, user_id, scope_type, scope_id, filename, mime_type, size_bytes, sha256, content, created_at FROM attachments LIMIT 0",
     )
@@ -313,12 +313,21 @@ def init_db() -> None:
                 status TEXT NOT NULL CHECK (status IN ('queued','running','awaiting_review','succeeded','failed','cancelled','expired','rejected')),
                 priority INTEGER NOT NULL DEFAULT 0, attempt_count INTEGER NOT NULL DEFAULT 0,
                 max_attempts INTEGER NOT NULL DEFAULT 3, budget_units INTEGER NOT NULL DEFAULT 10,
+                budget_units_used INTEGER NOT NULL DEFAULT 0,
                 idempotency_key TEXT, lease_owner TEXT, lease_expires_at TIMESTAMP,
                 result_json TEXT, error_code TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, completed_at TIMESTAMP,
                 UNIQUE(user_id, idempotency_key)
             )
         """)
+        agent_task_columns = {
+            row[1] for row in conn.execute("PRAGMA table_info(agent_tasks)").fetchall()
+        }
+        if "budget_units_used" not in agent_task_columns:
+            conn.execute(
+                "ALTER TABLE agent_tasks ADD COLUMN budget_units_used INTEGER NOT NULL DEFAULT 0"
+            )
+
         conn.execute("""
             CREATE TABLE IF NOT EXISTS agent_task_events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,

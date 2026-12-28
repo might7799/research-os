@@ -1,12 +1,19 @@
 import asyncio
 import json
+import uuid
 
 import httpx
 import pytest
 
 from app.providers.base import GenerationResult, ProviderError
+from fastapi.testclient import TestClient
+
+from app import agent_platform
+from app.main import app
 from app.providers.gemini import GeminiProvider
-from app.worker import build_task_instruction, build_task_prompt, execute_task
+from app.worker import build_task_instruction, build_task_prompt, execute_task, process_task
+
+client = TestClient(app)
 
 
 def test_gemini_provider_parses_answer_and_usage_without_leaking_key():
@@ -180,3 +187,190 @@ def test_orchestrator_does_not_synthesize_if_a_review_pass_fails():
         asyncio.run(execute_task(task, provider))
     assert caught.value.code == "provider_rate_limited"
     assert provider.calls == 2
+
+
+
+def test_process_task_enforces_budget_across_all_collaboration_passes():
+    suffix = uuid.uuid4().hex[:10]
+    registered = client.post(
+        "/api/auth/register",
+        json={
+            "username": f"budget_{suffix}",
+            "email": f"{suffix}@example.com",
+            "password": "StrongPass123!",
+        },
+    )
+    assert registered.status_code == 201
+    headers = {"Authorization": f"Bearer {registered.json()['token']}"}
+    created = client.post(
+        "/api/agent-tasks",
+        headers=headers,
+        json={
+            "agent_id": "research_orchestrator",
+            "task_type": "research_design",
+            "objective": "نفذ مراجعتين ثم توقف قبل تجاوز الميزانية.",
+        },
+    )
+    assert created.status_code == 202
+    task_id = created.json()["id"]
+    task = agent_platform.claim_next_task(
+        "budgeted-process-worker", lease_seconds=300,
+        task_types=tuple(agent_platform.SUPPORTED_TASK_TYPES),
+    )
+    assert task["id"] == task_id
+
+    with agent_platform.get_connection() as conn:
+        conn.execute("UPDATE agent_tasks SET budget_units = 2 WHERE id = ?", (task_id,))
+        task["budget_units"] = 2
+
+    class CountingProvider:
+        def __init__(self):
+            self.calls = 0
+
+        async def generate(self, prompt, system_instruction, max_output_tokens=1200):
+            self.calls += 1
+            return GenerationResult(
+                text=f"مخرج المراجعة {self.calls}",
+                provider="fake",
+                model="unit-test",
+                input_tokens=10,
+                output_tokens=5,
+                total_tokens=15,
+            )
+
+    provider = CountingProvider()
+    completed = asyncio.run(process_task(task, "budgeted-process-worker", provider))
+    assert completed is False
+    assert provider.calls == 2
+
+    final = client.get(f"/api/agent-tasks/{task_id}", headers=headers)
+    assert final.status_code == 200
+    assert final.json()["status"] == "failed"
+    assert final.json()["error_code"] == "task_budget_exhausted"
+    assert final.json()["budget_units_used"] == 2
+
+
+
+def test_process_task_renews_lease_during_long_generation(monkeypatch):
+    from app import worker
+
+    suffix = uuid.uuid4().hex[:10]
+    registered = client.post(
+        "/api/auth/register",
+        json={
+            "username": f"heartbeat_{suffix}",
+            "email": f"{suffix}@example.com",
+            "password": "StrongPass123!",
+        },
+    )
+    assert registered.status_code == 201
+    headers = {"Authorization": f"Bearer {registered.json()['token']}"}
+    created = client.post(
+        "/api/agent-tasks",
+        headers=headers,
+        json={
+            "agent_id": "methodological_reviewer",
+            "task_type": "research_design",
+            "objective": "اختبر تجديد حجز العامل أثناء التنفيذ.",
+        },
+    )
+    assert created.status_code == 202
+    task_id = created.json()["id"]
+    task = agent_platform.claim_next_task(
+        "heartbeat-worker", lease_seconds=300,
+        task_types=tuple(sorted(agent_platform.SUPPORTED_TASK_TYPES)),
+    )
+    assert task["id"] == task_id
+
+    observed = []
+    real_heartbeat = worker.heartbeat_task
+
+    def track_heartbeat(task_id, worker_id, lease_seconds):
+        renewed = real_heartbeat(task_id, worker_id, lease_seconds)
+        observed.append(renewed)
+        return renewed
+
+    monkeypatch.setattr(worker, "heartbeat_task", track_heartbeat)
+    monkeypatch.setattr(worker, "LEASE_HEARTBEAT_INTERVAL_SECONDS", 0.01)
+
+    class SlowProvider:
+        async def generate(self, prompt, system_instruction, max_output_tokens=1200):
+            await asyncio.sleep(0.04)
+            return GenerationResult("مراجعة مكتملة", "fake", "unit-test", 10, 5, 15)
+
+    completed = asyncio.run(process_task(task, "heartbeat-worker", SlowProvider()))
+    assert completed is True
+    assert observed
+    assert all(observed)
+
+    final = client.get(f"/api/agent-tasks/{task_id}", headers=headers)
+    assert final.status_code == 200
+    assert final.json()["status"] == "succeeded"
+    assert final.json()["budget_units_used"] == 1
+
+
+
+def test_generation_budget_is_not_reset_when_task_retries():
+    suffix = uuid.uuid4().hex[:10]
+    registered = client.post(
+        "/api/auth/register",
+        json={
+            "username": f"retrybudget_{suffix}",
+            "email": f"{suffix}@example.com",
+            "password": "StrongPass123!",
+        },
+    )
+    assert registered.status_code == 201
+    headers = {"Authorization": f"Bearer {registered.json()['token']}"}
+    created = client.post(
+        "/api/agent-tasks",
+        headers=headers,
+        json={
+            "agent_id": "methodological_reviewer",
+            "task_type": "research_design",
+            "objective": "تحقق من عدم إعادة الميزانية بعد إعادة المحاولة.",
+        },
+    )
+    assert created.status_code == 202
+    task_id = created.json()["id"]
+
+    first_claim = agent_platform.claim_next_task(
+        "retry-budget-worker-a", lease_seconds=300,
+        task_types=tuple(sorted(agent_platform.SUPPORTED_TASK_TYPES)),
+    )
+    assert first_claim["id"] == task_id
+    with agent_platform.get_connection() as conn:
+        conn.execute("UPDATE agent_tasks SET budget_units = 1 WHERE id = ?", (task_id,))
+    reservation = agent_platform.reserve_task_budget_unit(task_id, "retry-budget-worker-a")
+    assert reservation["reserved"] is True
+    assert agent_platform.fail_task(
+        task_id, "retry-budget-worker-a", "provider_timeout", retryable=True
+    ) is True
+
+    second_claim = agent_platform.claim_next_task(
+        "retry-budget-worker-b", lease_seconds=300,
+        task_types=tuple(sorted(agent_platform.SUPPORTED_TASK_TYPES)),
+    )
+    assert second_claim["id"] == task_id
+
+    class MustNotCallProvider:
+        def __init__(self):
+            self.calls = 0
+
+        async def generate(self, prompt, system_instruction, max_output_tokens=1200):
+            self.calls += 1
+            return GenerationResult("unexpected", "fake", "unit-test", 1, 1, 2)
+
+    provider = MustNotCallProvider()
+    completed = asyncio.run(
+        process_task(second_claim, "retry-budget-worker-b", provider)
+    )
+    assert completed is False
+    assert provider.calls == 0
+
+    final = client.get(f"/api/agent-tasks/{task_id}", headers=headers)
+    assert final.status_code == 200
+    assert final.json()["status"] == "failed"
+    assert final.json()["error_code"] == "task_budget_exhausted"
+    assert final.json()["attempt_count"] == 2
+    assert final.json()["budget_units_used"] == 1

@@ -1,8 +1,8 @@
-"""Explicit, non-destructive PostgreSQL bootstrap for the initial Research OS schema.
+"""Explicit, non-destructive PostgreSQL bootstrap for the Research OS schema.
 
-This migration only creates missing tables. It never drops, truncates, renames,
-or alters an existing table. Existing tables with an incomplete schema cause
-the migration to stop before any DDL is issued.
+The migration creates missing tables and applies only explicitly enumerated
+additive columns. It never drops, truncates, or renames tables. Existing tables
+with incomplete non-additive schemas cause migration to stop before DDL.
 """
 from app.database import get_connection, verify_database_connection
 
@@ -36,7 +36,7 @@ REQUIRED_COLUMNS = {
         "id", "session_id", "user_id", "role", "content", "created_at",
     },
     "agent_definitions": {"id", "display_name", "role", "description", "instruction_version", "enabled", "max_attempts"},
-    "agent_tasks": {"id", "user_id", "agent_id", "task_type", "objective", "context_json", "status", "priority", "attempt_count", "max_attempts", "budget_units", "idempotency_key", "lease_owner", "lease_expires_at", "result_json", "error_code", "created_at", "updated_at", "completed_at"},
+    "agent_tasks": {"id", "user_id", "agent_id", "task_type", "objective", "context_json", "status", "priority", "attempt_count", "max_attempts", "budget_units", "budget_units_used", "idempotency_key", "lease_owner", "lease_expires_at", "result_json", "error_code", "created_at", "updated_at", "completed_at"},
     "agent_task_events": {"id", "task_id", "user_id", "event_type", "from_status", "to_status", "metadata_json", "created_at"},
     "attachments": {"id", "user_id", "scope_type", "scope_id", "filename", "mime_type", "size_bytes", "sha256", "content", "created_at"},
 }
@@ -164,6 +164,7 @@ CREATE_TABLES = (
         status TEXT NOT NULL CHECK (status IN ('queued','running','awaiting_review','succeeded','failed','cancelled','expired','rejected')),
         priority INTEGER NOT NULL DEFAULT 0, attempt_count INTEGER NOT NULL DEFAULT 0,
         max_attempts INTEGER NOT NULL DEFAULT 3, budget_units INTEGER NOT NULL DEFAULT 10,
+        budget_units_used INTEGER NOT NULL DEFAULT 0,
         idempotency_key TEXT, lease_owner TEXT, lease_expires_at TIMESTAMP,
         result_json TEXT, error_code TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, completed_at TIMESTAMP,
@@ -257,6 +258,9 @@ def migrate_postgres_schema() -> dict:
             "source_location_method": "TEXT",
             "source_location_recorded_at": "TEXT",
         }
+        agent_task_additive_columns = {
+            "budget_units_used": "INTEGER NOT NULL DEFAULT 0",
+        }
         # Fail closed for all non-additive required columns before issuing DDL.
         for table_name in sorted(existing_tables & REQUIRED_COLUMNS.keys()):
             column_rows = conn.execute(
@@ -267,6 +271,8 @@ def migrate_postgres_schema() -> dict:
             missing_columns = REQUIRED_COLUMNS[table_name] - existing_columns
             if table_name == "evidence":
                 missing_columns -= set(evidence_additive_columns)
+            if table_name == "agent_tasks":
+                missing_columns -= set(agent_task_additive_columns)
             if missing_columns:
                 missing = ", ".join(sorted(missing_columns))
                 raise RuntimeError(
@@ -284,6 +290,16 @@ def migrate_postgres_schema() -> dict:
             for column, column_type in evidence_additive_columns.items():
                 if column not in evidence_columns:
                     conn.execute(f"ALTER TABLE evidence ADD COLUMN {column} {column_type}")
+
+        if "agent_tasks" in existing_tables:
+            task_rows = conn.execute(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = %s",
+                ("agent_tasks",),
+            ).fetchall()
+            task_columns = {row["column_name"] for row in task_rows}
+            for column, column_type in agent_task_additive_columns.items():
+                if column not in task_columns:
+                    conn.execute(f"ALTER TABLE agent_tasks ADD COLUMN {column} {column_type}")
 
         created_tables = []
         legacy_session_table = "ai_chat_sessions" in existing_tables

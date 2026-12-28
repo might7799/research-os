@@ -120,8 +120,28 @@ def create_task(user_id: int, agent_id: str, task_type: str, objective: str,
 
         if getattr(conn, "is_postgresql", False):
             # Serialize concurrent submissions for the same account before
-            # checking the active queue bound.
+            # checking the active queue bound and repeat the idempotency lookup
+            # after acquiring the lock. The first lookup is only a fast path;
+            # without this second read, two concurrent retries can both miss
+            # and the loser can hit the unique key constraint on INSERT.
             conn.execute("SELECT id FROM users WHERE id = ? FOR UPDATE", (user_id,)).fetchone()
+            if idempotency_key:
+                prior = conn.execute(
+                    "SELECT * FROM agent_tasks WHERE user_id = ? AND idempotency_key = ?",
+                    (user_id, idempotency_key),
+                ).fetchone()
+                if prior:
+                    existing = _task_dict(prior)
+                    if (
+                        existing["objective"] != objective
+                        or existing["agent_id"] != agent_id
+                        or existing["task_type"] != task_type
+                        or existing["context"] != context
+                    ):
+                        raise IdempotencyConflict(
+                            "Idempotency key was already used for a different task"
+                        )
+                    return existing
 
         active_count = conn.execute(
             """SELECT COUNT(*) AS active_count FROM agent_tasks

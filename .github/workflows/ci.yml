@@ -94,4 +94,4 @@ jobs:
         run: python -m pip install --upgrade pip && pip install -r backend/requirements.txt
 
       - name: Run attachment and agent runtime integration tests against PostgreSQL
-        run: pytest backend/tests/test_attachments.py backend/tests/test_agent_platform.py backend/tests/test_agent_worker.py -q
+        run: pytest backend/tests/test_attachments.py backend/tests/test_agent_platform.py backend/tests/test_agent_worker.py backend/tests/test_collaboration_safety.py -q

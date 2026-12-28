@@ -99,6 +99,13 @@ def test_worker_fake_provider_completes_three_role_review_and_human_decision():
         },
     )
     assert created.status_code == 202
+    # The shared test database may contain older queued tasks from other tests.
+    # Give this isolated fixture first claim priority without consuming theirs.
+    with agent_platform.get_connection() as conn:
+        conn.execute(
+            "UPDATE agent_tasks SET priority = 2147483647 WHERE id = ?",
+            (created.json()["id"],),
+        )
     task = agent_platform.claim_next_task(
         "fake-e2e-worker",
         lease_seconds=300,

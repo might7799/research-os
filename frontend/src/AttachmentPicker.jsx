@@ -54,6 +54,7 @@ export default function AttachmentPicker({ token, scopeType = 'general', scopeId
       }
       await load();
     } catch (err) {
+      await load();
       setError(err.message || 'تعذر رفع الملف');
     } finally {
       setBusy(false);

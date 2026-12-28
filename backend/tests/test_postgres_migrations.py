@@ -165,3 +165,25 @@ def test_migration_rejects_unrelated_missing_evidence_columns_before_additive_ch
     with pytest.raises(RuntimeError, match="Existing table evidence is incomplete"):
         migrations.migrate_postgres_schema()
     assert connection.created == []
+
+
+
+def test_migration_adds_task_budget_usage_counter_to_legacy_table(monkeypatch):
+    legacy_task_columns = set(migrations.REQUIRED_COLUMNS["agent_tasks"]) - {"budget_units_used"}
+    connection = FakeConnection(
+        existing_tables={"users", "agent_tasks"},
+        existing_columns={
+            "users": migrations.REQUIRED_COLUMNS["users"],
+            "agent_tasks": legacy_task_columns,
+        },
+    )
+    monkeypatch.setattr(migrations, "get_connection", lambda: connection)
+    monkeypatch.setattr(migrations, "verify_database_connection", lambda: None)
+
+    migrations.migrate_postgres_schema()
+
+    assert any(
+        statement.startswith("ALTER TABLE agent_tasks ADD COLUMN budget_units_used")
+        and "DEFAULT 0" in statement
+        for statement in connection.created
+    )

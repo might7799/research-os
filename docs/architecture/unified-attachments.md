@@ -12,7 +12,9 @@ Research OS stores user-owned attachments in the existing application database. 
 - DOCX ZIP package structure and expanded size are checked without extracting files to disk.
 - Attachments are isolated by authenticated user and may be scoped to a chat, workspace, claim, evidence record, search, or the user's general research area.
 - Downloads are private and set `X-Content-Type-Options: nosniff`.
-- Users can list and delete their own files.
+- Users can list, download, and delete their own files.
+- An explicit `POST /api/attachments/{id}/extract` extracts selectable text locally from TXT, DOCX, and PDF files. Extraction is capped at 100 PDF pages and 50,000 characters; DOCX XML is parsed without writing files to disk.
+- The chat UI can insert extracted text into the SIRAJ composer, but the user must review and send the message manually. The chat message limit remains 6,000 characters, so only the available portion is inserted at a time.
 
 ## API
 
@@ -25,7 +27,7 @@ Valid scopes are `general`, `workspace`, `chat`, `claim`, `evidence`, and `searc
 
 ## Scientific and privacy boundary
 
-Uploading a file stores it in the user's Research OS account. It does **not** automatically send its content to Gemini or another external model. The current release does not extract PDF/DOCX text, perform OCR, or include attachment content in SIRAJ prompts. Images are stored as files and are not yet interpreted. A future extraction/analysis stage must be explicitly initiated by the user and must preserve source provenance.
+Uploading a file stores it in the user's Research OS account. It does **not** automatically send its content to Gemini or another external model. Text extraction is user-initiated and local for TXT, DOCX, and PDFs with selectable text. Extracted text is returned to the browser and is not stored separately. Scanned PDFs and image OCR are not supported. No file is sent to Gemini automatically; only text the user chooses to insert and then submit as a chat message reaches SIRAJ. A future extraction/analysis stage must be explicitly initiated by the user and must preserve source provenance.
 
 ## Operational trade-off
 

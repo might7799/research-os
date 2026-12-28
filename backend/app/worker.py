@@ -84,7 +84,7 @@ def _usage_total(results: list[GenerationResult], field: str) -> int | None:
     return sum(value or 0 for value in values)
 
 
-async def execute_task(task: dict, provider: ModelProvider, review_run_id: str, worker_id: str) -> dict[str, Any]:
+async def execute_task(task: dict, provider: ModelProvider, review_run_id: str | None = None, worker_id: str | None = None) -> dict[str, Any]:
     """Run one role, or a bounded three-pass collaboration for the orchestrator.
 
     The collaboration uses one configured provider/model with distinct role
@@ -102,6 +102,8 @@ async def execute_task(task: dict, provider: ModelProvider, review_run_id: str, 
             prompt=prompt, system_instruction=instruction,
             max_output_tokens=max_tokens,
         )
+        if review_run_id is None:
+            return generated
         stored = await asyncio.to_thread(
             record_review_checkpoint,
             review_run_id, task["id"], task["user_id"], worker_id,

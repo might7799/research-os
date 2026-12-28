@@ -381,3 +381,6 @@ h1 { margin: 8px 0 0; font-size: clamp(2rem, 3vw, 2.8rem); }
 .attachment-item-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
 .attachment-download { border: 0; background: transparent; color: #285c36; cursor: pointer; font-weight: 650; }
 .attachment-download:hover, .attachment-remove:hover { text-decoration: underline; }
+
+.attachment-extract { border: 0; background: transparent; color: #285c36; cursor: pointer; font-weight: 650; }
+.attachment-extract:disabled { opacity: .55; cursor: wait; }

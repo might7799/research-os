@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app import attachments as attachments_module
+from app.database import get_connection
 
 client = TestClient(app)
 
@@ -98,6 +99,8 @@ def test_attachment_rejects_mime_extension_mismatch_and_oversize():
 
 
 def test_global_attachment_quota_is_enforced(monkeypatch):
+    with get_connection() as conn:
+        conn.execute("DELETE FROM attachments")
     monkeypatch.setattr(attachments_module, "MAX_TOTAL_STORAGE_BYTES", 5)
     first_headers = _headers()
     second_headers = _headers()

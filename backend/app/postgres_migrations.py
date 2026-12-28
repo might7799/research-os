@@ -1,8 +1,8 @@
-"""Explicit, non-destructive PostgreSQL bootstrap for the initial Research OS schema.
+"""Explicit, non-destructive PostgreSQL bootstrap for the Research OS schema.
 
-This migration only creates missing tables. It never drops, truncates, renames,
-except for explicitly enumerated additive columns. Existing tables with an incomplete schema cause
-the migration to stop before any DDL is issued.
+The migration creates missing tables and applies only explicitly enumerated
+additive columns. It never drops, truncates, or renames tables. Existing tables
+with incomplete non-additive schemas cause migration to stop before DDL.
 """
 from app.database import get_connection, verify_database_connection
 

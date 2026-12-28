@@ -444,3 +444,15 @@ h1 { margin: 8px 0 0; font-size: clamp(2rem, 3vw, 2.8rem); }
  .collab-feed { max-height:48vh; }
  .collab-composer > div { align-items:stretch; flex-direction:column; }
 }
+
+
+.collab-decisions { display:grid; gap:10px; margin-top:14px; padding:14px; border:1px solid #dce8dc; border-radius:13px; background:#fff; }
+.collab-decisions h4 { margin:0; }
+.collab-review-run { display:grid; gap:8px; padding:12px; border:1px solid #e1eae0; border-radius:11px; background:#fbfdfb; }
+.collab-review-run > p { margin:0; color:#667c69; font-size:.8rem; }
+.collab-decision-form { display:grid; gap:9px; padding-top:8px; border-top:1px solid #e3ebe1; }
+.collab-decision-form label { display:grid; gap:5px; font-weight:700; }
+.collab-decision-form select, .collab-decision-form textarea { width:100%; border:1px solid #cbdacb; border-radius:10px; padding:10px 12px; background:#fff; color:#183d28; }
+.collab-human-decision { padding:10px; border-radius:10px; background:#f0f5ed; }
+.collab-human-decision p { white-space:pre-wrap; margin:6px 0; }
+.collab-human-decision small { color:#718474; font-size:.75rem; }

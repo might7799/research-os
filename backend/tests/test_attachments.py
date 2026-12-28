@@ -3,6 +3,7 @@ import uuid
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app import attachments as attachments_module
 
 client = TestClient(app)
 
@@ -93,3 +94,24 @@ def test_attachment_rejects_mime_extension_mismatch_and_oversize():
         content=b"a" * (2 * 1024 * 1024 + 1),
     )
     assert oversized.status_code == 413
+
+
+
+def test_global_attachment_quota_is_enforced(monkeypatch):
+    monkeypatch.setattr(attachments_module, "MAX_TOTAL_STORAGE_BYTES", 5)
+    first_headers = _headers()
+    second_headers = _headers()
+    first = client.post(
+        "/api/attachments",
+        headers={**first_headers, "x-file-name": "five.txt"},
+        content=b"12345",
+    )
+    assert first.status_code == 201
+
+    blocked = client.post(
+        "/api/attachments",
+        headers={**second_headers, "x-file-name": "one.txt"},
+        content=b"1",
+    )
+    assert blocked.status_code == 413
+    assert "200 MiB safety limit" in blocked.json()["detail"]

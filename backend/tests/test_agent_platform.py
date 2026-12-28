@@ -300,6 +300,9 @@ def test_collaboration_room_exposes_auditable_timeline_and_limits():
 
     hidden = client.get(f"/api/agent-tasks/{task_id}/collaboration", headers=other)
     assert hidden.status_code == 404
+    cancelled = client.post(f"/api/agent-tasks/{task_id}/cancel", headers=owner)
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "cancelled"
 
 
 def test_collaboration_room_requires_authentication_and_hides_unknown_tasks():

@@ -29,7 +29,8 @@ from app.agent_reviews import create_review_decision, list_review_runs
 from app.collaboration_room import build_collaboration_room
 from app.agent_platform import (
     AgentTaskError, IdempotencyConflict, cancel_task, create_task, get_task,
-    append_collaboration_message, record_collaboration_handoff,\n    list_agents, list_task_events, list_tasks, seed_default_agents,
+    append_collaboration_message, record_collaboration_handoff,
+    list_agents, list_task_events, list_tasks, seed_default_agents,
 )
 from app.auth import generate_api_token, hash_password, verify_password
 from app.config import APP_ENV, DATABASE_URL, PRODUCTION_ENVS, PUBLIC_APP_URL

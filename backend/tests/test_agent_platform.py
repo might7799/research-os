@@ -214,3 +214,52 @@ def test_generation_budget_reservation_is_atomic_and_auditable():
     assert task["budget_units_used"] == 1
     events = client.get(f"/api/agent-tasks/{task_id}/events", headers=headers).json()
     assert [event["event_type"] for event in events][-1] == "budget_unit_reserved"
+
+
+
+def test_worker_claim_filter_leaves_legacy_unsupported_tasks_queued():
+    suffix = uuid.uuid4().hex[:10]
+    registered = client.post(
+        "/api/auth/register",
+        json={
+            "username": f"legacy_{suffix}",
+            "email": f"{suffix}@example.com",
+            "password": "StrongPass123!",
+        },
+    )
+    assert registered.status_code == 201
+    headers = {"Authorization": f"Bearer {registered.json()['token']}"}
+    with agent_platform.get_connection() as conn:
+        owner = conn.execute("SELECT id FROM users WHERE email = ?", (f"{suffix}@example.com",)).fetchone()
+        conn.execute(
+            """INSERT INTO agent_tasks
+               (id, user_id, agent_id, task_type, objective, context_json, status,
+                priority, attempt_count, max_attempts, budget_units, budget_units_used)
+               VALUES (?, ?, 'research_orchestrator', 'legacy_unregistered', ?, '{}',
+                       'queued', 0, 0, 3, 10, 0)""",
+            (str(uuid.uuid4()), owner["id"], "مهمة قديمة غير مدعومة"),
+        )
+        legacy_id = conn.execute(
+            "SELECT id FROM agent_tasks WHERE user_id = ? AND task_type = 'legacy_unregistered'",
+            (owner["id"],),
+        ).fetchone()["id"]
+
+    created = client.post(
+        "/api/agent-tasks",
+        headers=headers,
+        json={
+            "agent_id": "research_orchestrator",
+            "task_type": "research_design",
+            "objective": "مهمة مسموح بها.",
+        },
+    )
+    assert created.status_code == 202
+    claimed = agent_platform.claim_next_task(
+        "allowlist-worker", lease_seconds=60,
+        task_types=tuple(agent_platform.SUPPORTED_TASK_TYPES),
+    )
+    assert claimed["id"] == created.json()["id"]
+
+    legacy = client.get(f"/api/agent-tasks/{legacy_id}", headers=headers)
+    assert legacy.status_code == 200
+    assert legacy.json()["status"] == "queued"

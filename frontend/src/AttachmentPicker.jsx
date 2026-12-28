@@ -9,6 +9,8 @@ export default function AttachmentPicker({ token, scopeType = 'general', scopeId
   const [items, setItems] = useState([]);
   const [busy, setBusy] = useState(false);
   const [extractingId, setExtractingId] = useState(null);
+  const [extractOffsets, setExtractOffsets] = useState({});
+  const [extractTotals, setExtractTotals] = useState({});
   const [error, setError] = useState('');
 
   const query = new URLSearchParams({ scope_type: scopeType });
@@ -66,14 +68,20 @@ export default function AttachmentPicker({ token, scopeType = 'general', scopeId
     setExtractingId(item.id);
     setError('');
     try {
-      const response = await fetch(API_ROOT + '/attachments/' + item.id + '/extract', {
+      const offset = extractOffsets[item.id] || 0;
+      const response = await fetch(API_ROOT + '/attachments/' + item.id + '/extract?offset=' + offset, {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + token },
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || 'تعذر استخراج النص');
-      if (onExtract) onExtract(data);
-      else setError('تم استخراج النص، لكن لا توجد وجهة لإدراجه في هذه الواجهة.');
+      if (onExtract) {
+        const inserted = onExtract(data);
+        if (Number.isInteger(inserted) && inserted > 0) {
+          setExtractOffsets((previous) => ({ ...previous, [item.id]: data.offset + inserted }));
+          setExtractTotals((previous) => ({ ...previous, [item.id]: data.total_characters }));
+        }
+      } else setError('تم استخراج النص، لكن لا توجد وجهة لإدراجه في هذه الواجهة.');
     } catch (err) {
       setError(err.message || 'تعذر استخراج النص');
     } finally {
@@ -133,7 +141,7 @@ export default function AttachmentPicker({ token, scopeType = 'general', scopeId
             <li key={item.id}>
               <span>{item.filename} <small>{Math.ceil(item.size_bytes / 1024)} KB</small></span>
               <div className="attachment-item-actions">
-                {onExtract && !item.mime_type.startsWith('image/') && <button type="button" className="attachment-extract" onClick={() => extract(item)} disabled={extractingId === item.id}>{extractingId === item.id ? 'استخراج...' : 'إدراج النص'}</button>}
+                {onExtract && !item.mime_type.startsWith('image/') && <button type="button" className="attachment-extract" onClick={() => extract(item)} disabled={extractingId === item.id || (extractTotals[item.id] != null && (extractOffsets[item.id] || 0) >= extractTotals[item.id])}>{extractingId === item.id ? 'استخراج...' : extractTotals[item.id] != null && (extractOffsets[item.id] || 0) >= extractTotals[item.id] ? 'اكتمل الإدراج' : (extractOffsets[item.id] || 0) > 0 ? 'إدراج الجزء التالي' : 'إدراج النص'}</button>}
                 <button type="button" className="attachment-download" onClick={() => download(item)}>تنزيل</button>
                 <button type="button" className="attachment-remove" onClick={() => remove(item.id)} aria-label={`حذف ${item.filename}`}>حذف</button>
               </div>

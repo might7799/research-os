@@ -6,6 +6,7 @@ Research OS stores user-owned attachments in the existing application database. 
 
 - Maximum 2 MiB per file.
 - Maximum 20 MiB stored per account.
+- Maximum 200 MiB across all accounts, reserving most of the existing 500 MB PostgreSQL volume for application data, indexes, WAL, and operational headroom.
 - Accepted types: PDF, DOCX, UTF-8 text/Markdown/CSV, JPEG, PNG, GIF, and WebP.
 - File signatures are checked; the filename extension must match the detected type.
 - DOCX ZIP package structure and expanded size are checked without extracting files to disk.
@@ -28,7 +29,7 @@ Uploading a file stores it in the user's Research OS account. It does **not** au
 
 ## Operational trade-off
 
-Database-backed storage avoids ephemeral container files and a new paid object-storage dependency. It also consumes the existing PostgreSQL volume and database backups. The strict per-file and per-account caps are therefore deliberate. Before increasing them or supporting larger files, evaluate database growth, backup duration, restore behavior, and a durable object-storage option with verified zero-cost terms.
+Database-backed storage avoids ephemeral container files and a new paid object-storage dependency. It also consumes the existing PostgreSQL volume and database backups. The strict per-file, per-account, and global caps are therefore deliberate. PostgreSQL uploads serialize the global quota check with a transaction-scoped advisory lock so concurrent accounts cannot race past the global ceiling. Before increasing them or supporting larger files, evaluate database growth, backup duration, restore behavior, and a durable object-storage option with verified zero-cost terms.
 
 ## Migration and rollback
 

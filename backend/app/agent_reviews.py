@@ -146,11 +146,16 @@ def list_review_runs(user_id: int, task_id: str) -> list[dict] | None:
                    WHERE review_run_id = ? AND user_id = ? ORDER BY id ASC""",
                 (run["id"], user_id),
             ).fetchall()
+            decision_items = [
+                {**dict(item), "decision_scope": "review_workflow_only_not_scientific_validation"}
+                for item in decisions
+            ]
             result.append({
                 **dict(run),
                 "checkpoints": checkpoint_items,
                 "arbitration": _arbitration_packet(checkpoint_items),
-                "decisions": [dict(item) for item in decisions],
+                "decisions": decision_items,
+                "current_decision": decision_items[-1] if decision_items else None,
             })
     return result
 
@@ -246,7 +251,10 @@ def create_review_decision(
                WHERE id = ? AND review_run_id = ? AND user_id = ?""",
             (decision_id, review_run_id, user_id),
         ).fetchone()
-        return dict(stored) if stored else None
+        return (
+            {**dict(stored), "decision_scope": "review_workflow_only_not_scientific_validation"}
+            if stored else None
+        )
 
 
 def list_review_decisions(user_id: int, review_run_id: str) -> list[dict] | None:
@@ -262,4 +270,7 @@ def list_review_decisions(user_id: int, review_run_id: str) -> list[dict] | None
                WHERE review_run_id = ? AND user_id = ? ORDER BY id ASC""",
             (review_run_id, user_id),
         ).fetchall()
-    return [dict(row) for row in rows]
+    return [
+        {**dict(row), "decision_scope": "review_workflow_only_not_scientific_validation"}
+        for row in rows
+    ]

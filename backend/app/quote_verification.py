@@ -7,7 +7,7 @@ show that the source supports the linked claim.
 from __future__ import annotations
 
 import hashlib
-import re
+from array import array
 from typing import Any
 
 
@@ -18,9 +18,15 @@ def sha256_text(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-def _collapse_whitespace_with_offsets(value: str) -> tuple[str, list[int]]:
+def _collapse_whitespace_with_offsets(value: str) -> tuple[str, array]:
+    """Collapse whitespace while retaining compact offsets into the input.
+
+    Offsets use unsigned 32-bit integers; the API input limit is one million
+    characters, so this is sufficient and substantially smaller than a Python
+    list of boxed integers.
+    """
     normalized: list[str] = []
-    offsets: list[int] = []
+    offsets = array("I")
     pending_space: int | None = None
     for index, character in enumerate(value):
         if character.isspace():
@@ -34,6 +40,18 @@ def _collapse_whitespace_with_offsets(value: str) -> tuple[str, list[int]]:
         normalized.append(character)
         offsets.append(index)
     return "".join(normalized), offsets
+
+
+def _find_occurrences(haystack: str, needle: str) -> list[int]:
+    """Find overlapping literal occurrences using the optimized string search."""
+    positions: list[int] = []
+    start = 0
+    while True:
+        position = haystack.find(needle, start)
+        if position < 0:
+            return positions
+        positions.append(position)
+        start = position + 1
 
 
 def verify_excerpt(excerpt: str, source_text: str) -> dict[str, Any]:
@@ -50,15 +68,11 @@ def verify_excerpt(excerpt: str, source_text: str) -> dict[str, Any]:
     if not normalized_excerpt:
         raise ValueError("Evidence excerpt must not be empty")
 
-    if len(normalized_excerpt) > len(normalized_source):
-        positions = []
-    else:
-        positions = [
-            match.start()
-            for match in re.finditer(
-                rf"(?={re.escape(normalized_excerpt)})", normalized_source
-            )
-        ]
+    positions = (
+        _find_occurrences(normalized_source, normalized_excerpt)
+        if len(normalized_excerpt) <= len(normalized_source)
+        else []
+    )
 
     if len(positions) > 1:
         status, match_type, start, end = "ambiguous", "multiple", None, None

@@ -374,6 +374,12 @@ def test_collaboration_messages_are_durable_and_handoffs_create_linked_queued_ta
         f"/api/agent-tasks/{parent_id}/collaboration", headers=other
     )
     assert foreign_room.status_code == 404
+    assert client.post(
+        f"/api/agent-tasks/{child['id']}/cancel", headers=owner
+    ).json()["status"] == "cancelled"
+    assert client.post(
+        f"/api/agent-tasks/{parent_id}/cancel", headers=owner
+    ).json()["status"] == "cancelled"
 
 
 def test_collaboration_message_rejects_blank_and_oversized_content():
@@ -399,3 +405,6 @@ def test_collaboration_message_rejects_blank_and_oversized_content():
         json={"content": "x" * 6001},
     )
     assert oversized.status_code == 422
+    assert client.post(
+        f"/api/agent-tasks/{task_id}/cancel", headers=owner
+    ).json()["status"] == "cancelled"

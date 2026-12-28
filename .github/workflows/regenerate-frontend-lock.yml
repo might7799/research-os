@@ -56,6 +56,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BRANCH_NAME: ${{ github.head_ref }}
         run: |
+          # The PR checkout is a merge ref; preserve the generated lockfile while switching to the actual PR head.
           cp package-lock.json /tmp/research-os-package-lock.json
           git fetch origin "${BRANCH_NAME}"
           git checkout -B "${BRANCH_NAME}" "origin/${BRANCH_NAME}"

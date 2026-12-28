@@ -710,7 +710,7 @@ export default function App() {
                 {aiLoading && <div className="ai-thinking"><span className="ai-thinking-dot" /> يُعدّ الإجابة...</div>}
               </div>
               <form className="ai-composer" onSubmit={sendAiMessage}><textarea value={aiInput} onChange={(event) => setAiInput(event.target.value)} maxLength={6000} rows={3} placeholder="اكتب سؤالك البحثي..." required disabled={aiSessionsLoading || !activeAiSessionId} />{session?.token && activeAiSessionId && <AttachmentPicker token={session.token} scopeType="chat" scopeId={activeAiSessionId} title="مرفقات هذه المحادثة" onExtract={(result) => {
-                    const block = `\\n\\n[نص مستخرج من الملف: ${result.filename}]\\n${result.text}`;
+                    const block = `\n\n[نص مستخرج من الملف: ${result.filename}]\n${result.text}`;
                     setAiInput((previous) => {
                       const available = Math.max(0, 6000 - previous.length);
                       if (block.length > available) setError("أُدرج الجزء المتاح فقط؛ حد الرسالة 6000 حرف. أرسل النص على دفعات لمراجعة بقية الملف.");

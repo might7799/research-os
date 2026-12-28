@@ -1,4 +1,8 @@
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+import pytest
 
 from fastapi.testclient import TestClient
 
@@ -408,3 +412,28 @@ def test_collaboration_message_rejects_blank_and_oversized_content():
     assert client.post(
         f"/api/agent-tasks/{task_id}/cancel", headers=owner
     ).json()["status"] == "cancelled"
+
+
+def test_concurrent_task_retries_share_one_idempotent_task_in_postgres():
+    with agent_platform.get_connection() as conn:
+        if not getattr(conn, "is_postgresql", False):
+            pytest.skip("PostgreSQL row-lock concurrency behavior")
+    headers = register_user("agent_concurrent_retry")
+    payload = {
+        "agent_id": "research_orchestrator",
+        "task_type": "general_research",
+        "objective": "تحقق من منع إنشاء مهمتين عند إعادة الطلب بالتزامن.",
+        "context": {"source": "concurrency-regression"},
+        "idempotency_key": f"concurrent-{uuid.uuid4().hex}",
+    }
+    barrier = Barrier(2)
+
+    def submit_same_request():
+        barrier.wait(timeout=5)
+        return client.post("/api/agent-tasks", headers=headers, json=payload)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        responses = list(executor.map(lambda _: submit_same_request(), range(2)))
+
+    assert [response.status_code for response in responses] == [202, 202]
+    assert responses[0].json()["id"] == responses[1].json()["id"]

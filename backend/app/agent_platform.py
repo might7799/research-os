@@ -277,7 +277,8 @@ def heartbeat_task(task_id: str, worker_id: str, lease_seconds: int = 90) -> boo
             cursor = conn.execute(
                 """UPDATE agent_tasks SET lease_expires_at = datetime('now', '+' || ? || ' seconds'),
                           updated_at = CURRENT_TIMESTAMP
-                   WHERE id = ? AND status = 'running' AND lease_owner = ?""",
+                   WHERE id = ? AND status = 'running' AND lease_owner = ?
+                     AND lease_expires_at >= CURRENT_TIMESTAMP""",
                 (lease_seconds, task_id, worker_id),
             )
         return cursor.rowcount == 1

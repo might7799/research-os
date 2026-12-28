@@ -169,7 +169,7 @@ def test_text_and_docx_extraction_is_local_and_user_scoped():
     assert docx_upload.status_code == 201
     docx_result = client.post(f"/api/attachments/{docx_upload.json()['id']}/extract", headers=headers)
     assert docx_result.status_code == 200
-    assert docx_result.json()["text"] == "First research paragraph\\nSecond paragraph"
+    assert docx_result.json()["text"] == "First research paragraph\nSecond paragraph"
     assert docx_result.json()["method"] == "docx_xml"
 
 
@@ -178,7 +178,7 @@ def test_image_extraction_reports_ocr_unavailable():
     image = client.post(
         "/api/attachments",
         headers={**headers, "x-file-name": "figure.png"},
-        content=b"\\x89PNG\\r\\n\\x1a\\n",
+        content=b"\x89PNG\r\n\x1a\n",
     )
     assert image.status_code == 201
     response = client.post(f"/api/attachments/{image.json()['id']}/extract", headers=headers)

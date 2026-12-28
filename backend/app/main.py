@@ -3251,15 +3251,7 @@ def search_history(user_token: str = Depends(decode_token)) -> List[Dict[str, An
             (user["id"],),
         ).fetchall()
 
-    return [
-        {
-            **dict(row),
-            "source_text_origin": "user_supplied",
-            "source_authenticity_verified": False,
-            "claim_support_assessed": False,
-        }
-        for row in rows
-    ]
+    return [dict(row) for row in rows]
 
 
 @app.post("/api/workspaces", status_code=201)
@@ -3553,7 +3545,15 @@ def list_evidence_quote_verifications(
             """,
             (evidence_id, user["id"]),
         ).fetchall()
-    return [dict(row) for row in rows]
+    return [
+        {
+            **dict(row),
+            "source_text_origin": "user_supplied",
+            "source_authenticity_verified": False,
+            "claim_support_assessed": False,
+        }
+        for row in rows
+    ]
 
 
 @app.post("/api/claims/{claim_id}/evidence")

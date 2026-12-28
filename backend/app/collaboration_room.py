@@ -30,19 +30,45 @@ def build_collaboration_room(
     })
 
     for event in events:
-        feed.append({
-            "kind": "event",
-            "actor": "system",
-            "actor_label": "سجل النظام",
-            "content": event.get("event_type", ""),
-            "created_at": event.get("created_at"),
-            "sequence": 0,
-            "metadata": {
-                "from_status": event.get("from_status"),
-                "to_status": event.get("to_status"),
-                **(event.get("metadata") or {}),
-            },
-        })
+        metadata = event.get("metadata") or {}
+        event_type = event.get("event_type", "")
+        if event_type == "collaboration_message":
+            feed.append({
+                "kind": "message",
+                "actor": metadata.get("actor", "user"),
+                "actor_label": metadata.get("actor_label", "الباحث"),
+                "content": metadata.get("content", ""),
+                "created_at": event.get("created_at"),
+                "sequence": 0,
+                "metadata": {"message_type": metadata.get("message_type", "human_message")},
+            })
+        elif event_type == "collaboration_handoff":
+            feed.append({
+                "kind": "handoff",
+                "actor": metadata.get("actor", "user"),
+                "actor_label": metadata.get("actor_label", "الباحث"),
+                "content": metadata.get("objective", ""),
+                "created_at": event.get("created_at"),
+                "sequence": 0,
+                "metadata": {
+                    "child_task_id": metadata.get("child_task_id"),
+                    "handoff_status": metadata.get("handoff_status", "queued_not_executed"),
+                },
+            })
+        else:
+            feed.append({
+                "kind": "event",
+                "actor": "system",
+                "actor_label": "سجل النظام",
+                "content": event_type,
+                "created_at": event.get("created_at"),
+                "sequence": 0,
+                "metadata": {
+                    "from_status": event.get("from_status"),
+                    "to_status": event.get("to_status"),
+                    **metadata,
+                },
+            })
 
     for run in review_runs:
         for checkpoint in run.get("checkpoints", []):

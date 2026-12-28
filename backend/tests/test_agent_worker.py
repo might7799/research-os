@@ -440,3 +440,44 @@ def test_worker_persists_partial_review_run_and_keeps_it_after_retry():
     assert [item["sequence"] for item in runs[1]["checkpoints"]] == [1, 2, 3]
     assert runs[1]["status"] == "completed"
     assert runs[0]["checkpoints"][0]["output_text"] == "مخرج محفوظ"
+
+
+def test_checkpoint_is_idempotent_but_rejects_conflicting_duplicate_and_expired_lease():
+    from app.agent_reviews import create_review_run, record_review_checkpoint
+    suffix = uuid.uuid4().hex[:10]
+    registered = client.post("/api/auth/register", json={
+        "username": f"checkpointguard_{suffix}",
+        "email": f"{suffix}@example.com",
+        "password": "StrongPass123!",
+    })
+    assert registered.status_code == 201
+    headers = {"Authorization": f"Bearer {registered.json()['token']}"}
+    created = client.post("/api/agent-tasks", headers=headers, json={
+        "agent_id": "methodological_reviewer",
+        "task_type": "research_design",
+        "objective": "اختبار سلامة كتابة checkpoint.",
+    })
+    task_id = created.json()["id"]
+    task = agent_platform.claim_next_task("checkpoint-guard-worker", lease_seconds=60)
+    run_id = create_review_run(task, "checkpoint-guard-worker")
+    args = (
+        run_id, task_id, task["user_id"], "checkpoint-guard-worker", 1,
+        "methodological_reviewer", "methodological_reviewer",
+        "prompt", "instruction", "مخرج محفوظ", "fake", "test-model",
+    )
+    assert record_review_checkpoint(*args) is True
+    assert record_review_checkpoint(*args) is True
+    with pytest.raises(ValueError, match="different result"):
+        record_review_checkpoint(*args[:-4], "prompt", "instruction", "مخرج مختلف", "fake", "test-model")
+    with agent_platform.get_connection() as conn:
+        conn.execute(
+            "UPDATE agent_tasks SET lease_expires_at = '2000-01-01 00:00:00' WHERE id = ?",
+            (task_id,),
+        )
+    late = list(args)
+    late[4] = 2
+    late[9] = "مخرج متأخر"
+    assert record_review_checkpoint(*late) is False
+    reviews = client.get(f"/api/agent-tasks/{task_id}/reviews", headers=headers)
+    assert reviews.status_code == 200
+    assert [item["sequence"] for item in reviews.json()[0]["checkpoints"]] == [1]

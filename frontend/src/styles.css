@@ -387,8 +387,9 @@ h1 { margin: 8px 0 0; font-size: clamp(2rem, 3vw, 2.8rem); }
 
 .attachment-preview-toggle { border: 0; background: transparent; color: #285c36; cursor: pointer; font-weight: 650; }
 .attachment-image-preview {
-  grid-column: 1 / -1;
+  flex: 0 0 100%;
   display: block;
+  margin-top: 8px;
   max-width: min(100%, 420px);
   max-height: 260px;
   object-fit: contain;

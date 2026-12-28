@@ -330,6 +330,7 @@ class SynthesisTraceability(BaseModel):
     claim_ids: List[int] = Field(default_factory=list)
     decision_ids: List[str] = Field(default_factory=list)
     evidence_ids: List[int] = Field(default_factory=list)
+    evidence_locations: List[Dict[str, Any]] = Field(default_factory=list)
     conflict_ids: List[str] = Field(default_factory=list)
     relation_ids: List[int] = Field(default_factory=list)
     source_ids: List[str] = Field(default_factory=list)
@@ -990,12 +991,45 @@ def get_owned_workspace(user_id: int, workspace_id: int) -> Dict[str, Any]:
     return dict(row)
 
 
+def source_location_trace(evidence: Dict[str, Any]) -> Dict[str, Any]:
+    legacy_status = evidence.get("source_location_status") or "missing"
+    locator_values = (
+        evidence.get("source_page_start"),
+        evidence.get("source_page_end"),
+        evidence.get("source_section"),
+        evidence.get("source_paragraph"),
+        evidence.get("source_locator"),
+    )
+    has_locator = any(
+        value is not None and (not isinstance(value, str) or bool(value.strip()))
+        for value in locator_values
+    )
+    if legacy_status == "not_applicable":
+        locator_status = "locator_not_applicable"
+    elif legacy_status == "available" and has_locator:
+        locator_status = "locator_present"
+    else:
+        locator_status = "locator_missing"
+    return {
+        "evidence_id": evidence.get("id"),
+        "status": locator_status,
+        "page_start": evidence.get("source_page_start"),
+        "page_end": evidence.get("source_page_end"),
+        "section": evidence.get("source_section"),
+        "paragraph": evidence.get("source_paragraph"),
+        "locator": evidence.get("source_locator"),
+        "method": evidence.get("source_location_method"),
+        "recorded_at": evidence.get("source_location_recorded_at"),
+    }
+
+
 def evidence_from_row(row: Any) -> Dict[str, Any]:
     item = dict(row)
     try:
         item["authors"] = json.loads(item["authors"])
     except (TypeError, json.JSONDecodeError):
         item["authors"] = []
+    item["locator_status"] = source_location_trace(item)["status"]
     return item
 
 
@@ -1482,6 +1516,21 @@ def source_verification_from_group(
         ],
         reference={"providers": sorted({candidate["source"] for candidate in matching_candidates if candidate["source"]})},
     ))
+    source_locations = [source_location_trace(item) for item in evidence_items]
+    checks.append(VerificationCheck(
+        name="passage_locator",
+        status=(
+            "passed" if any(item["status"] == "locator_present" for item in source_locations)
+            else "not_available"
+        ),
+        evidence=(
+            "A passage locator is recorded; excerpt-to-source content matching has not been performed."
+            if any(item["status"] == "locator_present" for item in source_locations)
+            else "No passage locator is recorded. DOI and URL identify a source, not a passage."
+        ),
+        provenance=[f"evidence:{item['evidence_id']}:source_location" for item in source_locations],
+        reference={"evidence_locations": source_locations},
+    ))
     checks.extend([
         VerificationCheck(
             name="retraction_status",
@@ -1620,6 +1669,8 @@ def source_verification_from_group(
             "evidence_ids": evidence_ids,
             "claim_ids": sorted(set(claim_ids)),
             "source_ids": source_ids,
+            "evidence_locations": source_locations,
+            "passage_content_verification": "not_performed",
             "search_provenance": [
                 f"search:{candidate['search_id']}:{candidate['source']}"
                 for candidate in matching_candidates
@@ -1784,18 +1835,13 @@ def evidence_quality_from_input(
             ),
             EvidenceQualityFinding(
                 dimension="source_locator",
-                status="passed" if evidence.get("source_location_status") == "available" and any(evidence.get(key) is not None for key in ("source_page_start", "source_section", "source_paragraph", "source_locator")) else "not_available",
-                value={
-                    "page_start": evidence.get("source_page_start"),
-                    "page_end": evidence.get("source_page_end"),
-                    "section": evidence.get("source_section"),
-                    "paragraph": evidence.get("source_paragraph"),
-                    "locator": evidence.get("source_locator"),
-                    "status": evidence.get("source_location_status") or "missing",
-                    "method": evidence.get("source_location_method"),
-                    "recorded_at": evidence.get("source_location_recorded_at"),
-                },
-                message="A source passage locator is recorded; this does not independently verify the excerpt against the source." if evidence.get("source_location_status") == "available" else "No source passage locator is recorded; bibliographic identifiers are not passage locators.",
+                status="passed" if source_location_trace(evidence)["status"] == "locator_present" else "not_available",
+                value=source_location_trace(evidence),
+                message=(
+                    "A source passage locator is recorded; excerpt-to-source content matching has not been performed."
+                    if source_location_trace(evidence)["status"] == "locator_present"
+                    else "No source passage locator is recorded; DOI and URL are bibliographic references, not passage locators."
+                ),
                 provenance=[f"evidence:{evidence['id']}:source_location"],
             ),
             EvidenceQualityFinding(
@@ -2338,7 +2384,14 @@ def claim_synthesis_from_decision(
     decision: DecisionAnalysis,
     conflicts_by_id: Dict[str, ConflictAnalysis],
     unlinked_evidence_ids: List[int],
+    evidence_by_id: Dict[int, Dict[str, Any]] | None = None,
 ) -> ClaimSynthesis:
+    evidence_by_id = evidence_by_id or {}
+    evidence_locations = [
+        source_location_trace(evidence_by_id[evidence_id])
+        for evidence_id in decision.evidence_ids
+        if evidence_id in evidence_by_id
+    ]
     synthesis_status, synthesis_statement = synthesis_status_for_decision(decision)
     limitations = ["structural_assessment_only"]
     if not decision.evidence_ids:
@@ -2376,6 +2429,7 @@ def claim_synthesis_from_decision(
             claim_ids=[decision.claim_id],
             decision_ids=[decision.decision_id],
             evidence_ids=decision.evidence_ids,
+            evidence_locations=evidence_locations,
             conflict_ids=decision.conflict_ids,
             relation_ids=decision.relation_ids,
             source_ids=decision.source_ids,
@@ -2390,13 +2444,14 @@ def synthesis_analysis_from_input(
     conflicts = conflict_analysis_from_input(council_input)
     conflicts_by_id = {conflict.conflict_id: conflict for conflict in conflicts}
     assessments = evidence_assessments_from_input(council_input)
+    evidence_by_id = {int(item["id"]): item for item in council_input.evidence}
     unlinked_evidence_ids = sorted(
         assessment.evidence_id
         for assessment in assessments
         if not assessment.claim_ids
     )
     claim_syntheses = [
-        claim_synthesis_from_decision(decision, conflicts_by_id, unlinked_evidence_ids)
+        claim_synthesis_from_decision(decision, conflicts_by_id, unlinked_evidence_ids, evidence_by_id)
         for decision in decisions
     ]
     statuses = [item.synthesis_status for item in claim_syntheses]
@@ -2460,6 +2515,11 @@ def synthesis_analysis_from_input(
             claim_ids=claim_ids,
             decision_ids=decision_ids,
             evidence_ids=evidence_ids,
+            evidence_locations=[
+                source_location_trace(evidence_by_id[evidence_id])
+                for evidence_id in evidence_ids
+                if evidence_id in evidence_by_id
+            ],
             conflict_ids=conflict_ids,
             relation_ids=relation_ids,
             source_ids=source_ids,

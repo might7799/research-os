@@ -1,0 +1,95 @@
+import uuid
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+client = TestClient(app)
+
+
+def _headers():
+    suffix = uuid.uuid4().hex[:10]
+    registered = client.post(
+        "/api/auth/register",
+        json={
+            "username": f"attach_{suffix}",
+            "email": f"{suffix}@example.com",
+            "password": "StrongPass123!",
+        },
+    )
+    assert registered.status_code == 201
+    return {"Authorization": f"Bearer {registered.json()['token']}"}
+
+
+def test_attachment_upload_download_list_and_delete():
+    headers = _headers()
+    payload = b"%PDF-1.7\nminimal test fixture"
+    uploaded = client.post(
+        "/api/attachments?scope_type=general",
+        headers={**headers, "x-file-name": "study.pdf", "Content-Type": "application/pdf"},
+        content=payload,
+    )
+    assert uploaded.status_code == 201
+    item = uploaded.json()
+    assert item["filename"] == "study.pdf"
+    assert item["mime_type"] == "application/pdf"
+    assert item["size_bytes"] == len(payload)
+
+    listed = client.get("/api/attachments?scope_type=general", headers=headers)
+    assert listed.status_code == 200
+    assert [entry["id"] for entry in listed.json()] == [item["id"]]
+
+    downloaded = client.get(f"/api/attachments/{item['id']}", headers=headers)
+    assert downloaded.status_code == 200
+    assert downloaded.content == payload
+    assert downloaded.headers["x-content-type-options"] == "nosniff"
+    assert "private" in downloaded.headers["cache-control"]
+
+    deleted = client.delete(f"/api/attachments/{item['id']}", headers=headers)
+    assert deleted.status_code == 204
+    assert client.get(f"/api/attachments/{item['id']}", headers=headers).status_code == 404
+
+
+def test_attachment_isolation_and_scope_ownership():
+    owner_headers = _headers()
+    other_headers = _headers()
+    workspace = client.post(
+        "/api/workspaces",
+        headers=owner_headers,
+        json={"title": "Private workspace", "research_question": "Test isolation"},
+    )
+    workspace_id = workspace.json()["id"]
+
+    denied_scope = client.post(
+        f"/api/attachments?scope_type=workspace&scope_id={workspace_id}",
+        headers={**other_headers, "x-file-name": "note.txt"},
+        content=b"private",
+    )
+    assert denied_scope.status_code == 404
+
+    uploaded = client.post(
+        "/api/attachments?scope_type=workspace&scope_id=" + str(workspace_id),
+        headers={**owner_headers, "x-file-name": "note.txt"},
+        content=b"private",
+    )
+    assert uploaded.status_code == 201
+    attachment_id = uploaded.json()["id"]
+    assert client.get(f"/api/attachments/{attachment_id}", headers=other_headers).status_code == 404
+    assert client.delete(f"/api/attachments/{attachment_id}", headers=other_headers).status_code == 404
+
+
+def test_attachment_rejects_mime_extension_mismatch_and_oversize():
+    headers = _headers()
+    mismatch = client.post(
+        "/api/attachments",
+        headers={**headers, "x-file-name": "fake.pdf"},
+        content=b"this is plain text, not a PDF",
+    )
+    assert mismatch.status_code == 415
+
+    oversized = client.post(
+        "/api/attachments",
+        headers={**headers, "x-file-name": "large.txt"},
+        content=b"a" * (2 * 1024 * 1024 + 1),
+    )
+    assert oversized.status_code == 413

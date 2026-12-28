@@ -163,6 +163,8 @@ def create_attachments_router(get_current_user):
         digest = hashlib.sha256(data).hexdigest()
         with get_connection() as conn:
             validate_scope(conn, user_id, scope_type, scope_id)
+            if getattr(conn, "is_postgresql", False):
+                conn.execute("SELECT pg_advisory_xact_lock(?)", (user_id,))
             used = conn.execute("SELECT COALESCE(SUM(size_bytes), 0) AS total FROM attachments WHERE user_id = ?", (user_id,)).fetchone()["total"]
             if int(used) + len(data) > 20 * 1024 * 1024:
                 raise HTTPException(status_code=413, detail="Your 20 MiB attachment quota is full")

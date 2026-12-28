@@ -127,7 +127,7 @@ def _extract_text(mime_type: str, data: bytes) -> dict:
             for page_number, page in enumerate(reader.pages, start=1):
                 text = (page.extract_text() or "").strip()
                 if text:
-                    page_text.append(f"[صفحة {page_number}]\\n{text}")
+                    page_text.append(f"[صفحة {page_number}]\n{text}")
             extracted = "\n\n".join(page_text)
         except HTTPException:
             raise

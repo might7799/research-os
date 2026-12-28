@@ -213,7 +213,7 @@ def test_middleware_limits_evidence_excerpt_verification_across_evidence_ids():
 
     async def scenario():
         middleware = SensitiveRouteRateLimitMiddleware(Downstream())
-        middleware._RULES = ((re.compile(r"^/api/evidence/\\d+/verify-excerpt$"), 1, 60),)
+        middleware._RULES = ((re.compile(r"^/api/evidence/\d+/verify-excerpt$"), 1, 60),)
 
         async def invoke(path):
             sent = []

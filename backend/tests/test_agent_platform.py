@@ -437,3 +437,7 @@ def test_concurrent_task_retries_share_one_idempotent_task_in_postgres():
 
     assert [response.status_code for response in responses] == [202, 202]
     assert responses[0].json()["id"] == responses[1].json()["id"]
+    client.post(
+        f"/api/agent-tasks/{responses[0].json()['id']}/cancel",
+        headers=headers,
+    )

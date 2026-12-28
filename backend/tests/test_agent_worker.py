@@ -1,5 +1,6 @@
 import asyncio
 import json
+import uuid
 
 import httpx
 import pytest
@@ -190,7 +191,7 @@ def test_orchestrator_does_not_synthesize_if_a_review_pass_fails():
 
 
 def test_process_task_enforces_budget_across_all_collaboration_passes():
-    suffix = __import__("uuid").uuid4().hex[:10]
+    suffix = uuid.uuid4().hex[:10]
     registered = client.post(
         "/api/auth/register",
         json={
@@ -212,7 +213,10 @@ def test_process_task_enforces_budget_across_all_collaboration_passes():
     )
     assert created.status_code == 202
     task_id = created.json()["id"]
-    task = agent_platform.claim_next_task("budgeted-process-worker", lease_seconds=300)
+    task = agent_platform.claim_next_task(
+        "budgeted-process-worker", lease_seconds=300,
+        task_types=tuple(agent_platform.SUPPORTED_TASK_TYPES),
+    )
     assert task["id"] == task_id
 
     with agent_platform.get_connection() as conn:

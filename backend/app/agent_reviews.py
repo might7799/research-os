@@ -83,10 +83,20 @@ def record_review_checkpoint(
             (review_run_id, task_id, user_id, sequence, agent_id, role, provider,
              model, digest, output_text, _json(metadata)),
         )
-        return conn.execute(
-            "SELECT id FROM agent_review_checkpoints WHERE review_run_id = ? AND sequence = ?",
+        stored = conn.execute(
+            """SELECT agent_id, role, provider, model, input_sha256, output_text, metadata_json
+               FROM agent_review_checkpoints WHERE review_run_id = ? AND sequence = ?""",
             (review_run_id, sequence),
-        ).fetchone() is not None
+        ).fetchone()
+        if not stored:
+            return False
+        expected_metadata = _json(metadata)
+        if (stored["agent_id"] != agent_id or stored["role"] != role
+                or stored["provider"] != provider or stored["model"] != model
+                or stored["input_sha256"] != digest or stored["output_text"] != output_text
+                or stored["metadata_json"] != expected_metadata):
+            raise ValueError("Checkpoint sequence already contains a different result")
+        return True
 
 
 def set_review_run_status(

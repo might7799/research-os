@@ -9,10 +9,12 @@ import io
 import re
 import unicodedata
 import zipfile
+import xml.etree.ElementTree as ET
 from urllib.parse import quote, unquote
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
+from pypdf import PdfReader
 
 from app.database import get_connection, insert_and_get_id
 
@@ -85,6 +87,59 @@ def _detect_type(data: bytes, filename: str) -> str:
     if extension not in allowed_extensions[detected]:
         raise ValueError("File extension does not match its actual content")
     return detected
+
+
+
+MAX_EXTRACTED_CHARS = 50_000
+MAX_PDF_PAGES = 100
+
+
+def _extract_text(mime_type: str, data: bytes) -> dict:
+    if mime_type == "text/plain":
+        extracted = data.decode("utf-8-sig")
+        method = "utf8"
+    elif mime_type == "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                xml = archive.read("word/document.xml")
+            root = ET.fromstring(xml)
+            paragraphs = []
+            for paragraph in root.iter("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}p"):
+                parts = [
+                    node.text or ""
+                    for node in paragraph.iter("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t")
+                ]
+                if parts:
+                    paragraphs.append("".join(parts))
+            extracted = "\\n".join(paragraphs)
+        except (KeyError, ET.ParseError, zipfile.BadZipFile, OSError) as exc:
+            raise HTTPException(status_code=422, detail="Unable to extract text from this DOCX file") from exc
+        method = "docx_xml"
+    elif mime_type == "application/pdf":
+        try:
+            reader = PdfReader(io.BytesIO(data), strict=True)
+            if reader.is_encrypted:
+                raise HTTPException(status_code=422, detail="Encrypted PDFs are not supported")
+            if len(reader.pages) > MAX_PDF_PAGES:
+                raise HTTPException(status_code=413, detail="PDF exceeds the 100-page extraction limit")
+            extracted = "\\n".join((page.extract_text() or "") for page in reader.pages)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail="Unable to read text from this PDF") from exc
+        method = "pypdf"
+    else:
+        raise HTTPException(status_code=422, detail="Text extraction is not supported for this file type; image OCR is not available")
+
+    extracted = extracted.strip()
+    if not extracted:
+        raise HTTPException(status_code=422, detail="No selectable text was found; scanned PDFs and image OCR are not supported")
+    if len(extracted) > MAX_EXTRACTED_CHARS:
+        extracted = extracted[:MAX_EXTRACTED_CHARS]
+        truncated = True
+    else:
+        truncated = False
+    return {"text": extracted, "method": method, "characters": len(extracted), "truncated": truncated}
 
 
 def ensure_sqlite_attachment_schema() -> None:
@@ -208,6 +263,25 @@ def create_attachments_router(get_current_user):
         with get_connection() as conn:
             rows = conn.execute(query, tuple(params)).fetchall()
         return [dict(row) for row in rows]
+
+
+    @router.post("/{attachment_id}/extract")
+    def extract_attachment(attachment_id: int, user: dict = Depends(get_current_user)):
+        with get_connection() as conn:
+            row = conn.execute(
+                "SELECT filename, mime_type, content FROM attachments WHERE id = ? AND user_id = ?",
+                (attachment_id, int(user["id"])),
+            ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Attachment not found")
+        extracted = _extract_text(row["mime_type"], bytes(row["content"]))
+        return {
+            "attachment_id": attachment_id,
+            "filename": row["filename"],
+            "mime_type": row["mime_type"],
+            **extracted,
+            "external_processing": False,
+        }
 
     @router.get("/{attachment_id}")
     def download_attachment(attachment_id: int, user: dict = Depends(get_current_user)):

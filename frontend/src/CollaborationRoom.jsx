@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 const API_ROOT = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
 
@@ -45,6 +45,7 @@ export default function CollaborationRoom({ token }) {
   const [decisionDrafts, setDecisionDrafts] = useState({});
   const [decisionSaving, setDecisionSaving] = useState({});
   const [error, setError] = useState('');
+  const handoffRequestRef = useRef(null);
 
   const loadTasks = useCallback(async (preferredId = selectedTaskId) => {
     if (!token) return;
@@ -172,10 +173,16 @@ export default function CollaborationRoom({ token }) {
     if (!objective || !selectedTaskId || handoffing) return;
     setHandoffing(true); setError('');
     try {
+      // Reuse the same key when the same request is retried after a timeout.
+      // A changed objective receives a fresh key and is treated as a new handoff.
+      if (!handoffRequestRef.current || handoffRequestRef.current.objective !== objective) {
+        handoffRequestRef.current = { objective, key: makeIdempotencyKey() };
+      }
       const result = await apiRequest(`/agent-tasks/${encodeURIComponent(selectedTaskId)}/handoff`, token, {
         method: 'POST',
-        body: JSON.stringify({ objective, idempotency_key: makeIdempotencyKey() }),
+        body: JSON.stringify({ objective, idempotency_key: handoffRequestRef.current.key }),
       });
+      handoffRequestRef.current = null;
       setFollowupObjective('');
       await loadTasks(result.task.id);
       setSelectedTaskId(result.task.id);

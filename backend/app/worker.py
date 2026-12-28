@@ -22,6 +22,8 @@ from app.providers.gemini import GeminiProvider
 from app.research_intelligence import build_research_system_instruction
 
 logger = logging.getLogger("research_os.worker")
+TASK_LEASE_SECONDS = 300
+LEASE_HEARTBEAT_INTERVAL_SECONDS = 45
 
 ROLE_INSTRUCTIONS = {
     "research_orchestrator": (
@@ -208,10 +210,10 @@ async def _maintain_task_lease(
 ) -> None:
     while True:
         try:
-            await asyncio.wait_for(stop_event.wait(), timeout=45)
+            await asyncio.wait_for(stop_event.wait(), timeout=LEASE_HEARTBEAT_INTERVAL_SECONDS)
             return
         except asyncio.TimeoutError:
-            renewed = await asyncio.to_thread(heartbeat_task, task_id, worker_id, 300)
+            renewed = await asyncio.to_thread(heartbeat_task, task_id, worker_id, TASK_LEASE_SECONDS)
             if not renewed:
                 raise ProviderError(
                     "worker_lease_lost",
@@ -279,7 +281,7 @@ async def run_worker(stop_event: asyncio.Event | None = None) -> None:
         # A collaboration is capped at three 60-second provider calls. A five-minute
         # lease covers that bounded sequence without introducing a permanent worker.
         task = await asyncio.to_thread(
-            claim_next_task, worker_id, 300, tuple(SUPPORTED_TASK_TYPES)
+            claim_next_task, worker_id, TASK_LEASE_SECONDS, tuple(sorted(SUPPORTED_TASK_TYPES))
         )
         if task is None:
             try:

@@ -27,7 +27,7 @@ Valid scopes are `general`, `workspace`, `chat`, `claim`, `evidence`, and `searc
 
 ## Scientific and privacy boundary
 
-Uploading a file stores it in the user's Research OS account. It does **not** automatically send its content to Gemini or another external model. Text extraction is user-initiated and local for TXT, DOCX, and PDFs with selectable text. Extracted text is returned to the browser and is not stored separately. Scanned PDFs and image OCR are not supported. No file is sent to Gemini automatically; only text the user chooses to insert and then submit as a chat message reaches SIRAJ. A future extraction/analysis stage must be explicitly initiated by the user and must preserve source provenance.
+Uploading a file stores it in the user's Research OS account. It does **not** automatically send its content to Gemini or another external model. Text extraction is user-initiated and local for TXT, DOCX, and PDFs with selectable text. Extracted text is returned to the browser and is not stored separately. Scanned PDFs and image OCR are not supported. Raster images can be previewed in the browser, but they are not sent to OCR or a vision model. No file is sent to Gemini automatically; only text the user chooses to insert and then submit as a chat message reaches SIRAJ. A future extraction/analysis stage must be explicitly initiated by the user and must preserve source provenance.
 
 ## Operational trade-off
 

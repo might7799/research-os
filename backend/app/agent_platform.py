@@ -109,7 +109,12 @@ def create_task(user_id: int, agent_id: str, task_type: str, objective: str,
             ).fetchone()
             if prior:
                 existing = _task_dict(prior)
-                if existing["objective"] != objective or existing["agent_id"] != agent_id:
+                if (
+                    existing["objective"] != objective
+                    or existing["agent_id"] != agent_id
+                    or existing["task_type"] != task_type
+                    or existing["context"] != context
+                ):
                     raise IdempotencyConflict("Idempotency key was already used for a different task")
                 return existing
 

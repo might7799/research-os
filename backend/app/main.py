@@ -183,7 +183,7 @@ class CollaborationMessageCreate(BaseModel):
 
 class CollaborationHandoffCreate(BaseModel):
     objective: str = Field(..., min_length=1, max_length=4000)
-    idempotency_key: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    idempotency_key: str = Field(..., min_length=1, max_length=128)
 
 
 class AgentReviewDecisionCreate(BaseModel):

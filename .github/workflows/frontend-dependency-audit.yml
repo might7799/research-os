@@ -60,3 +60,5 @@ jobs:
             frontend/npm-audit-production.json
           if-no-files-found: error
           retention-days: 14
+      - name: Fail on unresolved moderate or higher advisories
+        run: npm audit --audit-level=moderate

@@ -1,0 +1,104 @@
+import { useEffect, useRef, useState } from 'react';
+
+const API_ROOT = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
+const ACCEPTED = '.pdf,.docx,.txt,.md,.csv,.png,.jpg,.jpeg,.gif,.webp';
+const MAX_BYTES = 2 * 1024 * 1024;
+
+export default function AttachmentPicker({ token, scopeType = 'general', scopeId = null, title = 'الملفات والصور' }) {
+  const inputRef = useRef(null);
+  const [items, setItems] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const query = new URLSearchParams({ scope_type: scopeType });
+  if (scopeId != null) query.set('scope_id', String(scopeId));
+
+  const load = async () => {
+    if (!token) return;
+    try {
+      const response = await fetch(`${API_ROOT}/attachments?${query.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'تعذر تحميل المرفقات');
+      setItems(data);
+    } catch (err) {
+      setError(err.message || 'تعذر تحميل المرفقات');
+    }
+  };
+
+  useEffect(() => { load(); }, [token, scopeType, scopeId]);
+
+  const upload = async (event) => {
+    const files = Array.from(event.target.files || []);
+    event.target.value = '';
+    if (!files.length || !token) return;
+    setBusy(true);
+    setError('');
+    try {
+      for (const file of files) {
+        if (file.size > MAX_BYTES) throw new Error(`الملف ${file.name} يتجاوز حد 2 ميغابايت.`);
+        const params = new URLSearchParams({ scope_type: scopeType });
+        if (scopeId != null) params.set('scope_id', String(scopeId));
+        const response = await fetch(`${API_ROOT}/attachments?${params.toString()}`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': file.type || 'application/octet-stream',
+            'X-File-Name': encodeURIComponent(file.name),
+          },
+          body: file,
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || `تعذر رفع ${file.name}`);
+      }
+      await load();
+    } catch (err) {
+      setError(err.message || 'تعذر رفع الملف');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (id) => {
+    setError('');
+    try {
+      const response = await fetch(`${API_ROOT}/attachments/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.detail || 'تعذر حذف الملف');
+      }
+      setItems((previous) => previous.filter((item) => item.id !== id));
+    } catch (err) {
+      setError(err.message || 'تعذر حذف الملف');
+    }
+  };
+
+  return (
+    <section className="attachment-picker" aria-label={title}>
+      <div className="attachment-picker-heading">
+        <strong>{title}</strong>
+        <span>PDF · Word · TXT · صور · حد 2MB للملف</span>
+      </div>
+      <input ref={inputRef} className="attachment-input" type="file" accept={ACCEPTED} multiple onChange={upload} disabled={busy || !token} />
+      <button type="button" className="secondary attachment-select" onClick={() => inputRef.current?.click()} disabled={busy || !token}>
+        {busy ? 'جارٍ رفع الملفات...' : 'اختيار صور أو ملفات'}
+      </button>
+      {items.length > 0 && (
+        <ul className="attachment-list">
+          {items.map((item) => (
+            <li key={item.id}>
+              <span>{item.filename} <small>{Math.ceil(item.size_bytes / 1024)} KB</small></span>
+              <button type="button" className="attachment-remove" onClick={() => remove(item.id)} aria-label={`حذف ${item.filename}`}>حذف</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && <p className="attachment-error" role="alert">{error}</p>}
+      <p className="attachment-note">تُخزّن الملفات في حسابك ولا تُرسل تلقائياً إلى أي نموذج ذكاء اصطناعي.</p>
+    </section>
+  );
+}

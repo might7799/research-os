@@ -112,7 +112,7 @@ def build_collaboration_room(
 
     # Stable ordering: timestamps first, then task/event/checkpoint sequence.
     feed.sort(key=lambda item: (
-        item.get("created_at") or "",
+        str(item.get("created_at") or ""),
         item.get("sequence") or 0,
         {"task": 0, "event": 1, "review_checkpoint": 2, "human_decision": 3}.get(item["kind"], 9),
     ))

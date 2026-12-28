@@ -307,3 +307,70 @@ def test_process_task_renews_lease_during_long_generation(monkeypatch):
     assert final.status_code == 200
     assert final.json()["status"] == "succeeded"
     assert final.json()["budget_units_used"] == 1
+
+
+
+def test_generation_budget_is_not_reset_when_task_retries():
+    suffix = uuid.uuid4().hex[:10]
+    registered = client.post(
+        "/api/auth/register",
+        json={
+            "username": f"retrybudget_{suffix}",
+            "email": f"{suffix}@example.com",
+            "password": "StrongPass123!",
+        },
+    )
+    assert registered.status_code == 201
+    headers = {"Authorization": f"Bearer {registered.json()['token']}"}
+    created = client.post(
+        "/api/agent-tasks",
+        headers=headers,
+        json={
+            "agent_id": "methodological_reviewer",
+            "task_type": "research_design",
+            "objective": "تحقق من عدم إعادة الميزانية بعد إعادة المحاولة.",
+        },
+    )
+    assert created.status_code == 202
+    task_id = created.json()["id"]
+
+    first_claim = agent_platform.claim_next_task(
+        "retry-budget-worker-a", lease_seconds=300,
+        task_types=tuple(sorted(agent_platform.SUPPORTED_TASK_TYPES)),
+    )
+    assert first_claim["id"] == task_id
+    with agent_platform.get_connection() as conn:
+        conn.execute("UPDATE agent_tasks SET budget_units = 1 WHERE id = ?", (task_id,))
+    reservation = agent_platform.reserve_task_budget_unit(task_id, "retry-budget-worker-a")
+    assert reservation["reserved"] is True
+    assert agent_platform.fail_task(
+        task_id, "retry-budget-worker-a", "provider_timeout", retryable=True
+    ) is True
+
+    second_claim = agent_platform.claim_next_task(
+        "retry-budget-worker-b", lease_seconds=300,
+        task_types=tuple(sorted(agent_platform.SUPPORTED_TASK_TYPES)),
+    )
+    assert second_claim["id"] == task_id
+
+    class MustNotCallProvider:
+        def __init__(self):
+            self.calls = 0
+
+        async def generate(self, prompt, system_instruction, max_output_tokens=1200):
+            self.calls += 1
+            return GenerationResult("unexpected", "fake", "unit-test", 1, 1, 2)
+
+    provider = MustNotCallProvider()
+    completed = asyncio.run(
+        process_task(second_claim, "retry-budget-worker-b", provider)
+    )
+    assert completed is False
+    assert provider.calls == 0
+
+    final = client.get(f"/api/agent-tasks/{task_id}", headers=headers)
+    assert final.status_code == 200
+    assert final.json()["status"] == "failed"
+    assert final.json()["error_code"] == "task_budget_exhausted"
+    assert final.json()["attempt_count"] == 2
+    assert final.json()["budget_units_used"] == 1

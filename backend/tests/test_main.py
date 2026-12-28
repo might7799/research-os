@@ -1002,8 +1002,11 @@ def test_claim_critic_rule_based_audit_and_user_isolation():
 
     support_response = client.get(f"/api/claims/{support_claim_id}/critic", headers=owner_headers)
     assert support_response.status_code == 200
-    assert support_response.json()["audit_status"] == "supported"
+    assert support_response.json()["audit_status"] == "supporting_evidence_present"
     assert support_response.json()["supporting_count"] == 1
+    assert support_response.json()["assessment_scope"] == "metadata_and_reported_relation_screen_only"
+    assert "not calibrated evidence quality" in support_response.json()["confidence_interpretation"]
+    assert any("لا يثبت صحة الادعاء" in issue for issue in support_response.json()["issues"])
 
     conflict_response = client.get(f"/api/claims/{conflict_claim_id}/critic", headers=owner_headers)
     assert conflict_response.status_code == 200
@@ -1012,13 +1015,13 @@ def test_claim_critic_rule_based_audit_and_user_isolation():
 
     abstract_response = client.get(f"/api/claims/{abstract_only_id}/critic", headers=owner_headers)
     assert abstract_response.status_code == 200
-    assert abstract_response.json()["audit_status"] == "weakly_supported"
+    assert abstract_response.json()["audit_status"] == "abstract_only"
     assert abstract_response.json()["abstract_count"] == 1
     assert any("abstract" in issue.lower() for issue in abstract_response.json()["issues"])
 
     low_response = client.get(f"/api/claims/{low_confidence_id}/critic", headers=owner_headers)
     assert low_response.status_code == 200
-    assert low_response.json()["audit_status"] == "weakly_supported"
+    assert low_response.json()["audit_status"] == "uncertain"
     assert low_response.json()["confidence_summary"]["average_confidence"] == 0.2
 
     assert client.get(f"/api/claims/{empty_claim_id}/critic", headers=other_headers).status_code == 404
@@ -1151,7 +1154,7 @@ def test_research_workspace_unifies_research_data_and_isolates_users(monkeypatch
 
     critic = client.get(f"/api/claims/{claim_a_id}/critic", headers=owner_headers)
     assert critic.status_code == 200
-    assert critic.json()["audit_status"] == "supported"
+    assert critic.json()["audit_status"] == "supporting_evidence_present"
 
     view = client.get(f"/api/workspaces/{workspace_id}/view", headers=owner_headers)
     assert view.status_code == 200
@@ -1165,7 +1168,7 @@ def test_research_workspace_unifies_research_data_and_isolates_users(monkeypatch
     }
     assert body["claims"][0]["evidence"][0]["id"] == evidence_id
     assert body["claims"][0]["relations"][0]["relation"] == "supports"
-    assert body["claims"][0]["critic"]["audit_status"] == "supported"
+    assert body["claims"][0]["critic"]["audit_status"] == "supporting_evidence_present"
 
     listed = client.get("/api/workspaces", headers=owner_headers)
     assert listed.status_code == 200
@@ -1314,7 +1317,7 @@ def test_research_memory_snapshot_contains_structured_history_and_isolates_users
         },
     )
     assert relation.status_code == 201
-    assert client.get(f"/api/claims/{source_claim_id}/critic", headers=owner_headers).json()["audit_status"] == "supported"
+    assert client.get(f"/api/claims/{source_claim_id}/critic", headers=owner_headers).json()["audit_status"] == "supporting_evidence_present"
 
     response = client.get(f"/api/workspaces/{workspace_id}/memory", headers=owner_headers)
 
@@ -1336,8 +1339,11 @@ def test_research_memory_snapshot_contains_structured_history_and_isolates_users
     assert body["critic"] == [
         {
             "claim_id": source_claim_id,
-            "audit_status": "supported",
-            "issues": ["الادعاء يعتمد على دليل واحد فقط."],
+            "audit_status": "supporting_evidence_present",
+            "issues": [
+                "الادعاء يعتمد على دليل واحد فقط.",
+                "وجود أدلة مصنفة داعمة لا يثبت صحة الادعاء؛ هذا الفحص لا يقيّم خطر التحيز أو جودة التصميم أو استقلال الدراسات أو اتساق النتائج.",
+            ],
         },
         {
             "claim_id": target_claim_id,
@@ -1501,7 +1507,7 @@ def test_council_input_contract_and_analysis_are_traceable(monkeypatch):
         "conflicting_evidence",
         "related_claims_present",
     }.issubset(set(analyses[claim_a_id].analysis_flags))
-    assert analyses[claim_b_id].critic_status == "weakly_supported"
+    assert analyses[claim_b_id].critic_status == "uncertain"
     assert "uncertain_evidence_present" in analyses[claim_b_id].analysis_flags
     assert "abstract_only" in analyses[claim_b_id].analysis_flags
     assert "low_confidence" in analyses[claim_b_id].analysis_flags
@@ -1900,7 +1906,7 @@ def test_decision_analysis_is_read_only_deterministic_and_does_not_resolve_confl
     workspace = client.post(
         "/api/workspaces",
         headers=owner_headers,
-        json={"title": "Decision analysis", "research_question": "What can be decided structurally?"},
+        json={"title": "Decision analysis", "research_question": "What relation labels have been recorded?"},
     )
     workspace_id = workspace.json()["id"]
     empty = client.get(f"/api/workspaces/{workspace_id}/council/decisions", headers=owner_headers)
@@ -1913,7 +1919,7 @@ def test_decision_analysis_is_read_only_deterministic_and_does_not_resolve_confl
             "insufficient_evidence": 0,
             "unsupported": 0,
             "conflicting": 0,
-            "structurally_supported": 0,
+            "supporting_relation_recorded": 0,
         },
     }
 
@@ -2014,11 +2020,11 @@ def test_decision_analysis_is_read_only_deterministic_and_does_not_resolve_confl
         "insufficient_evidence": 1,
             "unsupported": 2,
             "conflicting": 3,
-        "structurally_supported": 1,
+        "supporting_relation_recorded": 1,
     }
     assert decisions[empty_id]["decision_status"] == "insufficient_evidence"
     assert decisions[empty_id]["reason_code"] == "no_linked_evidence"
-    assert decisions[support_id]["decision_status"] == "structurally_supported"
+    assert decisions[support_id]["decision_status"] == "supporting_relation_recorded"
     assert decisions[contradict_id]["decision_status"] == "unsupported"
     assert decisions[uncertain_id]["decision_status"] == "unsupported"
     assert decisions[conflict_id]["decision_status"] == "conflicting"
@@ -2093,11 +2099,11 @@ def test_decision_analysis_is_read_only_deterministic_and_does_not_resolve_confl
             "confidence": 0.95,
         }],
         "claim_relations": [],
-        "critic": [{"claim_id": 900, "audit_status": "supported", "issues": []}],
+        "critic": [{"claim_id": 900, "audit_status": "supporting_evidence_present", "issues": []}],
         "summary": {"search_count": 0, "claim_count": 1, "evidence_count": 1, "claim_relation_count": 0},
     })
     missing_source_decision = decision_analysis_from_input(missing_source_input)[0]
-    assert missing_source_decision.decision_status == "structurally_supported"
+    assert missing_source_decision.decision_status == "supporting_relation_recorded"
     assert missing_source_decision.source_ids == []
     assert missing_source_decision.missing_source_evidence_ids == [901]
 
@@ -2147,10 +2153,10 @@ def test_decision_engine_adversarial_combinations_and_traceability():
         })
 
     scenarios = [
-        ("supporting_only", [evidence(1, "supporting", "support-only", 0.01)], "structurally_supported"),
+        ("supporting_only", [evidence(1, "supporting", "support-only", 0.01)], "supporting_relation_recorded"),
         ("uncertain_only", [evidence(2, "uncertain", "uncertain-only", 0.99)], "unsupported"),
         ("contradicting_only", [evidence(3, "contradicting", "contradict-only", 0.99)], "unsupported"),
-        ("supporting_uncertain", [evidence(4, "supporting", "support-uncertain", 0.01), evidence(5, "uncertain", "support-uncertain-2", 0.99)], "structurally_supported"),
+        ("supporting_uncertain", [evidence(4, "supporting", "support-uncertain", 0.01), evidence(5, "uncertain", "support-uncertain-2", 0.99)], "supporting_relation_recorded"),
         ("contradicting_uncertain", [evidence(6, "contradicting", "contradict-uncertain", 0.99), evidence(7, "uncertain", "contradict-uncertain-2", 0.01)], "unsupported"),
         ("all_relations", [evidence(8, "supporting", "all-support", 0.01), evidence(9, "contradicting", "all-contradict", 0.99), evidence(10, "uncertain", "all-uncertain", 0.5)], "conflicting"),
     ]
@@ -2168,7 +2174,7 @@ def test_decision_engine_adversarial_combinations_and_traceability():
     support_high = decision_analysis_from_input(
         council_input([(51, [evidence(51, "supporting", "high-confidence", 0.99)])], [evidence(51, "supporting", "high-confidence", 0.99)])
     )[0]
-    assert support_low.decision_status == support_high.decision_status == "structurally_supported"
+    assert support_low.decision_status == support_high.decision_status == "supporting_relation_recorded"
 
     shared = evidence(60, "supporting", "shared-source", 0.5)
     shared_input = council_input([(60, [shared]), (61, [shared])], [shared])
@@ -2261,7 +2267,7 @@ def test_synthesis_is_deterministic_conservative_traceable_and_isolated():
         headers=owner_headers,
         json={
             "title": "Synthesis baseline",
-            "research_question": "What can the recorded evidence support structurally?",
+            "research_question": "What relation labels have been recorded?",
         },
     )
     workspace_id = workspace.json()["id"]
@@ -2277,7 +2283,7 @@ def test_synthesis_is_deterministic_conservative_traceable_and_isolated():
             "insufficient_evidence": 0,
             "unsupported": 0,
             "conflicting": 0,
-            "structurally_supported": 0,
+            "supporting_relation_recorded": 0,
         },
         "unlinked_evidence_ids": [],
     }
@@ -2361,7 +2367,7 @@ def test_synthesis_is_deterministic_conservative_traceable_and_isolated():
     body = synthesis_response.json()
     syntheses = {item["claim_id"]: item for item in body["claim_syntheses"]}
     assert body["synthesis_id"] == f"synthesis:workspace:{workspace_id}"
-    assert body["research_question"] == "What can the recorded evidence support structurally?"
+    assert body["research_question"] == "What relation labels have been recorded?"
     assert body["overall_status"] == "unresolved"
     assert body["summary"]["claim_count"] == 6
     assert body["summary"]["evidence_count"] == 6
@@ -2371,15 +2377,15 @@ def test_synthesis_is_deterministic_conservative_traceable_and_isolated():
         "insufficient_evidence": 2,
         "unsupported": 1,
         "conflicting": 2,
-        "structurally_supported": 1,
+        "supporting_relation_recorded": 1,
     }
 
     assert syntheses[empty_id]["synthesis_status"] == "insufficient_evidence"
     assert "no_evidence" in syntheses[empty_id]["limitations"]
     assert "structural_assessment_only" in syntheses[empty_id]["limitations"]
     assert "لا تتوفر أدلة مرتبطة" in syntheses[empty_id]["synthesis_statement"]
-    assert syntheses[support_id]["synthesis_status"] == "structurally_supported"
-    assert "ليس إثباتًا علميًا" in syntheses[support_id]["synthesis_statement"]
+    assert syntheses[support_id]["synthesis_status"] == "supporting_relation_recorded"
+    assert "لا يثبت صحة الادعاء أو جودة الأدلة" in syntheses[support_id]["synthesis_statement"]
     assert syntheses[uncertain_id]["synthesis_status"] == "unsupported"
     assert "uncertain_evidence_present" in syntheses[uncertain_id]["limitations"]
     assert syntheses[conflict_id]["synthesis_status"] == "supported_with_conflict"

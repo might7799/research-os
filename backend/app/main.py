@@ -291,13 +291,13 @@ class DecisionAnalysis(BaseModel):
         "insufficient_evidence",
         "unsupported",
         "conflicting",
-        "structurally_supported",
+        "supporting_relation_recorded",
     ]
     reason_code: Literal[
         "no_linked_evidence",
         "no_supporting_evidence",
         "conflict_detected",
-        "supporting_evidence_without_conflict",
+        "supporting_relation_without_conflict",
     ]
     critic_status: str | None = None
     evidence_ids: List[int] = Field(default_factory=list)
@@ -334,7 +334,7 @@ class ClaimSynthesis(BaseModel):
         "insufficient_evidence",
         "unsupported",
         "conflicting",
-        "structurally_supported",
+        "supporting_relation_recorded",
     ]
     critic_status: str | None = None
     supporting_evidence_ids: List[int] = Field(default_factory=list)
@@ -347,7 +347,7 @@ class ClaimSynthesis(BaseModel):
         "insufficient_evidence",
         "unsupported",
         "supported_with_conflict",
-        "structurally_supported",
+        "supporting_relation_recorded",
         "unresolved",
     ]
     synthesis_statement: str
@@ -372,7 +372,7 @@ class SynthesisAnalysis(BaseModel):
         "insufficient_evidence",
         "unsupported",
         "supported_with_conflict",
-        "structurally_supported",
+        "supporting_relation_recorded",
         "unresolved",
     ]
     summary: SynthesisSummary
@@ -532,10 +532,10 @@ class ClaimAnalysis(BaseModel):
     claim_text: str
     critic_status: Literal[
         "unsupported",
-        "weakly_supported",
-        "supported",
+        "uncertain",
+        "abstract_only",
+        "supporting_evidence_present",
         "conflicting",
-        "insufficient_evidence",
     ]
     supporting_evidence_ids: List[int] = Field(default_factory=list)
     contradicting_evidence_ids: List[int] = Field(default_factory=list)
@@ -2244,8 +2244,8 @@ def decision_analysis_from_input(
             decision_status = "unsupported"
             reason_code = "no_supporting_evidence"
         else:
-            decision_status = "structurally_supported"
-            reason_code = "supporting_evidence_without_conflict"
+            decision_status = "supporting_relation_recorded"
+            reason_code = "supporting_relation_without_conflict"
 
         decisions.append(DecisionAnalysis(
             decision_id=f"decision:workspace:{workspace_id}:claim:{claim_id}",
@@ -2292,8 +2292,8 @@ def decision_analysis_response(
             ),
             "unsupported": sum(item.decision_status == "unsupported" for item in decisions),
             "conflicting": sum(item.decision_status == "conflicting" for item in decisions),
-            "structurally_supported": sum(
-                item.decision_status == "structurally_supported" for item in decisions
+            "supporting_relation_recorded": sum(
+                item.decision_status == "supporting_relation_recorded" for item in decisions
             ),
         },
     )
@@ -2320,8 +2320,8 @@ def synthesis_status_for_decision(
             "توجد أدلة مرتبطة، لكن لا يظهر دعم بنيوي لهذا الادعاء وفق العلاقات المسجلة.",
         )
     return (
-        "structurally_supported",
-        "تظهر أدلة داعمة مرتبطة بهذا الادعاء دون تعارض مسجل؛ وهذا دعم بنيوي ضمن البيانات الحالية وليس إثباتًا علميًا.",
+        "supporting_relation_recorded",
+        "سُجلت علاقة داعمة لأدلة مرتبطة بهذا الادعاء دون تعارض مسجل. هذا وصف للعلاقات المدخلة فقط، ولا يثبت صحة الادعاء أو جودة الأدلة.",
     )
 
 
@@ -2397,8 +2397,8 @@ def synthesis_analysis_from_input(
         overall_status = "unresolved"
     elif all(status == "unsupported" for status in statuses):
         overall_status = "unsupported"
-    elif all(status == "structurally_supported" for status in statuses):
-        overall_status = "structurally_supported"
+    elif all(status == "supporting_relation_recorded" for status in statuses):
+        overall_status = "supporting_relation_recorded"
     else:
         overall_status = "unresolved"
 
@@ -2408,8 +2408,8 @@ def synthesis_analysis_from_input(
         ),
         "unsupported": sum(item.decision_status == "unsupported" for item in decisions),
         "conflicting": sum(item.decision_status == "conflicting" for item in decisions),
-        "structurally_supported": sum(
-            item.decision_status == "structurally_supported" for item in decisions
+        "supporting_relation_recorded": sum(
+            item.decision_status == "supporting_relation_recorded" for item in decisions
         ),
     }
     evidence_ids = sorted({
@@ -2527,7 +2527,10 @@ def claim_critic_response(user_id: int, claim_id: int, conn=None) -> Dict[str, A
     if not confidence_values:
         issues.append("لا توجد قيم confidence للأدلة المرتبطة بهذا الادعاء.")
     elif average_confidence < 0.4:
-        issues.append("متوسط confidence للأدلة منخفض، مما يقلل قوة الدعم.")
+        issues.append(
+            "القيم المسجلة لمستوى الثقة منخفضة؛ وهي تقديرات وصفية غير معايرة "
+            "ولا تكفي للحكم على جودة الأدلة."
+        )
     if relation_rows:
         relation_summary = {"supports": 0, "contradicts": 0, "qualifies": 0, "depends_on": 0}
         for row in relation_rows:
@@ -2540,22 +2543,26 @@ def claim_critic_response(user_id: int, claim_id: int, conn=None) -> Dict[str, A
     if not evidence and relation_rows:
         issues.append("هذا الادعاء مرتبط بـ Claims أخرى لكنه لا يملك Evidence مباشر.")
 
+    if supporting_count:
+        issues.append(
+            "وجود أدلة مصنفة داعمة لا يثبت صحة الادعاء؛ هذا الفحص لا يقيّم خطر التحيز "
+            "أو جودة التصميم أو استقلال الدراسات أو اتساق النتائج."
+        )
+    if uncertain_count:
+        issues.append("توجد أدلة مصنفة غير حاسمة؛ لا ينبغي تفسيرها على أنها دعم أو دحض.")
+
+    # This is a transparent metadata/relation screen, not a synthesis of study quality.
+    # Reported confidence is descriptive only and must never promote a claim to "supported".
     if contradicting_count > 0:
         status = "conflicting"
     elif not evidence:
         status = "unsupported"
-    elif supporting_count == 0 and uncertain_count == 0:
-        status = "insufficient_evidence"
+    elif supporting_count == 0:
+        status = "uncertain"
     elif abstract_count and not full_text_count:
-        status = "weakly_supported"
-    elif average_confidence < 0.4:
-        status = "weakly_supported"
-    elif supporting_count > 0 and full_text_count > 0 and average_confidence >= 0.5:
-        status = "supported"
-    elif len(evidence) == 1 and supporting_count == 1 and average_confidence >= 0.5:
-        status = "supported"
+        status = "abstract_only"
     else:
-        status = "weakly_supported"
+        status = "supporting_evidence_present"
 
     return {
         "claim": {"id": claim["id"], "claim_text": claim["claim_text"], "status": claim["status"]},
@@ -2580,6 +2587,11 @@ def claim_critic_response(user_id: int, claim_id: int, conn=None) -> Dict[str, A
         },
         "issues": issues,
         "audit_status": status,
+        "assessment_scope": "metadata_and_reported_relation_screen_only",
+        "confidence_interpretation": (
+            "Descriptive reported scores only; not calibrated evidence quality and not used "
+            "to classify the claim as supported."
+        ),
     }
 
 

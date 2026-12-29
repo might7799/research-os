@@ -256,7 +256,17 @@ def test_evidence_excerpt_verification_uses_its_owned_source_attachment():
     assert payload["verification"]["status"] == "exact_match"
     assert payload["verification"]["method"] == "literal_substring"
     assert payload["source_attachment_sha256"] == uploaded.json()["sha256"]
-    assert payload["persisted"] is False
+    assert payload["persisted"] is True
+    assert payload["verification_id"] > 0
+    history = client.get(
+        f"/api/attachments/{uploaded.json()['id']}/verification-history",
+        headers=headers,
+    )
+    assert history.status_code == 200
+    assert len(history.json()) == 1
+    assert history.json()[0]["id"] == payload["verification_id"]
+    assert history.json()[0]["verification_status"] == "exact_match"
+    assert history.json()[0]["source_attachment_sha256"] == uploaded.json()["sha256"]
     assert payload["external_processing"] is False
 
 
@@ -284,6 +294,10 @@ def test_evidence_excerpt_verification_rejects_unrelated_or_other_users_files():
 
     assert client.post(
         f"/api/attachments/{attachment_id}/verify-excerpt",
+        headers=other_headers,
+    ).status_code == 404
+    assert client.get(
+        f"/api/attachments/{attachment_id}/verification-history",
         headers=other_headers,
     ).status_code == 404
 

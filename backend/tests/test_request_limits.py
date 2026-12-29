@@ -171,7 +171,8 @@ def test_middleware_limits_search_get_and_agent_task_post_separately():
     async def scenario():
         middleware = SensitiveRouteRateLimitMiddleware(Downstream())
         middleware._GET_RULES = ((middleware._GET_RULES[0][0], 1, 60),)
-        middleware._RULES = ((middleware._RULES[-1][0], 1, 60),)
+        agent_task_rule = next(rule for rule in middleware._RULES if rule[0].fullmatch("/api/agent-tasks"))
+        middleware._RULES = ((agent_task_rule[0], 1, 60),)
 
         async def invoke(path, method):
             sent = []

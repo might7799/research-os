@@ -6,6 +6,7 @@ shared PostgreSQL volume. Extraction/OCR is intentionally not performed here.
 """
 import hashlib
 import io
+import json
 import re
 import unicodedata
 import zipfile
@@ -166,6 +167,25 @@ def ensure_sqlite_attachment_schema() -> None:
             )
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_attachments_owner_scope ON attachments(user_id, scope_type, scope_id, created_at)")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS quote_verification_audit (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL REFERENCES users(id),
+                evidence_id INTEGER NOT NULL,
+                attachment_id INTEGER NOT NULL,
+                source_attachment_sha256 TEXT NOT NULL,
+                extracted_text_sha256 TEXT,
+                excerpt_sha256 TEXT,
+                verification_status TEXT NOT NULL,
+                verification_method TEXT NOT NULL,
+                occurrence_count INTEGER NOT NULL DEFAULT 0,
+                exact_offsets_json TEXT NOT NULL DEFAULT '[]',
+                page INTEGER,
+                source_text_truncated BOOLEAN NOT NULL DEFAULT FALSE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_quote_verification_user_evidence ON quote_verification_audit(user_id, evidence_id, id DESC)")
 
 
 def create_attachments_router(get_current_user):
@@ -337,6 +357,27 @@ def create_attachments_router(get_current_user):
             if markers:
                 page = int(markers[-1].group(1))
 
+        with get_connection() as conn:
+            audit_id = insert_and_get_id(
+                conn,
+                """INSERT INTO quote_verification_audit
+                   (user_id, evidence_id, attachment_id, source_attachment_sha256,
+                    extracted_text_sha256, excerpt_sha256, verification_status,
+                    verification_method, occurrence_count, exact_offsets_json,
+                    page, source_text_truncated)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    user_id, evidence["id"], attachment_id, attachment["sha256"],
+                    result.get("source_sha256"), result.get("excerpt_sha256"),
+                    result["status"], result["method"], result["occurrence_count"],
+                    json.dumps(result["exact_offsets"]), page, extracted["truncated"],
+                ),
+            )
+            audit = conn.execute(
+                "SELECT created_at FROM quote_verification_audit WHERE id = ? AND user_id = ?",
+                (audit_id, user_id),
+            ).fetchone()
+
         return {
             "attachment_id": attachment_id,
             "evidence_id": evidence["id"],
@@ -347,9 +388,43 @@ def create_attachments_router(get_current_user):
             "source_text_truncated": extracted["truncated"],
             "page": page,
             "page_status": "derived_from_pdf_text_marker" if page is not None else "not_verified",
-            "persisted": False,
+            "verification_id": audit_id,
+            "verified_at": str(audit["created_at"]) if audit else None,
+            "persisted": True,
             "external_processing": False,
         }
+
+    @router.get("/{attachment_id}/verification-history")
+    def list_verification_history(attachment_id: int, user: dict = Depends(get_current_user)):
+        with get_connection() as conn:
+            attachment = conn.execute(
+                "SELECT id FROM attachments WHERE id = ? AND user_id = ? AND scope_type = 'evidence'",
+                (attachment_id, int(user["id"])),
+            ).fetchone()
+            if not attachment:
+                raise HTTPException(status_code=404, detail="Evidence attachment not found")
+            rows = conn.execute(
+                """SELECT id, evidence_id, attachment_id, source_attachment_sha256,
+                          extracted_text_sha256, excerpt_sha256, verification_status,
+                          verification_method, occurrence_count, exact_offsets_json,
+                          page, source_text_truncated, created_at
+                   FROM quote_verification_audit
+                   WHERE user_id = ? AND attachment_id = ?
+                   ORDER BY id DESC LIMIT 50""",
+                (int(user["id"]), attachment_id),
+            ).fetchall()
+        return [
+            {
+                **{key: row[key] for key in (
+                    "id", "evidence_id", "attachment_id", "source_attachment_sha256",
+                    "extracted_text_sha256", "excerpt_sha256", "verification_status",
+                    "verification_method", "occurrence_count", "page",
+                    "source_text_truncated", "created_at"
+                )},
+                "exact_offsets": json.loads(row["exact_offsets_json"] or "[]"),
+            }
+            for row in rows
+        ]
 
     @router.get("/{attachment_id}")
     def download_attachment(attachment_id: int, user: dict = Depends(get_current_user)):

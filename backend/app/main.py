@@ -1560,7 +1560,10 @@ def source_verification_from_group(
     elif failed_checks:
         verification_status = "partially_verified"
     elif matching_candidates and bibliographic_status == "passed":
-        verification_status = "verified"
+        # A match to the researcher's prior search history is provenance evidence,
+        # not an independent source verification. Keep it partial unless a live
+        # trusted provider adapter independently confirms the bibliographic record.
+        verification_status = "partially_verified"
     else:
         verification_status = "partially_verified"
     if external_metadata_result is not None:

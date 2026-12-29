@@ -1057,6 +1057,78 @@ def source_location_trace(evidence: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def quote_verification_trace_by_evidence(
+    user_id: int, evidence_ids: List[int],
+) -> Dict[int, Dict[str, Any]]:
+    """Return the latest owner-scoped quote audit for each evidence record."""
+    ids = sorted({int(value) for value in evidence_ids})
+    if not ids:
+        return {}
+    placeholders = ",".join("?" for _ in ids)
+    with get_connection() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT id, evidence_id, source_attachment_sha256, extracted_text_sha256,
+                   excerpt_sha256, verification_status, verification_method,
+                   occurrence_count, page, source_text_truncated, created_at
+            FROM quote_verification_audit
+            WHERE user_id = ? AND evidence_id IN ({placeholders})
+            ORDER BY id DESC
+            """,
+            (user_id, *ids),
+        ).fetchall()
+    latest: Dict[int, Dict[str, Any]] = {}
+    for row in rows:
+        evidence_id = int(row["evidence_id"])
+        if evidence_id in latest:
+            continue
+        verification_status = row["verification_status"]
+        unique_literal_match = (
+            verification_status == "exact_match"
+            and row["verification_method"] == "literal_substring"
+            and int(row["occurrence_count"] or 0) == 1
+            and not bool(row["source_text_truncated"])
+        )
+        latest[evidence_id] = {
+            "status": "unique_literal_match_recorded" if unique_literal_match else verification_status,
+            "verification_id": int(row["id"]),
+            "verification_status": verification_status,
+            "method": row["verification_method"],
+            "occurrence_count": int(row["occurrence_count"] or 0),
+            "page": row["page"],
+            "source_text_truncated": bool(row["source_text_truncated"]),
+            "source_attachment_sha256": row["source_attachment_sha256"],
+            "extracted_text_sha256": row["extracted_text_sha256"],
+            "excerpt_sha256": row["excerpt_sha256"],
+            "verified_at": row["created_at"],
+            "source_authenticity": "not_assessed",
+            "contextual_fidelity": "not_assessed",
+            "claim_support": "not_inferred_from_quote_match",
+        }
+    return latest
+
+
+def evidence_traceability_record(
+    evidence: Dict[str, Any],
+    quote_verification_by_evidence: Dict[int, Dict[str, Any]] | None = None,
+) -> Dict[str, Any]:
+    record = source_location_trace(evidence)
+    quote_verification_by_evidence = quote_verification_by_evidence or {}
+    evidence_id = evidence.get("id")
+    record["quote_verification"] = quote_verification_by_evidence.get(
+        int(evidence_id) if evidence_id is not None else -1,
+        {
+            "status": "not_checked",
+            "verification_id": None,
+            "page": None,
+            "source_authenticity": "not_assessed",
+            "contextual_fidelity": "not_assessed",
+            "claim_support": "not_inferred_from_quote_match",
+        },
+    )
+    return record
+
+
 def evidence_from_row(row: Any) -> Dict[str, Any]:
     item = dict(row)
     try:
@@ -2419,10 +2491,11 @@ def claim_synthesis_from_decision(
     conflicts_by_id: Dict[str, ConflictAnalysis],
     unlinked_evidence_ids: List[int],
     evidence_by_id: Dict[int, Dict[str, Any]] | None = None,
+    quote_verification_by_evidence: Dict[int, Dict[str, Any]] | None = None,
 ) -> ClaimSynthesis:
     evidence_by_id = evidence_by_id or {}
     evidence_locations = [
-        source_location_trace(evidence_by_id[evidence_id])
+        evidence_traceability_record(evidence_by_id[evidence_id], quote_verification_by_evidence)
         for evidence_id in decision.evidence_ids
         if evidence_id in evidence_by_id
     ]
@@ -2473,19 +2546,27 @@ def claim_synthesis_from_decision(
 
 def synthesis_analysis_from_input(
     council_input: CouncilInputContract,
+    user_id: int | None = None,
 ) -> SynthesisAnalysis:
     decisions = decision_analysis_from_input(council_input)
     conflicts = conflict_analysis_from_input(council_input)
     conflicts_by_id = {conflict.conflict_id: conflict for conflict in conflicts}
     assessments = evidence_assessments_from_input(council_input)
     evidence_by_id = {int(item["id"]): item for item in council_input.evidence}
+    quote_verification_by_evidence = (
+        quote_verification_trace_by_evidence(user_id, list(evidence_by_id))
+        if user_id is not None else {}
+    )
     unlinked_evidence_ids = sorted(
         assessment.evidence_id
         for assessment in assessments
         if not assessment.claim_ids
     )
     claim_syntheses = [
-        claim_synthesis_from_decision(decision, conflicts_by_id, unlinked_evidence_ids, evidence_by_id)
+        claim_synthesis_from_decision(
+            decision, conflicts_by_id, unlinked_evidence_ids,
+            evidence_by_id, quote_verification_by_evidence,
+        )
         for decision in decisions
     ]
     statuses = [item.synthesis_status for item in claim_syntheses]
@@ -2550,7 +2631,7 @@ def synthesis_analysis_from_input(
             decision_ids=decision_ids,
             evidence_ids=evidence_ids,
             evidence_locations=[
-                source_location_trace(evidence_by_id[evidence_id])
+                evidence_traceability_record(evidence_by_id[evidence_id], quote_verification_by_evidence)
                 for evidence_id in evidence_ids
                 if evidence_id in evidence_by_id
             ],
@@ -2565,7 +2646,7 @@ def synthesis_analysis_response(
     user_id: int, workspace_id: int,
 ) -> SynthesisAnalysis:
     council_input = council_input_from_memory(research_memory_response(user_id, workspace_id))
-    return synthesis_analysis_from_input(council_input)
+    return synthesis_analysis_from_input(council_input, user_id)
 
 
 def council_foundation_response(user_id: int, workspace_id: int) -> CouncilFoundationResponse:

@@ -91,6 +91,7 @@ test('researcher can verify a unique source quote and record an authenticated re
   });
 
   await page.goto('/');
+  await page.getByPlaceholder('ابحث عن موضوع علمي أو عنوان دراسة...').fill('delayed retention');
   await page.locator('.search-panel button').click();
   await page.getByRole('button', { name: 'إنشاء ادعاء' }).first().click();
   await page.getByPlaceholder('اكتب الادعاء البحثي...').fill('The intervention improves delayed retention.');

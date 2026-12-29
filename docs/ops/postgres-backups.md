@@ -11,7 +11,8 @@ This repository includes an encrypted backup workflow:
 - Scheduled daily at 03:20 UTC and manually triggerable.
 - Uses a public Railway PostgreSQL connection string supplied as a GitHub Actions secret. A private `.railway.internal` hostname is not reachable from GitHub-hosted runners.
 - Creates a PostgreSQL 18 custom-format dump.
-- Restores the dump only into a loopback PostgreSQL endpoint on port 5432 whose database is explicitly allowlisted (`restore_verify` or `research_os_restore_*`), then verifies that public tables exist. Remote destinations and arbitrary local database names are rejected before Docker/`pg_restore` runs.
+- Restores only to the exact loopback endpoint `127.0.0.1:5432/restore_verify`. The script rejects remote hosts, non-standard ports, arbitrary database names, and the former `research_os_restore_*` prefix before Docker starts.
+- Immediately before restore, it verifies that the target contains no user relations or custom schemas. It does not use `pg_restore --clean` or `--if-exists`; a non-empty target is rejected rather than overwritten.
 - Encrypts the dump with GPG AES-256 before artifact upload. Raw database dumps are never uploaded.
 - Uploads the encrypted dump and SHA-256 checksum as a 30-day GitHub Actions artifact.
 

@@ -64,7 +64,7 @@ jobs:
         working-directory: frontend/e2e
         run: npx playwright install --with-deps chromium
 
-      - name: Run authenticated evidence review browser workflow
+      - name: Run evidence and collaboration browser workflows
         working-directory: frontend/e2e
         env:
           CI: "true"

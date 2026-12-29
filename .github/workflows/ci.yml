@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   test-and-build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       APP_ENV: development
       DATABASE_URL: sqlite:////tmp/research-os-ci.db
@@ -56,16 +56,16 @@ jobs:
       - name: Build production Docker image
         run: docker build -t research-os:ci .
 
-      - name: Install pinned Playwright test runner
-        working-directory: frontend
-        run: npm install --no-save --package-lock=false @playwright/test@1.55.0
+      - name: Install isolated Playwright test runner
+        working-directory: frontend/e2e
+        run: npm install --no-package-lock
 
       - name: Install Chromium for browser tests
-        working-directory: frontend
+        working-directory: frontend/e2e
         run: npx playwright install --with-deps chromium
 
       - name: Run collaboration browser workflow
-        working-directory: frontend
+        working-directory: frontend/e2e
         env:
           CI: "true"
         run: npx playwright test --config=playwright.config.js

@@ -3494,3 +3494,13 @@ def test_claim_critic_abstract_only_uses_supporting_evidence_types():
     assert full_text_support_with_abstract_contradiction["audit_status"] == "conflicting"
     assert not any("الأدلة الداعمة المتاحة تعتمد على الملخصات فقط" in issue
                    for issue in full_text_support_with_abstract_contradiction["issues"])
+
+    mixed_supporting_types = create_claim_with_evidence(
+        "Supporting evidence includes both abstracts and full text",
+        [("abstract", "supporting"), ("full_text", "supporting")],
+    )
+    assert mixed_supporting_types["audit_status"] == "supporting_evidence_present"
+    assert mixed_supporting_types["supporting_abstract_count"] == 1
+    assert mixed_supporting_types["supporting_full_text_count"] == 1
+    assert not any("الأدلة الداعمة المتاحة تعتمد على الملخصات فقط" in issue
+                   for issue in mixed_supporting_types["issues"])

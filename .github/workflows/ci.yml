@@ -56,6 +56,46 @@ jobs:
       - name: Build production Docker image
         run: docker build -t research-os:ci .
 
+  collaboration-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install Playwright and Chromium (CI-only)
+        working-directory: frontend
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+
+      - name: Start isolated Vite harness
+        working-directory: frontend
+        run: |
+          npm run dev -- --host 127.0.0.1 > /tmp/research-os-vite.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:5173/e2e/collaboration-room.html >/dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/research-os-vite.log
+          exit 1
+
+      - name: Verify collaboration room in headless Chromium
+        working-directory: frontend
+        run: node e2e/collaboration-room.browser.test.mjs
+
   postgres-integration:
     runs-on: ubuntu-latest
     services:

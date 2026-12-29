@@ -9,6 +9,8 @@ export default function AttachmentPicker({ token, scopeType = 'general', scopeId
   const [items, setItems] = useState([]);
   const [busy, setBusy] = useState(false);
   const [extractingId, setExtractingId] = useState(null);
+  const [verifyingId, setVerifyingId] = useState(null);
+  const [verificationResults, setVerificationResults] = useState({});
   const [extractOffsets, setExtractOffsets] = useState({});
   const [extractTotals, setExtractTotals] = useState({});
   const [previews, setPreviews] = useState({});
@@ -125,6 +127,24 @@ export default function AttachmentPicker({ token, scopeType = 'general', scopeId
     }
   };
 
+  const verifyExcerpt = async (item) => {
+    setVerifyingId(item.id);
+    setError('');
+    try {
+      const response = await fetch(API_ROOT + '/attachments/' + item.id + '/verify-excerpt', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token },
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'تعذر التحقق من الاقتباس');
+      setVerificationResults((previous) => ({ ...previous, [item.id]: data }));
+    } catch (err) {
+      setError(err.message || 'تعذر التحقق من الاقتباس');
+    } finally {
+      setVerifyingId(null);
+    }
+  };
+
   const download = async (item) => {
     try {
       const response = await fetch(`${API_ROOT}/attachments/${item.id}`, {
@@ -187,10 +207,27 @@ export default function AttachmentPicker({ token, scopeType = 'general', scopeId
               <span>{item.filename} <small>{Math.ceil(item.size_bytes / 1024)} KB</small></span>
               <div className="attachment-item-actions">
                 {item.mime_type.startsWith('image/') && <button type="button" className="attachment-preview-toggle" onClick={() => togglePreview(item)}>{previews[item.id] ? 'إخفاء المعاينة' : 'معاينة'}</button>}
+                {scopeType === 'evidence' && !item.mime_type.startsWith('image/') && <button type="button" className="attachment-verify" onClick={() => verifyExcerpt(item)} disabled={verifyingId === item.id}>{verifyingId === item.id ? 'فحص الاقتباس...' : 'التحقق من الاقتباس'}</button>}
                 {onExtract && !item.mime_type.startsWith('image/') && <button type="button" className="attachment-extract" onClick={() => extract(item)} disabled={extractingId === item.id || (extractTotals[item.id] != null && (extractOffsets[item.id] || 0) >= extractTotals[item.id])}>{extractingId === item.id ? 'استخراج...' : extractTotals[item.id] != null && (extractOffsets[item.id] || 0) >= extractTotals[item.id] ? 'اكتمل الإدراج' : (extractOffsets[item.id] || 0) > 0 ? 'إدراج الجزء التالي' : 'إدراج النص'}</button>}
                 <button type="button" className="attachment-download" onClick={() => download(item)}>تنزيل</button>
                 <button type="button" className="attachment-remove" onClick={() => remove(item.id)} aria-label={`حذف ${item.filename}`}>حذف</button>
               </div>
+              {verificationResults[item.id] && (
+                <div className="attachment-verification-result" role="status">
+                  <strong>نتيجة فحص الاقتباس: {
+                    ({
+                      exact_match: 'مطابقة حرفية واحدة',
+                      exact_match_multiple: 'مطابقة حرفية متكررة؛ الموضع ملتبس',
+                      normalized_match: 'مطابقة بعد توحيد Unicode والمسافات',
+                      normalized_match_multiple: 'مطابقة موحّدة متكررة؛ الموضع ملتبس',
+                      not_found: 'لم يُعثر على الاقتباس في النص المستخرج',
+                      not_verifiable: 'تعذر التحقق من النص المتاح',
+                    })[verificationResults[item.id].verification.status] || verificationResults[item.id].verification.status
+                  }</strong>
+                  <small>هذه النتيجة تفحص وجود النص فقط، ولا تثبت أصالة المصدر أو صحة الاستنتاج. النتيجة غير محفوظة كسجل تدقيق دائم.</small>
+                  {verificationResults[item.id].page != null && <small>صفحة مستخرجة: {verificationResults[item.id].page} (موضع مشتق من علامات استخراج PDF).</small>}
+                </div>
+              )}
               {previews[item.id] && <img className="attachment-image-preview" src={previews[item.id]} alt={item.filename} loading="lazy" />}
             </li>
           ))}

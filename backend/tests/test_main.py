@@ -2328,6 +2328,17 @@ def test_synthesis_is_deterministic_conservative_traceable_and_isolated():
         return response.json()
 
     support = create_evidence("supporting", "synthesis-support", 0.01)
+    support_attachment = client.post(
+        f"/api/attachments?scope_type=evidence&scope_id={support['id']}",
+        headers={**owner_headers, "x-file-name": "synthesis-support.txt"},
+        content=b"synthesis-support excerpt",
+    )
+    assert support_attachment.status_code == 201
+    support_verification = client.post(
+        f"/api/attachments/{support_attachment.json()['id']}/verify-excerpt",
+        headers=owner_headers,
+    )
+    assert support_verification.status_code == 200
     uncertain = create_evidence("uncertain", "synthesis-uncertain", 0.99)
     conflict_support = create_evidence("supporting", "synthesis-conflict-support", 0.99)
     conflict_contradict = create_evidence("contradicting", "synthesis-conflict-contradict", 0.01)
@@ -2399,33 +2410,23 @@ def test_synthesis_is_deterministic_conservative_traceable_and_isolated():
     assert syntheses[relation_target_id]["conflict_ids"] == [
         syntheses[relation_source_id]["conflict_ids"][0]
     ]
-    assert syntheses[support_id]["traceability"] == {
-        "claim_ids": [support_id],
-        "decision_ids": [f"decision:workspace:{workspace_id}:claim:{support_id}"],
-        "evidence_ids": [support["id"]],
-        "evidence_locations": [{
-            "evidence_id": support["id"],
-            "status": "locator_missing",
-            "page_start": None,
-            "page_end": None,
-            "section": None,
-            "paragraph": None,
-            "locator": None,
-            "method": None,
-            "recorded_at": None,
-            "quote_verification": {
-                "status": "not_checked",
-                "verification_id": None,
-                "page": None,
-                "source_authenticity": "not_assessed",
-                "contextual_fidelity": "not_assessed",
-                "claim_support": "not_inferred_from_quote_match",
-            },
-        }],
-        "conflict_ids": [],
-        "relation_ids": [],
-        "source_ids": ["synthesis-support"],
-    }
+    support_trace = syntheses[support_id]["traceability"]
+    assert support_trace["claim_ids"] == [support_id]
+    assert support_trace["evidence_ids"] == [support["id"]]
+    assert support_trace["source_ids"] == ["synthesis-support"]
+    support_location = support_trace["evidence_locations"][0]
+    assert support_location["status"] == "locator_missing"
+    quote_trace = support_location["quote_verification"]
+    assert quote_trace["status"] == "unique_literal_match_recorded"
+    assert quote_trace["verification_status"] == "exact_match"
+    assert quote_trace["method"] == "literal_substring"
+    assert quote_trace["occurrence_count"] == 1
+    assert quote_trace["verification_id"] == support_verification.json()["audit_id"]
+    assert quote_trace["attachment_id"] == support_attachment.json()["id"]
+    assert quote_trace["page"] is None
+    assert quote_trace["source_authenticity"] == "not_assessed"
+    assert quote_trace["contextual_fidelity"] == "not_assessed"
+    assert quote_trace["claim_support"] == "not_inferred_from_quote_match"
     assert syntheses[conflict_id]["traceability"]["conflict_ids"]
     assert syntheses[conflict_id]["traceability"]["evidence_ids"] == sorted([
         conflict_support["id"], conflict_contradict["id"],

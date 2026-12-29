@@ -3418,3 +3418,78 @@ def test_evidence_source_locator_is_validated_persisted_and_visible_in_assessmen
     })
     assert legacy.status_code == 201
     assert legacy.json()["source_location_status"] == "missing"
+
+
+
+def test_claim_critic_abstract_only_uses_supporting_evidence_types():
+    username, email = unique_identity("critic_supporting_types")
+    registered = client.post(
+        "/api/auth/register",
+        json={"username": username, "email": email, "password": "StrongPass123!"},
+    )
+    assert registered.status_code == 201
+    headers = {"Authorization": f"Bearer {registered.json()['token']}"}
+    workspace = client.post(
+        "/api/workspaces",
+        headers=headers,
+        json={"title": "Evidence type screening", "research_question": "Which evidence type supports the claim?"},
+    )
+    assert workspace.status_code == 201
+    workspace_id = workspace.json()["id"]
+
+    def create_claim_with_evidence(claim_text, evidence_items):
+        claim = client.post(
+            "/api/claims", headers=headers,
+            json={"claim_text": claim_text, "workspace_id": workspace_id},
+        )
+        assert claim.status_code == 201
+        claim_id = claim.json()["id"]
+        for index, (evidence_type, relation) in enumerate(evidence_items):
+            evidence = client.post(
+                "/api/evidence", headers=headers,
+                json={
+                    "source_title": f"Source {claim_id}-{index}",
+                    "excerpt": f"Passage {claim_id}-{index}",
+                    "evidence_type": evidence_type,
+                    "relation": relation,
+                    "workspace_id": workspace_id,
+                },
+            )
+            assert evidence.status_code == 201
+            linked = client.post(
+                f"/api/claims/{claim_id}/evidence",
+                headers=headers,
+                json={"evidence_id": evidence.json()["id"]},
+            )
+            assert linked.status_code == 200
+        response = client.get(f"/api/claims/{claim_id}/critic", headers=headers)
+        assert response.status_code == 200
+        return response.json()
+
+    abstract_support_with_uncertain_full_text = create_claim_with_evidence(
+        "Support is only from an abstract",
+        [("abstract", "supporting"), ("full_text", "uncertain")],
+    )
+    assert abstract_support_with_uncertain_full_text["audit_status"] == "abstract_only"
+    assert abstract_support_with_uncertain_full_text["supporting_abstract_count"] == 1
+    assert abstract_support_with_uncertain_full_text["supporting_full_text_count"] == 0
+    assert any("الأدلة الداعمة المتاحة تعتمد على الملخصات فقط" in issue
+               for issue in abstract_support_with_uncertain_full_text["issues"])
+
+    full_text_support_with_uncertain_abstract = create_claim_with_evidence(
+        "Support includes full text",
+        [("full_text", "supporting"), ("abstract", "uncertain")],
+    )
+    assert full_text_support_with_uncertain_abstract["audit_status"] == "supporting_evidence_present"
+    assert full_text_support_with_uncertain_abstract["supporting_full_text_count"] == 1
+    assert full_text_support_with_uncertain_abstract["supporting_abstract_count"] == 0
+    assert not any("الأدلة الداعمة المتاحة تعتمد على الملخصات فقط" in issue
+                   for issue in full_text_support_with_uncertain_abstract["issues"])
+
+    full_text_support_with_abstract_contradiction = create_claim_with_evidence(
+        "Full text support with abstract contradiction",
+        [("full_text", "supporting"), ("abstract", "contradicting")],
+    )
+    assert full_text_support_with_abstract_contradiction["audit_status"] == "conflicting"
+    assert not any("الأدلة الداعمة المتاحة تعتمد على الملخصات فقط" in issue
+                   for issue in full_text_support_with_abstract_contradiction["issues"])

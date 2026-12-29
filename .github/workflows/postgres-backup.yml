@@ -43,10 +43,10 @@ jobs:
         run: |
           if [ -z "$SOURCE_DATABASE_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Backup skipped. Configure RESEARCH_OS_BACKUP_DATABASE_URL and RESEARCH_OS_BACKUP_PASSPHRASE."
-          else
-            echo "configured=true" >> "$GITHUB_OUTPUT"
+            echo "::error::Backup was NOT created. Configure RESEARCH_OS_BACKUP_DATABASE_URL and RESEARCH_OS_BACKUP_PASSPHRASE."
+            exit 1
           fi
+          echo "configured=true" >> "$GITHUB_OUTPUT"
 
       - name: Create, restore-validate, and encrypt database backup
         if: steps.credentials.outputs.configured == 'true'
@@ -65,3 +65,20 @@ jobs:
             ${{ runner.temp }}/research-os-postgres-backup.dump.gpg.sha256
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish backup outcome
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+          CREDENTIALS_CONFIGURED: ${{ steps.credentials.outputs.configured }}
+        run: |
+          {
+            echo "## PostgreSQL backup outcome"
+            if [ "$JOB_STATUS" = "success" ] && [ "$CREDENTIALS_CONFIGURED" = "true" ]; then
+              echo "- Result: encrypted backup artifact uploaded."
+            elif [ "$CREDENTIALS_CONFIGURED" != "true" ]; then
+              echo "- Result: **NO BACKUP CREATED** — required repository secrets are missing."
+            else
+              echo "- Result: **FAILED** — inspect the preceding backup/restore/upload step."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

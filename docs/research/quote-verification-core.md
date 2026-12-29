@@ -32,6 +32,10 @@ The primitive is exposed through an authenticated endpoint for files attached
 with scope_type=evidence. The endpoint reads the excerpt from the linked evidence
 record and compares it with locally extracted text from that user's attachment.
 It does not accept arbitrary source text from the request and does not send files
-outside the application. The result is currently returned for that request only;
-it is not persisted as an audit record and does not change the evidence status.
-The frontend is not yet integrated.
+outside the application. Each verification appends an audit row containing the verification outcome, method,
+source attachment fingerprint, extracted-text and excerpt fingerprints, occurrence
+count, exact offsets, optional extracted PDF page marker, truncation flag, and timestamp.
+The audit history is available through the authenticated
+`GET /api/attachments/{attachment_id}/verification-history` endpoint. The evidence
+status itself is not changed. The evidence attachment UI exposes the verification
+action and displays the audit receipt.

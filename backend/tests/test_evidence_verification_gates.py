@@ -129,7 +129,7 @@ def test_all_gates_pass_without_claiming_source_authenticity_or_scientific_truth
     assert result["checks"]["source_authenticated"] is False
     assert result["checks"]["quotation_matches"] is True
     assert result["checks"]["quotation_location_unique"] is True
-    assert result["checks"]["relevance_reviewed"] is True
+    assert result["checks"]["relevance_reviewed_by_human"] is True
     assert result["reviewed_relation"] == "contradicts"
     assert result["scientific_validity"] == "not_determined"
     assert result["claim_truth"] == "not_determined"
@@ -155,8 +155,10 @@ def test_normalized_match_is_not_reported_as_exact_offset_verified():
     result = evaluate_evidence_traceability(metadata, quote, relevance)
 
     assert result["checks"]["quotation_matches"] is True
-    assert result["checks"]["quotation_location_unique"] is True
+    assert result["checks"]["quotation_occurrence_unique"] is True
+    assert result["checks"]["quotation_location_unique"] is False
     assert result["checks"]["exact_offsets_available"] is False
+    assert result["traceability_status"] == "traceability_incomplete"
 
 
 def test_metadata_mismatch_blocks_complete_traceability_even_when_quote_matches():
@@ -170,3 +172,34 @@ def test_metadata_mismatch_blocks_complete_traceability_even_when_quote_matches(
     assert result["traceability_status"] == "traceability_incomplete"
     assert result["checks"]["metadata_consistent"] is False
     assert result["checks"]["quotation_matches"] is True
+
+
+
+def test_automated_suggestion_is_not_counted_as_human_relevance_review():
+    metadata = verify_source_metadata(CLAIMED, REFERENCE)
+    quote = {"status": "exact_match", "occurrence_count": 1, "exact_offsets": [0]}
+    suggestion = record_relevance_assessment(
+        "Claim", "Excerpt", "supports", "Machine-generated suggestion.",
+        reviewer_kind="automated_suggestion",
+    )
+
+    result = evaluate_evidence_traceability(metadata, quote, suggestion)
+
+    assert result["checks"]["relevance_recorded"] is True
+    assert result["checks"]["relevance_reviewed_by_human"] is False
+    assert result["reviewed_relation"] is None
+    assert result["recorded_relation"] == "supports"
+    assert result["traceability_status"] == "traceability_incomplete"
+
+
+def test_exact_match_without_offsets_does_not_pass_location_gate():
+    metadata = verify_source_metadata(CLAIMED, REFERENCE)
+    quote = {"status": "exact_match", "occurrence_count": 1, "exact_offsets": []}
+    relevance = record_relevance_assessment("Claim", "Excerpt", "supports", "Human reviewed.")
+
+    result = evaluate_evidence_traceability(metadata, quote, relevance)
+
+    assert result["checks"]["quotation_matches"] is True
+    assert result["checks"]["quotation_occurrence_unique"] is True
+    assert result["checks"]["quotation_location_unique"] is False
+    assert result["traceability_status"] == "traceability_incomplete"

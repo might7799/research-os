@@ -270,7 +270,7 @@ def record_relevance_assessment(
     if relation != "unassessed" and (not isinstance(rationale, str) or not rationale.strip()):
         raise ValueError("rationale_required")
 
-    return {
+    payload = {
         "status": "not_assessed" if relation == "unassessed" else "review_recorded",
         "relation": relation,
         "rationale": rationale.strip() if isinstance(rationale, str) and rationale.strip() else None,
@@ -280,6 +280,7 @@ def record_relevance_assessment(
         "claim_truth": "not_determined",
         "automatic_relation_inference": False,
     }
+    return {**payload, "verification_token": _issue_receipt("review", payload)}
 
 
 def evaluate_evidence_traceability(

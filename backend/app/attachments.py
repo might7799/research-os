@@ -215,7 +215,6 @@ def ensure_sqlite_attachment_schema() -> None:
             )
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_evidence_relevance_review_owner ON evidence_relevance_reviews(user_id, claim_id, evidence_id, id DESC)")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_evidence_relevance_review_owner ON evidence_relevance_reviews(user_id, claim_id, evidence_id, id DESC)")
 
 
 def create_attachments_router(get_current_user):

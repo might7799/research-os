@@ -2421,7 +2421,7 @@ def test_synthesis_is_deterministic_conservative_traceable_and_isolated():
     assert quote_trace["verification_status"] == "exact_match"
     assert quote_trace["method"] == "literal_substring"
     assert quote_trace["occurrence_count"] == 1
-    assert quote_trace["verification_id"] == support_verification.json()["audit_id"]
+    assert quote_trace["verification_id"] == support_verification.json()["verification_id"]
     assert quote_trace["attachment_id"] == support_attachment.json()["id"]
     assert quote_trace["page"] is None
     assert quote_trace["source_authenticity"] == "not_assessed"

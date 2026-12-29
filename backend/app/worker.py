@@ -95,9 +95,10 @@ async def execute_task(task: dict, provider: ModelProvider, review_run_id: str |
     agent_id = task.get("agent_id", "research_orchestrator")
 
     async def generate_checkpoint(sequence: int, role_agent_id: str,
-                                  prompt: str, max_tokens: int) -> GenerationResult:
+                                  prompt: str, max_tokens: int,
+                                  system_instruction: str | None = None) -> GenerationResult:
         role_task = {**task, "agent_id": role_agent_id}
-        instruction = build_task_instruction(role_task)
+        instruction = system_instruction or build_task_instruction(role_task)
         generated = await provider.generate(
             prompt=prompt, system_instruction=instruction,
             max_output_tokens=max_tokens,
@@ -167,7 +168,10 @@ async def execute_task(task: dict, provider: ModelProvider, review_run_id: str |
         + "\nأنت الآن المنسق الذي يدمج تقريرين من جولتي مراجعة منفصلتين. "
         "لا تستخدم التصويت أو الاتفاق بوصفه دليلاً، واحتفظ بالخلافات غير المحسومة."
     )
-    synthesis = await generate_checkpoint(3, "research_orchestrator", synthesis_prompt, 1600)
+    synthesis = await generate_checkpoint(
+        3, "research_orchestrator", synthesis_prompt, 1600,
+        system_instruction=synthesis_instruction,
+    )
     results = [methodological, adversarial, synthesis]
     return {
         "answer": synthesis.text,

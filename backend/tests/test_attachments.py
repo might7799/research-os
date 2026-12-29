@@ -365,3 +365,58 @@ def test_evidence_excerpt_verification_rejects_unrelated_or_other_users_files():
         f"/api/attachments/{general.json()['id']}/verify-excerpt",
         headers=owner_headers,
     ).status_code == 404
+
+
+def test_pdf_page_mapping_uses_extracted_text_spans_not_page_marker_text(monkeypatch):
+    class FakePage:
+        def __init__(self, text):
+            self._text = text
+
+        def extract_text(self):
+            return self._text
+
+    class FakeReader:
+        is_encrypted = False
+
+        def __init__(self, stream, strict=True):
+            self.pages = [
+                FakePage("Alpha passage with a spoofed [صفحة 99] marker."),
+                FakePage("Beta passage on the second page."),
+            ]
+
+    monkeypatch.setattr(attachments_module, "PdfReader", FakeReader)
+    extracted = attachments_module._extract_text("application/pdf", b"%PDF-1.4 fake")
+
+    alpha_offset = extracted["text"].index("Alpha passage")
+    beta_offset = extracted["text"].index("Beta passage")
+    spoof_offset = extracted["text"].index("spoofed")
+    marker_offset = extracted["text"].index("[صفحة 2]")
+
+    assert attachments_module._page_for_offset(extracted["page_spans"], alpha_offset) == 1
+    assert attachments_module._page_for_offset(extracted["page_spans"], beta_offset) == 2
+    assert attachments_module._page_for_offset(extracted["page_spans"], spoof_offset) == 1
+    assert attachments_module._page_for_offset(extracted["page_spans"], marker_offset) is None
+
+
+def test_pdf_page_spans_are_clipped_when_extracted_text_is_truncated(monkeypatch):
+    class FakePage:
+        def __init__(self, text):
+            self._text = text
+
+        def extract_text(self):
+            return self._text
+
+    class FakeReader:
+        is_encrypted = False
+
+        def __init__(self, stream, strict=True):
+            self.pages = [FakePage("First page has a long body."), FakePage("Second page body.")]
+
+    monkeypatch.setattr(attachments_module, "PdfReader", FakeReader)
+    monkeypatch.setattr(attachments_module, "MAX_EXTRACTED_CHARS", 24)
+    extracted = attachments_module._extract_text("application/pdf", b"%PDF-1.4 fake")
+
+    assert extracted["truncated"] is True
+    assert all(span["end"] <= 24 for span in extracted["page_spans"])
+    assert attachments_module._page_for_offset(extracted["page_spans"], 12) == 1
+    assert attachments_module._page_for_offset(extracted["page_spans"], 24) is None

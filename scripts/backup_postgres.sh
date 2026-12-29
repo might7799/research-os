@@ -30,8 +30,6 @@ def identity(value):
 verify_host, verify_port, verify_database = identity(os.environ["VERIFY_DATABASE_URL"])
 source_identity = identity(os.environ["DATABASE_URL"])
 
-# The only accepted target is the dedicated CI restore database. It must be
-# empty before restore, and pg_restore must never use --clean/--if-exists.
 if verify_host != "loopback":
     raise SystemExit("Refusing restore: verification database host must be loopback")
 if verify_port != 5432:
@@ -47,8 +45,6 @@ docker run --rm --network host \
   -e VERIFY_DATABASE_URL \
   -v "$TMP_DIR:/backup" \
   postgres:18-alpine sh -euc '
-    # Refuse to touch a database that is not empty. This is checked inside
-    # PostgreSQL immediately before restore; no destructive clean option is used.
     object_count="$(psql "$VERIFY_DATABASE_URL" -Atqc "
       SELECT COUNT(*)
       FROM pg_class c

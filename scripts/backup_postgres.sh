@@ -32,7 +32,7 @@ docker run --rm --network host \
     pg_restore --exit-on-error --no-owner --no-acl --clean --if-exists \
       --dbname="$VERIFY_DATABASE_URL" /backup/source.dump
     table_count="$(psql "$VERIFY_DATABASE_URL" -Atqc \
-      "SELECT COUNT(*) FROM pg_catalog.pg_tables WHERE schemaname = '''public'''")"
+      "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema()")"
     test "$table_count" -gt 0
   '
 

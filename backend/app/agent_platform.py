@@ -120,8 +120,28 @@ def create_task(user_id: int, agent_id: str, task_type: str, objective: str,
 
         if getattr(conn, "is_postgresql", False):
             # Serialize concurrent submissions for the same account before
-            # checking the active queue bound.
+            # checking the active queue bound and repeat the idempotency lookup
+            # after acquiring the lock. The first lookup is only a fast path;
+            # without this second read, two concurrent retries can both miss
+            # and the loser can hit the unique key constraint on INSERT.
             conn.execute("SELECT id FROM users WHERE id = ? FOR UPDATE", (user_id,)).fetchone()
+            if idempotency_key:
+                prior = conn.execute(
+                    "SELECT * FROM agent_tasks WHERE user_id = ? AND idempotency_key = ?",
+                    (user_id, idempotency_key),
+                ).fetchone()
+                if prior:
+                    existing = _task_dict(prior)
+                    if (
+                        existing["objective"] != objective
+                        or existing["agent_id"] != agent_id
+                        or existing["task_type"] != task_type
+                        or existing["context"] != context
+                    ):
+                        raise IdempotencyConflict(
+                            "Idempotency key was already used for a different task"
+                        )
+                    return existing
 
         active_count = conn.execute(
             """SELECT COUNT(*) AS active_count FROM agent_tasks
@@ -227,6 +247,161 @@ def list_task_events(user_id: int, task_id: str) -> list[dict] | None:
             "created_at": row["created_at"],
         })
     return events
+
+
+
+
+def append_collaboration_message(user_id: int, task_id: str, content: str) -> dict | None:
+    """Append a researcher message to the task's durable, tenant-scoped event log."""
+    content = (content or "").strip()
+    if not content or len(content) > 6000:
+        raise AgentTaskError("Message must contain 1–6000 characters")
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT status FROM agent_tasks WHERE id = ? AND user_id = ?",
+            (task_id, user_id),
+        ).fetchone()
+        if not row:
+            return None
+        _event(
+            conn, task_id, user_id, "collaboration_message",
+            row["status"], row["status"],
+            {"actor": "user", "actor_label": "الباحث",
+             "message_type": "human_message", "content": content},
+        )
+        stored = conn.execute(
+            """SELECT event_type, from_status, to_status, metadata_json, created_at
+               FROM agent_task_events
+               WHERE task_id = ? AND user_id = ? AND event_type = 'collaboration_message'
+               ORDER BY id DESC LIMIT 1""",
+            (task_id, user_id),
+        ).fetchone()
+    metadata = json.loads(stored["metadata_json"] or "{}")
+    return {
+        "event_type": stored["event_type"], "from_status": stored["from_status"],
+        "to_status": stored["to_status"], "metadata": metadata,
+        "created_at": stored["created_at"],
+    }
+
+
+def record_collaboration_handoff(
+    user_id: int, parent_task_id: str, child_task_id: str, objective: str,
+) -> bool:
+    """Record an explicit parent-to-follow-up task handoff without claiming execution."""
+    with get_connection() as conn:
+        parent_query = "SELECT status FROM agent_tasks WHERE id = ? AND user_id = ?"
+        if getattr(conn, "is_postgresql", False):
+            # Serialize concurrent retries on the same parent before checking
+            # whether this child handoff has already been appended.
+            parent_query += " FOR UPDATE"
+        parent = conn.execute(
+            parent_query, (parent_task_id, user_id)
+        ).fetchone()
+        child = conn.execute(
+            "SELECT id FROM agent_tasks WHERE id = ? AND user_id = ?",
+            (child_task_id, user_id),
+        ).fetchone()
+        if not parent or not child:
+            return False
+        # A retried HTTP request can resolve to the same child task through
+        # create_task idempotency. Do not append a second handoff event for it.
+        existing_events = conn.execute(
+            """SELECT metadata_json FROM agent_task_events
+               WHERE task_id = ? AND user_id = ? AND event_type = 'collaboration_handoff'
+               ORDER BY id DESC""",
+            (parent_task_id, user_id),
+        ).fetchall()
+        for existing in existing_events:
+            metadata = json.loads(existing["metadata_json"] or "{}")
+            if metadata.get("child_task_id") == child_task_id:
+                return True
+        _event(
+            conn, parent_task_id, user_id, "collaboration_handoff",
+            parent["status"], parent["status"],
+            {"actor": "user", "actor_label": "الباحث",
+             "child_task_id": child_task_id, "objective": objective[:4000],
+             "handoff_status": "queued_not_executed"},
+        )
+    return True
+
+
+
+def append_external_agent_response(
+    user_id: int,
+    task_id: str,
+    provider: str,
+    agent_name: str,
+    model: str | None,
+    role: str,
+    content: str,
+    sources: list[str] | None = None,
+) -> dict | None:
+    """Append a manually imported external-agent response as untrusted audit data.
+
+    This path performs no provider/API call. Provider, agent, model, and source
+    labels are researcher-supplied claims and are deliberately marked unverified.
+    """
+    provider = (provider or "").strip()
+    agent_name = (agent_name or "").strip()
+    model = (model or "").strip() or None
+    role = (role or "").strip()
+    content = (content or "").strip()
+    allowed_roles = {
+        "research",
+        "methodological_review",
+        "adversarial_review",
+        "literature_search",
+        "other",
+    }
+    if not provider or len(provider) > 80:
+        raise AgentTaskError("External provider label must contain 1–80 characters")
+    if not agent_name or len(agent_name) > 120:
+        raise AgentTaskError("External agent name must contain 1–120 characters")
+    if model is not None and len(model) > 120:
+        raise AgentTaskError("External model label cannot exceed 120 characters")
+    if role not in allowed_roles:
+        raise AgentTaskError("Unsupported external agent role")
+    if not content or len(content) > 12000:
+        raise AgentTaskError("External response must contain 1–12000 characters")
+    if sources is None:
+        sources = []
+    if not isinstance(sources, list) or len(sources) > 20:
+        raise AgentTaskError("External response accepts at most 20 source references")
+    cleaned_sources = []
+    for source in sources:
+        if not isinstance(source, str):
+            raise AgentTaskError("Each external source reference must be text")
+        reference = source.strip()
+        if not reference or len(reference) > 2000:
+            raise AgentTaskError("Each external source reference must contain 1–2000 characters")
+        cleaned_sources.append(reference)
+
+    metadata = {
+        "actor": "external_agent",
+        "actor_label": f"{provider} · {agent_name}",
+        "provider": provider,
+        "agent_name": agent_name,
+        "model": model,
+        "role": role,
+        "content": content,
+        "sources": cleaned_sources,
+        "source_origin": "researcher_manual_import",
+        "identity_status": "user_declared_unverified",
+        "content_trust": "untrusted_external_input",
+        "provider_api_called": False,
+    }
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT status FROM agent_tasks WHERE id = ? AND user_id = ?",
+            (task_id, user_id),
+        ).fetchone()
+        if not row:
+            return None
+        _event(
+            conn, task_id, user_id, "external_agent_response",
+            row["status"], row["status"], metadata,
+        )
+    return {"event_type": "external_agent_response", "metadata": metadata, "saved": True}
 
 
 def claim_next_task(worker_id: str, lease_seconds: int = 90,

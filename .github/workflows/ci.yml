@@ -77,7 +77,6 @@ jobs:
       DATABASE_URL: postgresql://postgres:test-password@127.0.0.1:5432/source_db
       VERIFY_DATABASE_URL: postgresql://postgres:test-password@127.0.0.1:5432/restore_verify
       BACKUP_PASSPHRASE: ci-only-backup-passphrase
-      OUTPUT_FILE: ${{ runner.temp }}/research-os-backup-test.dump.gpg
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -91,15 +90,15 @@ jobs:
             "CREATE TABLE public.backup_probe (id integer PRIMARY KEY, payload text NOT NULL); INSERT INTO public.backup_probe VALUES (1, 'backup-validation-ok');"
 
       - name: Create encrypted backup and restore it into the isolated database
-        run: bash scripts/backup_postgres.sh
+        run: OUTPUT_FILE="$RUNNER_TEMP/research-os-backup-test.dump.gpg" bash scripts/backup_postgres.sh
 
       - name: Verify restored application data
         run: |
           value="$(docker run --rm --network host postgres:18-alpine \
             psql "$VERIFY_DATABASE_URL" -Atqc "SELECT payload FROM public.backup_probe WHERE id = 1")"
           test "$value" = "backup-validation-ok"
-          test -s "$OUTPUT_FILE"
-          test -s "$OUTPUT_FILE.sha256"
+          test -s "$RUNNER_TEMP/research-os-backup-test.dump.gpg"
+          test -s "$RUNNER_TEMP/research-os-backup-test.dump.gpg.sha256"
 
   postgres-integration:
     runs-on: ubuntu-latest

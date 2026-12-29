@@ -1068,7 +1068,7 @@ def quote_verification_trace_by_evidence(
     with get_connection() as conn:
         rows = conn.execute(
             f"""
-            SELECT id, evidence_id, source_attachment_sha256, extracted_text_sha256,
+            SELECT id, evidence_id, attachment_id, source_attachment_sha256, extracted_text_sha256,
                    excerpt_sha256, verification_status, verification_method,
                    occurrence_count, page, source_text_truncated, created_at
             FROM quote_verification_audit
@@ -1092,6 +1092,7 @@ def quote_verification_trace_by_evidence(
         latest[evidence_id] = {
             "status": "unique_literal_match_recorded" if unique_literal_match else verification_status,
             "verification_id": int(row["id"]),
+            "attachment_id": row["attachment_id"],
             "verification_status": verification_status,
             "method": row["verification_method"],
             "occurrence_count": int(row["occurrence_count"] or 0),
@@ -1120,7 +1121,16 @@ def evidence_traceability_record(
         {
             "status": "not_checked",
             "verification_id": None,
+            "attachment_id": None,
+            "verification_status": None,
+            "method": None,
+            "occurrence_count": 0,
             "page": None,
+            "source_text_truncated": None,
+            "source_attachment_sha256": None,
+            "extracted_text_sha256": None,
+            "excerpt_sha256": None,
+            "verified_at": None,
             "source_authenticity": "not_assessed",
             "contextual_fidelity": "not_assessed",
             "claim_support": "not_inferred_from_quote_match",

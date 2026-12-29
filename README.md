@@ -40,7 +40,7 @@ DATABASE_URL=sqlite:////workspaces/research-os/backend/data/research_os.db
 JWT_SECRET=<generate-a-random-key-of-at-least-32-bytes>
 JWT_ALGORITHM=HS256
 ```
-يُستخدم SQLite للتطوير والاختبارات المعزولة فقط. في الإنتاج، اضبط `APP_ENV=production` ووفّر `DATABASE_URL` لـ PostgreSQL و`JWT_SECRET` قويًا من متغيرات بيئة المنصة. يتوقف التطبيق عند غياب الإعدادات أو فشل الاتصال، في الإنتاج، ينفّذ التطبيق فحصاً تمهيدياً غير هدّام لمخطط PostgreSQL عند بدء التشغيل افتراضياً (`RESEARCH_OS_AUTO_MIGRATE_POSTGRES=1` أو عدم ضبط المتغير). ينشئ الجداول والفهارس الناقصة فقط، ويوقف العملية إذا اكتشف مخططاً قائماً غير مكتمل أو جداول Research OS في مخطط آخر. لتعطيل هذا الفحص اضبط `RESEARCH_OS_AUTO_MIGRATE_POSTGRES=0` بعد التأكد من أن المخطط مكتمل.
+يُستخدم SQLite للتطوير والاختبارات المعزولة فقط. في الإنتاج، اضبط `APP_ENV=production` ووفّر `DATABASE_URL` لـ PostgreSQL و`JWT_SECRET` قويًا من متغيرات بيئة المنصة. يتوقف التطبيق عند غياب الإعدادات أو فشل الاتصال. ينفّذ التطبيق افتراضياً عند بدء التشغيل تهيئة PostgreSQL غير هدّامة (`RESEARCH_OS_AUTO_MIGRATE_POSTGRES=1` أو عدم ضبط المتغير): ينشئ الجداول والفهارس الناقصة، ويضيف فقط أعمدة محددة صراحةً ذات قيم افتراضية آمنة إلى بعض الجداول القديمة. لا يحذف الجداول أو يفرغها أو يعيد تسميتها. يتحقق من الأعمدة المطلوبة غير الإضافية قبل تنفيذ تغييرات المخطط، ويتوقف عند اكتشاف جدول قائم غير مكتمل أو جداول Research OS في مخطط آخر. بعد التهيئة، يتحقق من الاتصال وينفّذ استعلامات المخطط التي يحتاجها بدء التطبيق؛ وهذا ليس تدقيقاً شاملاً لسلامة المخطط. لتعطيل التهيئة اضبط `RESEARCH_OS_AUTO_MIGRATE_POSTGRES=0` فقط بعد التحقق المستقل من اكتمال المخطط.
 
 لـ PostgreSQL استخدم قيمة مثل:
 ```env
@@ -84,7 +84,8 @@ the agent-task budget counter, and the legacy chat-session archive flag). It
 never drops, truncates, or renames tables. It validates all non-additive required
 columns before issuing DDL and stops if an existing table is incomplete or if
 Research OS tables are found in another user schema. After bootstrap it verifies
-the database connection and schema requirements.
+database connectivity and executes the schema queries required by application
+startup; this is not a comprehensive schema-integrity audit.
 
 The bootstrap runs by default when the production API starts. Set
 `RESEARCH_OS_AUTO_MIGRATE_POSTGRES=0` only after independently verifying that

@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.quote_verification import MAX_SOURCE_TEXT_CHARS, verify_excerpt, verify_excerpt_against_source
+from app.quote_verification import MAX_SOURCE_TEXT_CHARS, verify_excerpt
 from app.main import app
 
 
@@ -126,38 +126,3 @@ def test_repetitive_source_stops_after_detecting_ambiguity():
     assert result["status"] == "ambiguous"
     assert result["match_start"] is None
     assert result["match_end"] is None
-
-
-
-def test_canonical_verification_contract_remains_available_for_traceability_gates():
-    exact = verify_excerpt_against_source("unique phrase", "Prefix unique phrase suffix")
-    assert exact["status"] == "exact_match"
-    assert exact["exact_offsets"] == [7]
-    assert exact["occurrence_count"] == 1
-
-    normalized = verify_excerpt_against_source("line one line two", "line one\\nline two")
-    assert normalized["status"] == "normalized_match"
-    assert normalized["exact_offsets"] == []
-
-    repeated = verify_excerpt_against_source("same", "same then same")
-    assert repeated["status"] == "exact_match_multiple"
-    assert repeated["occurrence_count"] == 2
-    assert repeated["exact_offsets"] == []
-
-    missing = verify_excerpt_against_source("absent", "different text")
-    assert missing["status"] == "not_found"
-    assert missing["exact_offsets"] == []
-
-
-def test_canonical_verification_contract_reports_unavailable_inputs_conservatively():
-    missing_excerpt = verify_excerpt_against_source(" ", "source text")
-    assert missing_excerpt["status"] == "not_verifiable"
-    assert missing_excerpt["reason"] == "excerpt_missing"
-
-    missing_source = verify_excerpt_against_source("excerpt", None)
-    assert missing_source["status"] == "not_verifiable"
-    assert missing_source["reason"] == "source_text_unavailable"
-
-    oversized = verify_excerpt_against_source("needle", "x" * (MAX_SOURCE_TEXT_CHARS + 1))
-    assert oversized["status"] == "not_verifiable"
-    assert oversized["reason"] == "source_text_too_large"

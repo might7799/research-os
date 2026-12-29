@@ -6,6 +6,7 @@ import sqlite3
 import subprocess
 import sys
 import uuid
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -3395,12 +3396,31 @@ def test_evidence_source_locator_is_validated_persisted_and_visible_in_assessmen
         "source_page_start": 4, "source_page_end": 5, "source_section": "Methods",
         "source_paragraph": 2, "source_locator": "p4-p5:Methods:p2",
         "source_location_status": "available", "source_location_method": "manual",
-        "source_location_recorded_at": "2026-12-28T10:00:00Z", "workspace_id": workspace_id,
+        "workspace_id": workspace_id,
     })
     assert response.status_code == 201
     evidence = response.json()
     assert evidence["source_page_start"] == 4
     assert evidence["source_location_status"] == "available"
+    assert evidence["source_location_method"] == "manual"
+    recorded_at = datetime.fromisoformat(evidence["source_location_recorded_at"])
+    assert recorded_at.tzinfo is not None
+
+    forged_ai_method = client.post("/api/evidence", headers=headers, json={
+        "source_title": "Forged AI locator", "doi": "10.1000/forged-ai", "excerpt": "Passage",
+        "evidence_type": "full_text", "source_page_start": 2,
+        "source_location_status": "available", "source_location_method": "ai",
+        "workspace_id": workspace_id,
+    })
+    assert forged_ai_method.status_code == 422
+
+    forged_timestamp = client.post("/api/evidence", headers=headers, json={
+        "source_title": "Forged timestamp", "doi": "10.1000/forged-time", "excerpt": "Passage",
+        "evidence_type": "full_text", "source_page_start": 2,
+        "source_location_status": "available", "source_location_recorded_at": "1990-01-01T00:00:00Z",
+        "workspace_id": workspace_id,
+    })
+    assert forged_timestamp.status_code == 422
 
     claim = client.post("/api/claims", headers=headers, json={"claim_text": "Test claim", "workspace_id": workspace_id})
     assert client.post(f"/api/claims/{claim.json()['id']}/evidence", headers=headers, json={"evidence_id": evidence["id"]}).status_code == 200

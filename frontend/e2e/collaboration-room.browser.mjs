@@ -12,6 +12,9 @@ const handoffKeys = [];
 let handoffAttempts = 0;
 let childSequence = 0;
 let currentDecision = null;
+let delayNextChildRoom = false;
+let releaseDelayedChildRoom;
+const delayedChildRoom = new Promise((resolve) => { releaseDelayedChildRoom = resolve; });
 const parentObjective = 'اختبار غرفة التعاون البحثي';
 const messageText = 'ملاحظة الباحث: افحص حدود الاستنتاج.';
 const handoffObjective = 'تحقق من عدم تكرار التسليم بعد إعادة تحميل الصفحة.';
@@ -48,6 +51,10 @@ await page.route('**/api/**', async (route) => {
   const collaborationMatch = path.match(/^\/api\/agent-tasks\/([^/]+)\/collaboration$/);
   if (method === 'GET' && collaborationMatch) {
     const taskId = decodeURIComponent(collaborationMatch[1]);
+    if (taskId === 'child-task-1' && delayNextChildRoom) {
+      delayNextChildRoom = false;
+      await delayedChildRoom;
+    }
     const task = tasks.get(taskId);
     if (!task) return json(route, 404, { detail: 'Task not found' });
     const feed = [
@@ -178,10 +185,20 @@ try {
   await page.getByRole('button', { name: 'إنشاء مهمة متابعة' }).click();
   await page.getByText('انتهت مهلة الاتصال بعد قبول التسليم').waitFor();
 
+  // Hold the initial (newest child task) room response so it arrives only
+  // after the researcher selects the original parent task.
+  delayNextChildRoom = true;
   await page.reload();
   await page.getByRole('heading', { name: 'غرفة التعاون البحثي' }).waitFor();
   await page.locator('.collab-task').filter({ hasText: parentObjective }).click();
   await page.locator('.collab-session-head h3').getByText(parentObjective, { exact: true }).waitFor();
+  releaseDelayedChildRoom();
+  await page.waitForTimeout(100);
+  assert.equal(
+    await page.locator('.collab-session-head h3').innerText(),
+    parentObjective,
+    'A delayed response for the previously selected child task must not replace the parent room.',
+  );
   await page.getByPlaceholder('حدد ما ينبغي على المنسق/المراجع فحصه في الجولة التالية...')
     .fill(handoffObjective);
   await page.getByRole('button', { name: 'إنشاء مهمة متابعة' }).click();

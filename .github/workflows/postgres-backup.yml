@@ -1,0 +1,67 @@
+name: Encrypted PostgreSQL Backup
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "20 3 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: research-os-postgres-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: restore_verify
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: verify-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d restore_verify"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      VERIFY_DATABASE_URL: postgresql://postgres:verify-only-password@127.0.0.1:5432/restore_verify
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check backup credentials without exposing them
+        id: credentials
+        env:
+          SOURCE_DATABASE_URL: ${{ secrets.RESEARCH_OS_BACKUP_DATABASE_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.RESEARCH_OS_BACKUP_PASSPHRASE }}
+        run: |
+          if [ -z "$SOURCE_DATABASE_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Backup skipped. Configure RESEARCH_OS_BACKUP_DATABASE_URL and RESEARCH_OS_BACKUP_PASSPHRASE."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create, restore-validate, and encrypt database backup
+        if: steps.credentials.outputs.configured == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.RESEARCH_OS_BACKUP_DATABASE_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.RESEARCH_OS_BACKUP_PASSPHRASE }}
+        run: OUTPUT_FILE="$RUNNER_TEMP/research-os-postgres-backup.dump.gpg" bash scripts/backup_postgres.sh
+
+      - name: Upload encrypted backup artifact
+        if: steps.credentials.outputs.configured == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: research-os-postgres-backup-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/research-os-postgres-backup.dump.gpg
+            ${{ runner.temp }}/research-os-postgres-backup.dump.gpg.sha256
+          if-no-files-found: error
+          retention-days: 30

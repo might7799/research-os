@@ -1,0 +1,8 @@
+{
+  "name": "research-os-browser-tests",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@playwright/test": "1.55.0"
+  }
+}

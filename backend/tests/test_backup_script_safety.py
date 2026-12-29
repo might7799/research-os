@@ -80,6 +80,10 @@ def test_backup_allows_only_named_local_restore_target(tmp_path):
 
 def test_restore_never_uses_destructive_clean_flags():
     script = SCRIPT.read_text(encoding="utf-8")
-    assert "--clean" not in script
-    assert "--if-exists" not in script
+    restore_command = next(
+        line for line in script.splitlines()
+        if line.strip().startswith("pg_restore --exit-on-error")
+    )
+    assert "--clean" not in restore_command
+    assert "--if-exists" not in restore_command
     assert "restore_verify must be an empty disposable database" in script

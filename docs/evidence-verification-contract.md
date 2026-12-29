@@ -24,7 +24,7 @@ Quotation matching in `backend/app/quote_verification.py` verifies text occurren
 - `unauthenticated_caller_claim` records only what the caller claims. It is never treated as a verified human review.
 - `authenticated_session_record` is reserved and deliberately unavailable in this offline-only scope. Attempts to construct it through the local helper are rejected. A future authenticated service must issue it from a verified session and append-only audit record; caller-supplied session IDs are not accepted.
 - Legacy `reviewer_kind="human"` is explicitly rejected.
-- Metadata, quotation, and relevance-assessment results carry process-local HMAC verification receipts. The evaluator rejects missing, forged, modified, or cross-process receipts for each result, including caller-injected authenticated-review fields. These receipts protect the integrity of local function outputs; they are not user signatures, persistent audit records, or source authentication.
+- Metadata, quotation, and relevance-assessment results carry process-local HMAC verification receipts. The relevance receipt includes SHA-256 digests of the exact UTF-8 claim and excerpt supplied to the assessment; the evaluator compares both digests with the current claim and verified quotation before exposing the recorded relation. A valid receipt therefore cannot be reused for a different claim or excerpt. These receipts protect the integrity and input binding of local function outputs; they are not user signatures, persistent audit records, or source authentication.
 - Receipts are process-local and intentionally do not survive restarts or cross worker processes. No API or database integration is implemented in this PR.
 
 ## Status semantics
@@ -33,8 +33,9 @@ Quotation matching in `backend/app/quote_verification.py` verifies text occurren
 - `partial_metadata_match`: at least two comparable fields agree, but required fields are missing.
 - `metadata_mismatch`: one or more comparable fields conflict.
 - `not_verifiable`: insufficient comparable metadata.
-- `requires_authenticated_reviewer`: a relevance assessment exists, but no authenticated session record is available.
-- `verification_receipt_invalid`: a metadata or quotation result was not issued by the approved local verifier or was modified after issuance.
+- `requires_authenticated_reviewer`: a relevance assessment is bound to the exact claim and quotation under evaluation, but no authenticated session record is available.
+- `relevance_assessment_mismatch`: a valid relevance receipt belongs to a different claim or excerpt and is not accepted for the current evidence record.
+- `verification_receipt_invalid`: a metadata or quotation result was not issued by the approved local verifier or was modified after issuance. An invalid or malformed relevance result is not exposed as a recorded relation and leaves traceability incomplete.
 - `traceability_checks_passed_not_authentication`: reserved for the case where metadata is internally consistent, one exact quotation occurrence has an original-text offset, and an authenticated reviewer record exists. The current PR cannot produce the authenticated reviewer record, so this status is not currently reachable through the public helper.
 - `traceability_incomplete`: one or more local traceability checks did not pass and no reviewer-authentication requirement takes precedence.
 

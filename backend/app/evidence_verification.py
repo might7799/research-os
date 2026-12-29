@@ -187,13 +187,16 @@ def evaluate_evidence_traceability(
     quote_count = (quotation_result or {}).get("occurrence_count", 0)
     quote_offsets = (quotation_result or {}).get("exact_offsets", [])
     relation = (relevance_result or {}).get("relation", "unassessed")
+    reviewer_kind = (relevance_result or {}).get("reviewer_kind", "unknown")
 
     metadata_consistent = metadata_status == "metadata_consistent"
     quote_matches = quote_status in _QUOTE_MATCH_STATUSES
-    unique_quote_location = quote_matches and quote_count == 1
-    relevance_reviewed = relation in _RELATIONS - {"unassessed"}
+    unique_quote_occurrence = quote_matches and quote_count == 1
+    exact_quote_location = quote_status == "exact_match" and unique_quote_occurrence and bool(quote_offsets)
+    relevance_recorded = relation in _RELATIONS - {"unassessed"}
+    relevance_reviewed = relevance_recorded and reviewer_kind == "human"
 
-    if metadata_consistent and unique_quote_location and relevance_reviewed:
+    if metadata_consistent and exact_quote_location and relevance_reviewed:
         traceability_status = "traceability_checks_passed_not_authentication"
     else:
         traceability_status = "traceability_incomplete"
@@ -204,13 +207,17 @@ def evaluate_evidence_traceability(
             "metadata_consistent": metadata_consistent,
             "source_authenticated": False,
             "quotation_matches": quote_matches,
-            "quotation_location_unique": unique_quote_location,
+            "quotation_occurrence_unique": unique_quote_occurrence,
+            "quotation_location_unique": exact_quote_location,
             "exact_offsets_available": bool(quote_offsets),
-            "relevance_reviewed": relevance_reviewed,
+            "relevance_recorded": relevance_recorded,
+            "relevance_reviewed_by_human": relevance_reviewed,
         },
         "source_metadata_status": metadata_status,
         "quotation_status": quote_status,
+        "recorded_relation": relation if relevance_recorded else None,
         "reviewed_relation": relation if relevance_reviewed else None,
+        "reviewer_kind": reviewer_kind,
         "scientific_validity": "not_determined",
         "claim_truth": "not_determined",
         "limitations": [

@@ -181,6 +181,7 @@ try {
   await page.reload();
   await page.getByRole('heading', { name: 'غرفة التعاون البحثي' }).waitFor();
   await page.locator('.collab-task').filter({ hasText: parentObjective }).click();
+  await page.locator('.collab-session-head h3').getByText(parentObjective, { exact: true }).waitFor();
   await page.getByPlaceholder('حدد ما ينبغي على المنسق/المراجع فحصه في الجولة التالية...')
     .fill(handoffObjective);
   await page.getByRole('button', { name: 'إنشاء مهمة متابعة' }).click();

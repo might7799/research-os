@@ -38,3 +38,8 @@ The workspace evidence-quality endpoint exposes a `source_locator` finding with 
 - SQLite bootstrap adds missing columns with a safe `missing` default.
 - PostgreSQL bootstrap validates all non-additive legacy columns first, then adds only the eight locator columns.
 - No rows are deleted, rewritten, or assigned inferred locations.
+
+    
+## Canonical traceability status
+
+API responses derive locator_status as locator_present, locator_missing, or locator_not_applicable. Blank section and free-text locator values are treated as absent. A timestamp supplied by the caller must be ISO 8601 with an explicit timezone and is normalized to UTC. Source verification and claim/workspace synthesis include the per-evidence locator record, while passage_content_verification remains not_performed. A recorded locator is never upgraded to a verified quotation location by metadata checks.

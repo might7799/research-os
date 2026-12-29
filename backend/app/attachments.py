@@ -170,7 +170,7 @@ def _page_for_offset(page_spans: list[dict], offset: int) -> int | None:
     return None
 
 
-def ensure_sqlite_attachment_schema() -> None
+def ensure_sqlite_attachment_schema() -> None:
     with get_connection() as conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS attachments (

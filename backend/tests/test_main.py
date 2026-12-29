@@ -3418,3 +3418,60 @@ def test_evidence_source_locator_is_validated_persisted_and_visible_in_assessmen
     })
     assert legacy.status_code == 201
     assert legacy.json()["source_location_status"] == "missing"
+
+    
+def test_source_location_trace_uses_canonical_status_and_never_infers_from_doi_or_url():
+    assert main_module.source_location_trace({
+        "id": 901,
+        "doi": "10.1000/example",
+        "url": "https://example.org/paper",
+        "source_location_status": "missing",
+    })["status"] == "locator_missing"
+    assert main_module.source_location_trace({
+        "id": 902,
+        "source_location_status": "not_applicable",
+    })["status"] == "locator_not_applicable"
+    assert main_module.source_location_trace({
+        "id": 903,
+        "source_location_status": "available",
+        "source_section": "Methods",
+        "source_location_method": "manual",
+        "source_location_recorded_at": "2026-12-29T10:00:00+00:00",
+    })["status"] == "locator_present"
+    assert main_module.source_location_trace({
+        "id": 904,
+        "source_location_status": "available",
+        "source_section": "   ",
+    })["status"] == "locator_missing"
+
+
+def test_create_evidence_rejects_blank_locator_and_timezone_free_timestamp():
+    username, email = unique_identity("locator_validation")
+    registered = client.post(
+        "/api/auth/register",
+        json={"username": username, "email": email, "password": "StrongPass123!"},
+    )
+    assert registered.status_code == 201
+    headers = {"Authorization": f"Bearer {registered.json()['token']}"}
+
+    blank = client.post("/api/evidence", headers=headers, json={
+        "source_title": "Blank locator",
+        "source_id": "blank-locator",
+        "excerpt": "A test excerpt",
+        "evidence_type": "full_text",
+        "source_section": "   ",
+        "source_location_status": "available",
+    })
+    assert blank.status_code == 422
+
+    naive_timestamp = client.post("/api/evidence", headers=headers, json={
+        "source_title": "Naive timestamp",
+        "source_id": "naive-timestamp",
+        "excerpt": "A test excerpt",
+        "evidence_type": "full_text",
+        "source_page_start": 2,
+        "source_location_status": "available",
+        "source_location_method": "manual",
+        "source_location_recorded_at": "2026-12-29T10:00:00",
+    })
+    assert naive_timestamp.status_code == 422

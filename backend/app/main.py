@@ -1125,7 +1125,7 @@ def human_relevance_review_trace_by_claim_evidence(
     with get_connection() as conn:
         rows = conn.execute(
             f"""
-            SELECT id, claim_id, evidence_id, quote_verification_id, relation,
+            SELECT id, claim_id, evidence_id, attachment_id, quote_verification_id, relation,
                    reviewer_user_id, reviewer_auth_method, source_attachment_sha256,
                    extracted_text_sha256, excerpt_sha256, created_at
             FROM evidence_relevance_reviews
@@ -1144,6 +1144,7 @@ def human_relevance_review_trace_by_claim_evidence(
             "review_id": int(row["id"]),
             "claim_id": key[0],
             "evidence_id": key[1],
+            "attachment_id": row["attachment_id"],
             "quote_verification_id": int(row["quote_verification_id"]),
             "relation": row["relation"],
             "reviewer_user_id": int(row["reviewer_user_id"]),
@@ -1190,17 +1191,35 @@ def evidence_traceability_record(
         },
     )
     human_review_by_claim_evidence = human_review_by_claim_evidence or {}
+    def align_human_review(review: Dict[str, Any]) -> Dict[str, Any]:
+        aligned = dict(review)
+        if aligned.get("status") == "human_review_recorded":
+            latest_verification_id = record["quote_verification"].get("verification_id")
+            matches_latest = (
+                latest_verification_id is not None
+                and aligned.get("quote_verification_id") == latest_verification_id
+            )
+            aligned["quote_verification_matches_latest"] = matches_latest
+            if not matches_latest:
+                aligned["status"] = "human_review_recorded_for_prior_verification"
+        else:
+            aligned["quote_verification_matches_latest"] = None
+        return aligned
+
     if claim_id is not None:
-        record["human_relevance_review"] = human_review_by_claim_evidence.get(
-            (int(claim_id), evidence_key),
-            {"status": "not_reviewed", "review_id": None, "relation": None,
-             "quote_verification_id": None, "reviewed_at": None,
-             "scientific_validity": "not_determined", "claim_truth": "not_determined",
-             "automatic_relation_inference": False},
+        record["human_relevance_review"] = align_human_review(
+            human_review_by_claim_evidence.get(
+                (int(claim_id), evidence_key),
+                {"status": "not_reviewed", "review_id": None, "relation": None,
+                 "quote_verification_id": None, "reviewed_at": None,
+                 "scientific_validity": "not_determined", "claim_truth": "not_determined",
+                 "automatic_relation_inference": False},
+            )
         )
     else:
         record["human_relevance_reviews"] = [
-            review for (review_claim_id, review_evidence_id), review in human_review_by_claim_evidence.items()
+            align_human_review(review)
+            for (review_claim_id, review_evidence_id), review in human_review_by_claim_evidence.items()
             if review_evidence_id == evidence_key
         ]
     return record

@@ -150,6 +150,23 @@ def test_quote_receipt_is_issued_by_approved_verifier():
     assert quote["verification_token"]
 
 
+def test_truncated_source_negative_match_is_inconclusive_and_receipted():
+    metadata = verify_source_metadata(CLAIMED, REFERENCE)
+    excerpt = "excerpt beyond extraction limit"
+    quote = verify_quotation(excerpt, "bounded source text", source_truncated=True)
+    relevance = record_relevance_assessment(
+        "Claim", excerpt, "supports", "The passage addresses the claim."
+    )
+    result = evaluate_evidence_traceability(metadata, quote, relevance, claim="Claim")
+
+    assert quote["status"] == "not_verifiable"
+    assert quote["reason"] == "source_text_truncated"
+    assert result["checks"]["quotation_receipt_valid"] is True
+    assert result["checks"]["quotation_matches"] is False
+    assert result["checks"]["relevance_assessment_bound_to_quotation"] is True
+    assert result["traceability_status"] == "requires_authenticated_reviewer"
+
+
 def test_all_local_checks_pass_but_unauthenticated_human_claim_requires_reviewer():
     metadata = verify_source_metadata(CLAIMED, REFERENCE)
     excerpt = "The outcome contradicts the claim."

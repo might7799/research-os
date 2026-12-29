@@ -27,14 +27,14 @@ def identity(value):
 verify_host, verify_port, verify_database = identity(os.environ["VERIFY_DATABASE_URL"])
 source_identity = identity(os.environ["DATABASE_URL"])
 
-# pg_restore uses --clean, so the destination must be an explicitly disposable
-# local CI database. Reject remote hosts and arbitrary local database names.
+# The only accepted target is the dedicated CI restore database. It must be
+# empty before restore, and pg_restore must never use --clean/--if-exists.
 if verify_host not in {"localhost", "127.0.0.1", "::1"}:
     raise SystemExit("Refusing restore: verification database host must be loopback")
 if verify_port != 5432:
     raise SystemExit("Refusing restore: verification database must use local port 5432")
-if verify_database != "restore_verify" and not verify_database.startswith("research_os_restore_"):
-    raise SystemExit("Refusing restore: database name is not on the disposable allowlist")
+if verify_database != "restore_verify":
+    raise SystemExit("Refusing restore: verification database must be exactly restore_verify")
 if source_identity == (verify_host, verify_port, verify_database):
     raise SystemExit("Refusing to restore a backup into the source database")
 PY
@@ -44,9 +44,30 @@ docker run --rm --network host \
   -e VERIFY_DATABASE_URL \
   -v "$TMP_DIR:/backup" \
   postgres:18-alpine sh -euc '
+    # Refuse to touch a database that is not empty. This is checked inside
+    # PostgreSQL immediately before restore; no destructive clean option is used.
+    object_count="$(psql "$VERIFY_DATABASE_URL" -Atqc "
+      SELECT COUNT(*)
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname NOT IN ('"'"'pg_catalog'"'"', '"'"'information_schema'"'"')
+        AND n.nspname NOT LIKE '"'"'pg_%'"'"'
+        AND c.relkind IN ('"'"'r'"'"', '"'"'p'"'"', '"'"'v'"'"', '"'"'m'"'"', '"'"'S'"'"', '"'"'f'"'"')
+    ")"
+    schema_count="$(psql "$VERIFY_DATABASE_URL" -Atqc "
+      SELECT COUNT(*)
+      FROM pg_namespace
+      WHERE nspname NOT IN ('"'"'pg_catalog'"'"', '"'"'information_schema'"'"', '"'"'public'"'"')
+        AND nspname NOT LIKE '"'"'pg_%'"'"'
+    ")"
+    if [ "$object_count" != "0" ] || [ "$schema_count" != "0" ]; then
+      echo "Refusing restore: restore_verify must be an empty disposable database" >&2
+      exit 1
+    fi
+
     pg_dump "$DATABASE_URL" --format=custom --no-owner --no-acl --file=/backup/source.dump
     pg_restore --list /backup/source.dump >/dev/null
-    pg_restore --exit-on-error --no-owner --no-acl --clean --if-exists \
+    pg_restore --exit-on-error --no-owner --no-acl \
       --dbname="$VERIFY_DATABASE_URL" /backup/source.dump
     table_count="$(psql "$VERIFY_DATABASE_URL" -Atqc \
       "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema()")"

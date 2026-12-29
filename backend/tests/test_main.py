@@ -2593,7 +2593,7 @@ def test_source_verification_is_deterministic_provenance_aware_and_non_mutating(
     assert before == after
     by_key = {item.source_key: item for item in verifications}
     shared = by_key["doi:10.1000/shared"]
-    assert shared.verification_status == "verified"
+    assert shared.verification_status == "partially_verified"
     assert shared.evidence_ids == [1, 2, 3]
     assert shared.claim_ids == [701]
     assert shared.traceability["source_ids"] == [
@@ -2626,6 +2626,54 @@ def test_source_verification_is_deterministic_provenance_aware_and_non_mutating(
     assert "source_reference_missing" in by_key["evidence:6"].verification_flags
     assert all(item.traceability["evidence_ids"] for item in verifications)
 
+
+
+def test_local_search_history_match_alone_never_marks_source_verified():
+    evidence = {
+        "id": 8801,
+        "source_id": "https://openalex.org/W8801",
+        "source_title": "Indexed article title",
+        "authors": ["A. Researcher"],
+        "year": 2025,
+        "doi": None,
+        "url": "https://openalex.org/W8801",
+        "excerpt": "A synthetic excerpt.",
+        "evidence_type": "abstract",
+        "relation": "uncertain",
+        "confidence": None,
+    }
+    input_data = CouncilInputContract.model_validate({
+        "workspace": {"id": 880, "research_question": "Check source provenance"},
+        "search_history": {
+            "count": 1,
+            "items": [{
+                "id": 881,
+                "query": "indexed article title",
+                "results": json.dumps([{
+                    "title": "Indexed article title",
+                    "source": "OpenAlex",
+                    "year": 2025,
+                    "url": "https://openalex.org/W8801",
+                    "doi": None,
+                    "source_id": "https://openalex.org/W8801",
+                }]),
+            }],
+        },
+        "claims": [],
+        "evidence": [evidence],
+        "claim_relations": [],
+        "critic": [],
+        "summary": {"search_count": 1, "claim_count": 0, "evidence_count": 1, "claim_relation_count": 0},
+    })
+
+    result = source_verifications_from_input(input_data)[0]
+
+    assert result.verification_status == "partially_verified"
+    assert any(check.name == "bibliographic_match" and check.status == "passed"
+               for check in result.verification_checks)
+    assert any(check.name == "indexing_provenance" and check.status == "passed"
+               for check in result.verification_checks)
+    assert not result.external_provenance
 
 def test_source_verification_endpoint_isolated_and_read_only():
     username, email = unique_identity("source_verify_owner")

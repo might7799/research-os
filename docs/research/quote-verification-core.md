@@ -28,7 +28,10 @@ invalidates the check.
 
 ## Integration boundary
 
-This is a pure, dependency-free backend primitive. It is not yet connected to
-attachment retrieval, evidence records, or a user-facing API. Until that
-integration is implemented and tested end-to-end, the application must not
-present existing evidence records as quotation-verified.
+The primitive is exposed through an authenticated endpoint for files attached
+with scope_type=evidence. The endpoint reads the excerpt from the linked evidence
+record and compares it with locally extracted text from that user's attachment.
+It does not accept arbitrary source text from the request and does not send files
+outside the application. The result is currently returned for that request only;
+it is not persisted as an audit record and does not change the evidence status.
+The frontend is not yet integrated.

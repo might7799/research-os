@@ -42,6 +42,7 @@ _RECEIPT_KEY = os.urandom(32)
 class ReviewerIdentity(str, Enum):
     UNAUTHENTICATED_CALLER_CLAIM = "unauthenticated_caller_claim"
     AUTHENTICATED_SESSION_RECORD = "authenticated_session_record"
+    AUTHENTICATED_USER_REQUEST = "authenticated_user_request"
     AUTOMATED_SUGGESTION = "automated_suggestion"
 
 
@@ -76,6 +77,7 @@ class RelevanceAssessment(TypedDict):
     excerpt_sha256: str
     reviewer_identity: str
     reviewer_session_id: str | None
+    reviewer_user_id: NotRequired[int]
     scientific_validity: str
     claim_truth: str
     automatic_relation_inference: bool
@@ -284,6 +286,8 @@ def record_relevance_assessment(
         raise ValueError("reviewer_identity_must_be_typed")
     if reviewer_identity is ReviewerIdentity.AUTHENTICATED_SESSION_RECORD:
         raise ValueError("authenticated_session_record_reserved")
+    if reviewer_identity is ReviewerIdentity.AUTHENTICATED_USER_REQUEST:
+        raise ValueError("authenticated_user_request_reserved")
     if reviewer_session_id is not None:
         raise ValueError("reviewer_session_id_cannot_be_caller_supplied")
     if relation != "unassessed" and (not isinstance(rationale, str) or not rationale.strip()):
@@ -297,6 +301,46 @@ def record_relevance_assessment(
         "excerpt_sha256": _sha256_text(excerpt),
         "reviewer_identity": reviewer_identity.value,
         "reviewer_session_id": None,
+        "scientific_validity": "not_determined",
+        "claim_truth": "not_determined",
+        "automatic_relation_inference": False,
+    }
+    return {**payload, "verification_token": _issue_receipt("review", payload)}
+
+
+def record_authenticated_relevance_assessment(
+    claim: str,
+    excerpt: str,
+    relation: str,
+    rationale: str | None,
+    *,
+    reviewer_user_id: int,
+) -> RelevanceAssessment:
+    """Issue a process receipt for a user identity supplied by an authenticated API boundary.
+
+    Do not expose this as a request field. The caller must pass the user id returned
+    by the server-side authentication dependency after token verification.
+    """
+    if not isinstance(claim, str) or not claim.strip():
+        raise ValueError("claim_required")
+    if not isinstance(excerpt, str) or not excerpt.strip():
+        raise ValueError("excerpt_required")
+    if relation not in _RELATIONS or relation == "unassessed":
+        raise ValueError("unsupported_relation")
+    if isinstance(reviewer_user_id, bool) or not isinstance(reviewer_user_id, int) or reviewer_user_id <= 0:
+        raise ValueError("authenticated_reviewer_user_id_required")
+    if not isinstance(rationale, str) or not 20 <= len(rationale.strip()) <= 4000:
+        raise ValueError("rationale_must_contain_20_to_4000_characters")
+
+    payload = {
+        "status": "review_recorded",
+        "relation": relation,
+        "rationale": rationale.strip(),
+        "claim_sha256": _sha256_text(claim),
+        "excerpt_sha256": _sha256_text(excerpt),
+        "reviewer_identity": ReviewerIdentity.AUTHENTICATED_USER_REQUEST.value,
+        "reviewer_session_id": None,
+        "reviewer_user_id": reviewer_user_id,
         "scientific_validity": "not_determined",
         "claim_truth": "not_determined",
         "automatic_relation_inference": False,
@@ -366,12 +410,14 @@ def evaluate_evidence_traceability(
     unique_quote_occurrence = quote_matches and quote_count == 1
     exact_quote_location = quote_status == "exact_match" and unique_quote_occurrence and bool(quote_offsets)
     relevance_recorded = relation is not None and relation != "unassessed"
+    reviewer_user_id = relevance_data.get("reviewer_user_id")
     authenticated_human_review = (
         relevance_recorded
         and review_receipt_valid
-        and reviewer_identity == ReviewerIdentity.AUTHENTICATED_SESSION_RECORD.value
-        and isinstance(relevance_data.get("reviewer_session_id"), str)
-        and bool(relevance_data.get("reviewer_session_id"))
+        and reviewer_identity == ReviewerIdentity.AUTHENTICATED_USER_REQUEST.value
+        and isinstance(reviewer_user_id, int)
+        and not isinstance(reviewer_user_id, bool)
+        and reviewer_user_id > 0
     )
 
     # Human review is the final gate, not a substitute for objective checks.
@@ -404,13 +450,15 @@ def evaluate_evidence_traceability(
             "relevance_recorded": relevance_recorded,
             "relevance_assessment_bound_to_claim": claim_binding_valid,
             "relevance_assessment_bound_to_quotation": excerpt_binding_valid,
-            "relevance_reviewed_by_authenticated_session": authenticated_human_review,
+            "relevance_reviewed_by_authenticated_user": authenticated_human_review,
+            "relevance_reviewed_by_authenticated_session": False,
         },
         "source_metadata_status": metadata_status,
         "quotation_status": quote_status,
         "recorded_relation": relation if relevance_recorded else None,
         "reviewed_relation": relation if authenticated_human_review else None,
         "reviewer_identity": reviewer_identity,
+        "reviewer_user_id": reviewer_user_id if authenticated_human_review else None,
         "scientific_validity": "not_determined",
         "claim_truth": "not_determined",
         "limitations": [
@@ -418,7 +466,7 @@ def evaluate_evidence_traceability(
             "Quotation matching establishes text occurrence only, not source authenticity or contextual fidelity.",
             "Relevance receipts bind the review to exact claim and excerpt hashes, but do not authenticate the reviewer.",
             "A caller-supplied reviewer claim is unauthenticated and cannot satisfy human review.",
-            "Authenticated session records are reserved and are not enabled in this offline implementation.",
+            "An authenticated user request record proves only that an authenticated account submitted the review; it does not authenticate the source or establish scientific validity.",
             "No claim truth or scientific validity is inferred.",
         ],
     }

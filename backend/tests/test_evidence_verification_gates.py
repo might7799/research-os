@@ -5,6 +5,7 @@ from app.evidence_verification import (
     evaluate_evidence_traceability,
     normalize_doi,
     record_relevance_assessment,
+    record_authenticated_relevance_assessment,
     verify_quotation,
     verify_source_metadata,
 )
@@ -188,6 +189,55 @@ def test_all_local_checks_pass_but_unauthenticated_human_claim_requires_reviewer
     assert result["recorded_relation"] == "contradicts"
     assert result["scientific_validity"] == "not_determined"
     assert result["claim_truth"] == "not_determined"
+
+
+def test_authenticated_user_review_receipt_passes_only_after_objective_gates():
+    metadata = verify_source_metadata(CLAIMED, REFERENCE)
+    excerpt = "The outcome contradicts the claim."
+    quote = verify_quotation(excerpt, f"Text. {excerpt} More text.")
+    relevance = record_authenticated_relevance_assessment(
+        "Claim",
+        excerpt,
+        "contradicts",
+        "The measured outcome directly conflicts with the stated claim.",
+        reviewer_user_id=42,
+    )
+    result = evaluate_evidence_traceability(metadata, quote, relevance, claim="Claim")
+
+    assert result["traceability_status"] == "traceability_checks_passed_not_authentication"
+    assert result["reviewer_identity"] == "authenticated_user_request"
+    assert result["reviewer_user_id"] == 42
+    assert result["checks"]["relevance_reviewed_by_authenticated_user"] is True
+    assert result["checks"]["relevance_reviewed_by_authenticated_session"] is False
+    assert result["checks"]["source_authenticated"] is False
+    assert result["reviewed_relation"] == "contradicts"
+    assert result["scientific_validity"] == "not_determined"
+    assert result["claim_truth"] == "not_determined"
+
+
+def test_public_relevance_helper_cannot_claim_authenticated_user_identity():
+    with pytest.raises(ValueError, match="authenticated_user_request_reserved"):
+        record_relevance_assessment(
+            "Claim",
+            "Excerpt",
+            "supports",
+            "The passage addresses the claim.",
+            reviewer_identity=ReviewerIdentity.AUTHENTICATED_USER_REQUEST,
+        )
+
+
+def test_authenticated_review_rejects_short_rationale():
+    with pytest.raises(ValueError, match="rationale_must_contain_20_to_4000_characters"):
+        record_authenticated_relevance_assessment(
+            "Claim", "Excerpt", "supports", "short", reviewer_user_id=42
+        )
+
+
+def test_authenticated_review_rejects_invalid_user_identity():
+    with pytest.raises(ValueError, match="authenticated_reviewer_user_id_required"):
+        record_authenticated_relevance_assessment(
+            "Claim", "Excerpt", "supports", "The passage addresses the claim.", reviewer_user_id=True
+        )
 
 
 def test_relevance_receipt_cannot_be_reused_for_a_different_claim():

@@ -24,6 +24,10 @@ from pydantic import BaseModel, Field
 from fastapi.staticfiles import StaticFiles
 
 from app.attachments import create_attachments_router, ensure_sqlite_attachment_schema
+from app.evidence_reviews import (
+    list_authenticated_relevance_reviews,
+    record_authenticated_relevance_review,
+)
 from app.agent_reviews import create_review_decision, list_review_runs
 from app.agent_platform import (
     AgentTaskError, IdempotencyConflict, cancel_task, create_task, get_task,
@@ -237,6 +241,12 @@ class EvidenceCreate(BaseModel):
 
 class EvidenceLink(BaseModel):
     evidence_id: int
+
+
+class EvidenceRelevanceReviewCreate(BaseModel):
+    attachment_id: int = Field(..., gt=0)
+    relation: Literal["supports", "partially_supports", "contradicts", "neutral", "out_of_scope"]
+    rationale: str = Field(..., min_length=20, max_length=4000)
 
 
 class ClaimRelationCreate(BaseModel):
@@ -3510,6 +3520,32 @@ def link_evidence(claim_id: int, payload: EvidenceLink, user: Dict[str, Any] = D
 @app.get("/api/claims/{claim_id}")
 def get_claim(claim_id: int, user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
     return claim_response(user["id"], claim_id)
+
+
+@app.post("/api/claims/{claim_id}/evidence/{evidence_id}/relevance-reviews", status_code=201)
+def create_evidence_relevance_review(
+    claim_id: int,
+    evidence_id: int,
+    payload: EvidenceRelevanceReviewCreate,
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    return record_authenticated_relevance_review(
+        int(user["id"]),
+        claim_id,
+        evidence_id,
+        payload.attachment_id,
+        payload.relation,
+        payload.rationale,
+    )
+
+
+@app.get("/api/claims/{claim_id}/evidence/{evidence_id}/relevance-reviews")
+def get_evidence_relevance_reviews(
+    claim_id: int,
+    evidence_id: int,
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> List[Dict[str, Any]]:
+    return list_authenticated_relevance_reviews(int(user["id"]), claim_id, evidence_id)
 
 
 @app.get("/api/claims/{claim_id}/critic")

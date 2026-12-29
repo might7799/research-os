@@ -743,7 +743,8 @@ export default function App() {
               <form className="evidence-form" onSubmit={createEvidence}>
                 <h2>إضافة دليل</h2>
                 <p className="form-context">المصدر: {evidenceForm.source.title}</p>
-                <AttachmentPicker token={session.token} scopeType="claim" scopeId={evidenceForm.claimId} title="ملفات مرتبطة بهذا الادعاء" />
+                <AttachmentPicker token={session.token} scopeType="claim" scopeId={evidenceForm.claimId} title="مرفقات عامة للادعاء" />
+                <p className="attachment-note">لفحص اقتباس دليل محدد وتسجيل مراجعة صلته، ارفع ملف المصدر من بطاقة الدليل بعد حفظه.</p>
                 <label>
                   نوع الدليل
                   <select value={evidenceForm.evidence_type} onChange={(e) => setEvidenceForm({ ...evidenceForm, evidence_type: e.target.value })}>
@@ -783,6 +784,13 @@ export default function App() {
                     </div>
                     <p>{item.excerpt}</p>
                     <small>{item.source_title}{item.year ? ` · ${item.year}` : ''}{item.confidence != null ? ` · درجة الثقة ${item.confidence}` : ''}</small>
+                    <AttachmentPicker
+                      token={session.token}
+                      scopeType="evidence"
+                      scopeId={item.id}
+                      claimId={currentClaim.id}
+                      title="ملفات المصدر · فحص الاقتباس · مراجعة الصلة"
+                    />
                   </div>
                 )) : <p className="empty-state">لا توجد أدلة مرتبطة بعد. أضف دليلاً من إحدى نتائج البحث.</p>}
               </article>

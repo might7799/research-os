@@ -4,13 +4,20 @@ const API_ROOT = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, ''
 const ACCEPTED = '.pdf,.docx,.txt,.md,.csv,.png,.jpg,.jpeg,.gif,.webp';
 const MAX_BYTES = 2 * 1024 * 1024;
 
-export default function AttachmentPicker({ token, scopeType = 'general', scopeId = null, title = 'الملفات والصور', onExtract = null }) {
+export default function AttachmentPicker({ token, scopeType = 'general', scopeId = null, claimId = null, title = 'الملفات والصور', onExtract = null }) {
   const inputRef = useRef(null);
   const [items, setItems] = useState([]);
   const [busy, setBusy] = useState(false);
   const [extractingId, setExtractingId] = useState(null);
   const [verifyingId, setVerifyingId] = useState(null);
   const [verificationResults, setVerificationResults] = useState({});
+  const [reviewRelation, setReviewRelation] = useState('supports');
+  const [reviewRationale, setReviewRationale] = useState('');
+  const [reviewingId, setReviewingId] = useState(null);
+  const [reviewError, setReviewError] = useState('');
+  const [reviewHistory, setReviewHistory] = useState([]);
+  const [reviewHistoryOpen, setReviewHistoryOpen] = useState(false);
+  const [reviewHistoryLoading, setReviewHistoryLoading] = useState(false);
   const [extractOffsets, setExtractOffsets] = useState({});
   const [extractTotals, setExtractTotals] = useState({});
   const [previews, setPreviews] = useState({});
@@ -38,8 +45,13 @@ export default function AttachmentPicker({ token, scopeType = 'general', scopeId
     Object.values(previewUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
     previewUrlsRef.current = {};
     setPreviews({});
+    setVerificationResults({});
+    setReviewHistory([]);
+    setReviewHistoryOpen(false);
+    setReviewRationale('');
+    setReviewError('');
     load();
-  }, [token, scopeType, scopeId]);
+  }, [token, scopeType, scopeId, claimId]);
   useEffect(() => () => {
     Object.values(previewUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
   }, []);
@@ -145,6 +157,69 @@ export default function AttachmentPicker({ token, scopeType = 'general', scopeId
     }
   };
 
+  const canRecordRelevanceReview = (item) => {
+    const result = verificationResults[item.id];
+    return scopeType === 'evidence'
+      && claimId != null
+      && result?.verification?.status === 'exact_match'
+      && result?.verification?.occurrence_count === 1
+      && Array.isArray(result?.verification?.exact_offsets)
+      && result.verification.exact_offsets.length === 1
+      && result?.source_text_truncated === false;
+  };
+
+  const recordRelevanceReview = async (item) => {
+    if (!canRecordRelevanceReview(item) || !reviewRationale.trim() || reviewRationale.trim().length < 20) {
+      setReviewError('يلزم تطابق حرفي فريد من نص كامل ومبررات لا تقل عن 20 حرفاً.');
+      return;
+    }
+    setReviewingId(item.id);
+    setReviewError('');
+    try {
+      const response = await fetch(
+        `${API_ROOT}/claims/${claimId}/evidence/${scopeId}/relevance-reviews`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            attachment_id: item.id,
+            relation: reviewRelation,
+            rationale: reviewRationale.trim(),
+          }),
+        },
+      );
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'تعذر تسجيل مراجعة صلة الدليل');
+      setReviewHistory((previous) => [data, ...previous.filter((review) => review.id !== data.id)]);
+      setReviewHistoryOpen(true);
+      setReviewRationale('');
+    } catch (err) {
+      setReviewError(err.message || 'تعذر تسجيل مراجعة صلة الدليل');
+    } finally {
+      setReviewingId(null);
+    }
+  };
+
+  const loadReviewHistory = async () => {
+    if (scopeType !== 'evidence' || claimId == null || scopeId == null) return;
+    setReviewHistoryLoading(true);
+    setReviewError('');
+    try {
+      const response = await fetch(
+        `${API_ROOT}/claims/${claimId}/evidence/${scopeId}/relevance-reviews`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'تعذر تحميل سجل مراجعات الدليل');
+      setReviewHistory(data);
+      setReviewHistoryOpen(true);
+    } catch (err) {
+      setReviewError(err.message || 'تعذر تحميل سجل مراجعات الدليل');
+    } finally {
+      setReviewHistoryLoading(false);
+    }
+  };
+
   const download = async (item) => {
     try {
       const response = await fetch(`${API_ROOT}/attachments/${item.id}`, {
@@ -228,10 +303,61 @@ export default function AttachmentPicker({ token, scopeType = 'general', scopeId
                   {verificationResults[item.id].page != null && <small>صفحة مستخرجة: {verificationResults[item.id].page} (موضع مشتق من علامات استخراج PDF).</small>}
                 </div>
               )}
+              {canRecordRelevanceReview(item) && (
+                <div className="attachment-relevance-review">
+                  <strong>مراجعة بشرية لعلاقة الدليل بالادعاء</strong>
+                  <label>العلاقة التي يراها الباحث
+                    <select value={reviewRelation} onChange={(event) => setReviewRelation(event.target.value)}>
+                      <option value="supports">يدعم الادعاء</option>
+                      <option value="partially_supports">يدعم جزءاً من الادعاء</option>
+                      <option value="contradicts">يناقض الادعاء</option>
+                      <option value="neutral">لا يحسم العلاقة</option>
+                      <option value="out_of_scope">خارج نطاق الادعاء</option>
+                    </select>
+                  </label>
+                  <label>مبررات الحكم
+                    <textarea rows={3} minLength={20} maxLength={4000} value={reviewRationale} onChange={(event) => setReviewRationale(event.target.value)} placeholder="اشرح لماذا يرتبط هذا المقتطف بالادعاء بهذه العلاقة..." />
+                  </label>
+                  <button type="button" className="attachment-verify" onClick={() => recordRelevanceReview(item)} disabled={reviewingId === item.id || reviewRationale.trim().length < 20}>
+                    {reviewingId === item.id ? 'جارٍ تسجيل المراجعة...' : 'تسجيل المراجعة البشرية'}
+                  </button>
+                  <small>هذا حكم الباحث المسجل بهويته، ولا يثبت أصالة المصدر أو صحة الادعاء، ولا يغير تصنيف الدليل الأصلي تلقائياً.</small>
+                </div>
+              )}
+              {reviewError && <p className="attachment-error" role="alert">{reviewError}</p>}
+              {verificationResults[item.id] && !canRecordRelevanceReview(item) && (
+                <small className="attachment-review-blocked">لا يمكن تسجيل مراجعة الصلة: يلزم اقتباس حرفي واحد، بموضع محدد، من نص مستخرج غير مبتور.</small>
+              )}
               {previews[item.id] && <img className="attachment-image-preview" src={previews[item.id]} alt={item.filename} loading="lazy" />}
             </li>
           ))}
         </ul>
+      )}
+      {scopeType === 'evidence' && claimId != null && (
+        <div className="attachment-review-history">
+          <button type="button" className="text-button" onClick={loadReviewHistory} disabled={reviewHistoryLoading}>
+            {reviewHistoryLoading ? 'جارٍ تحميل سجل المراجعات...' : 'عرض سجل المراجعات البشرية'}
+          </button>
+          {reviewHistoryOpen && (
+            reviewHistory.length ? (
+              <ul>
+                {reviewHistory.map((review) => (
+                  <li key={review.id}>
+                    <strong>{({
+                      supports: 'يدعم الادعاء',
+                      partially_supports: 'يدعم جزءاً من الادعاء',
+                      contradicts: 'يناقض الادعاء',
+                      neutral: 'لا يحسم العلاقة',
+                      out_of_scope: 'خارج نطاق الادعاء',
+                    })[review.relation] || review.relation}</strong>
+                    <p>{review.rationale}</p>
+                    <small>مراجع موثق بحساب المستخدم #{review.reviewer_user_id} · {review.created_at}</small>
+                  </li>
+                ))}
+              </ul>
+            ) : <small>لا توجد مراجعات بشرية مسجلة لهذا الدليل.</small>
+          )}
+        </div>
       )}
       {error && <p className="attachment-error" role="alert">{error}</p>}
       <p className="attachment-note">تُخزّن الملفات في حسابك ولا تُرسل تلقائياً إلى أي نموذج ذكاء اصطناعي.</p>

@@ -12,7 +12,7 @@ Passing one check never implies that another check passed.
 
 ## Current implementation boundary
 
-The deterministic helpers in `backend/app/evidence_verification.py` compare DOI, title, publication year, and first-author metadata; validate typed relevance records; and combine independent check results.
+The deterministic helpers in `backend/app/evidence_verification.py` compare DOI, title, publication year, and first-author metadata; validate typed relevance records; and combine independent check results. The authenticated relevance-review API is implemented in `backend/app/evidence_reviews.py` and is exposed under `/api/claims/{claim_id}/evidence/{evidence_id}/relevance-reviews`.
 
 The metadata result means **internal consistency of caller-supplied inputs only**. The reference record's provenance is not authenticated. A `metadata_consistent` result is not source identity verification, publication authentication, or evidence that the publication exists.
 
@@ -22,7 +22,11 @@ Quotation matching in `backend/app/quote_verification.py` verifies text occurren
 
 - Reviewer identity is represented by the `ReviewerIdentity` enum, not a free-form string.
 - `unauthenticated_caller_claim` records only what the caller claims. It is never treated as a verified human review.
-- `authenticated_session_record` is reserved and deliberately unavailable in this offline-only scope. Attempts to construct it through the local helper are rejected. A future authenticated service must issue it from a verified session and append-only audit record; caller-supplied session IDs are not accepted.
+- `authenticated_user_request` can be issued only by trusted server-side code after `get_current_user` validates the request token. The public API accepts no reviewer identity field; it derives reviewer identity from the authenticated account.
+- The API records relevance reviews in the append-only `evidence_relevance_reviews` table, bound to the current claim hash, excerpt hash, attachment hash, extracted-text hash, and exact quotation-verification record. The API exposes no update/delete operation for these records.
+- The researcher uploads the source attachment from the evidence card (scope `evidence`), runs quotation verification, and can record the relevance judgment only when the latest result is one literal occurrence with a unique offset in a non-truncated extraction.
+- Claim-scoped general attachments are not accepted as evidence-source verification inputs; the attachment must be explicitly scoped to the evidence record.
+- The evidence card exposes the authenticated review form and a read-only review-history view. Recording a review does not mutate the evidence's original relation field.
 - Legacy `reviewer_kind="human"` is explicitly rejected.
 - Metadata, quotation, and relevance-assessment results carry process-local HMAC verification receipts. The relevance receipt includes SHA-256 digests of the exact UTF-8 claim and excerpt supplied to the assessment; the evaluator compares both digests with the current claim and verified quotation before exposing the recorded relation. A valid receipt therefore cannot be reused for a different claim or excerpt. These receipts protect the integrity and input binding of local function outputs; they are not user signatures, persistent audit records, or source authentication.
 - Receipts are process-local and intentionally do not survive restarts or cross worker processes. No API or database integration is implemented in this PR.
@@ -36,8 +40,9 @@ Quotation matching in `backend/app/quote_verification.py` verifies text occurren
 - `requires_authenticated_reviewer`: metadata fields are internally consistent, the quotation has exactly one literal occurrence with an original-text offset, and a relevance assessment is bound to the exact claim and quotation; only authenticated reviewer evidence is still missing. This status must not be used when an objective check fails.
 - `relevance_assessment_mismatch`: a valid relevance receipt belongs to a different claim or excerpt and is not accepted for the current evidence record.
 - `verification_receipt_invalid`: a metadata or quotation result was not issued by the approved local verifier or was modified after issuance. An invalid or malformed relevance result is not exposed as a recorded relation and leaves traceability incomplete.
-- `traceability_checks_passed_not_authentication`: reserved for the case where metadata is internally consistent, one exact quotation occurrence has an original-text offset, and an authenticated reviewer record exists. The current PR cannot produce the authenticated reviewer record, so this status is not currently reachable through the public helper.
+- `traceability_checks_passed_not_authentication`: used only when metadata is internally consistent, one exact quotation occurrence has an original-text offset, and a valid authenticated-user review receipt exists. This status still does not authenticate the source or establish scientific validity. The API review endpoint records the authenticated relevance judgment but does not claim full traceability when source metadata provenance has not been independently established.
 - `traceability_incomplete`: at least one objective check failed (including metadata inconsistency or an ambiguous/non-literal quotation), or no relevance assessment was recorded. Human review cannot override these failures.
+- `authenticated_relevance_review_recorded` (API audit record): an authenticated account recorded a relation and rationale after a unique literal quote match against a complete extracted attachment. It is a human judgment record, not a verdict that the evidence is scientifically valid or the claim is true.
 
 No status from this module means source authentication, contextual correctness, scientific validity, or claim truth.
 
@@ -56,8 +61,8 @@ No status from this module means source authentication, contextual correctness, 
 
 ## Validation scope
 
-Tests use synthetic metadata and source-text fixtures. They validate deterministic comparison, receipt integrity, and trust-boundary semantics only. They do not demonstrate live DOI resolution, publisher verification, original-publication retrieval, authenticated user sessions, or scientific validity.
+Tests use synthetic metadata and source-text fixtures with SQLite and PostgreSQL schema paths. They validate deterministic comparison, receipt integrity, tenant ownership, authenticated review recording, exact-quote gates, and trust-boundary semantics. They do not demonstrate live DOI resolution, publisher verification, original-publication retrieval, or scientific validity.
 
 ## Deferred work
 
-A trusted source-provider adapter and authenticated reviewer session/audit integration are deferred. This PR performs no network retrieval, provider API calls, database changes, or application API wiring. Any future provider adapter must enforce provider allowlists, safe URL handling, bounded response sizes/timeouts, SSRF protections, provenance capture, and explicit unavailable/ambiguous outcomes before it can be enabled.
+A trusted source-provider adapter, multi-user reviewer roles, and persistent cryptographic signing keys are deferred. The relevance-review API performs no network retrieval or provider API calls. Its database table is additive and is not deployed to production by this branch. Any future provider adapter must enforce provider allowlists, safe URL handling, bounded response sizes/timeouts, SSRF protections, provenance capture, and explicit unavailable/ambiguous outcomes before it can be enabled.

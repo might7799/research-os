@@ -188,6 +188,36 @@ def ensure_sqlite_attachment_schema() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_quote_verification_user_evidence ON quote_verification_audit(user_id, evidence_id, id DESC)")
 
 
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS evidence_relevance_reviews (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL REFERENCES users(id),
+                reviewer_user_id INTEGER NOT NULL REFERENCES users(id),
+                claim_id INTEGER NOT NULL,
+                evidence_id INTEGER NOT NULL,
+                attachment_id INTEGER NOT NULL,
+                quote_verification_id INTEGER NOT NULL,
+                claim_sha256 TEXT NOT NULL,
+                excerpt_sha256 TEXT NOT NULL,
+                reviewer_identity TEXT NOT NULL CHECK (reviewer_identity = 'authenticated_user_request'),
+                source_attachment_sha256 TEXT NOT NULL,
+                extracted_text_sha256 TEXT NOT NULL,
+                verification_status TEXT NOT NULL CHECK (verification_status = 'exact_match'),
+                verification_method TEXT NOT NULL CHECK (verification_method = 'literal_substring'),
+                occurrence_count INTEGER NOT NULL CHECK (occurrence_count = 1),
+                exact_offsets_json TEXT NOT NULL,
+                page INTEGER,
+                source_text_truncated BOOLEAN NOT NULL DEFAULT FALSE CHECK (source_text_truncated = FALSE),
+                relation TEXT NOT NULL CHECK (relation IN ('supports', 'partially_supports', 'contradicts', 'neutral', 'out_of_scope')),
+                rationale TEXT NOT NULL,
+                reviewer_auth_method TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_evidence_relevance_review_owner ON evidence_relevance_reviews(user_id, claim_id, evidence_id, id DESC)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_evidence_relevance_review_owner ON evidence_relevance_reviews(user_id, claim_id, evidence_id, id DESC)")
+
+
 def create_attachments_router(get_current_user):
     router = APIRouter(prefix="/api/attachments", tags=["attachments"])
 

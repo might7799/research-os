@@ -72,6 +72,7 @@ class SensitiveRouteRateLimitMiddleware:
 
     _GET_RULES = (
         (re.compile(r"^/api/search$"), 20, 600),
+        (re.compile(r"^/api/claims/[0-9]+/evidence/[0-9]+/relevance-reviews$"), 20, 600),
     )
 
     _RULES = (
@@ -82,6 +83,7 @@ class SensitiveRouteRateLimitMiddleware:
         (re.compile(r"^/api/admin/recover-account$"), 2, 3600),
         (re.compile(r"^/api/ai/chat$"), 12, 600),
         (re.compile(r"^/api/ai/sessions/\d+/messages$"), 12, 600),
+        (re.compile(r"^/api/claims/[0-9]+/evidence/[0-9]+/relevance-reviews$"), 10, 600),
         (re.compile(r"^/api/agent-tasks$"), 5, 600),
     )
 

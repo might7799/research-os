@@ -16,7 +16,7 @@ jobs:
   backup:
     runs-on: ubuntu-24.04
     services:
-      restore-verification:
+      postgres:
         image: postgres:18-alpine
         env:
           POSTGRES_DB: restore_verify

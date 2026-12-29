@@ -46,6 +46,7 @@ export default function CollaborationRoom({ token }) {
   const [decisionSaving, setDecisionSaving] = useState({});
   const [error, setError] = useState('');
   const handoffRequestRef = useRef(null);
+  const userSelectedTaskRef = useRef(false);
 
   const loadTasks = useCallback(async (preferredId = selectedTaskId) => {
     if (!token) return;
@@ -80,10 +81,14 @@ export default function CollaborationRoom({ token }) {
         if (!active) return;
         setTasks(rows);
         const first = rows[0]?.id || '';
-        setSelectedTaskId(first);
-        if (first) {
-          const data = await apiRequest(`/agent-tasks/${encodeURIComponent(first)}/collaboration`, token);
-          if (active) setRoom(data);
+        // Do not let a slow initial request overwrite a task the researcher
+        // selected while the task list was loading.
+        if (!userSelectedTaskRef.current) {
+          setSelectedTaskId(first);
+          if (first) {
+            const data = await apiRequest(`/agent-tasks/${encodeURIComponent(first)}/collaboration`, token);
+            if (active && !userSelectedTaskRef.current) setRoom(data);
+          }
         }
       } catch (err) {
         if (active) setError(err.message || 'تعذر تحميل مهام التعاون');
@@ -238,7 +243,7 @@ export default function CollaborationRoom({ token }) {
           </form>
           <div className="collab-task-list">
             {tasks.map((task) => (
-              <button type="button" key={task.id} className={task.id === selectedTaskId ? 'collab-task active' : 'collab-task'} onClick={() => setSelectedTaskId(task.id)}>
+              <button type="button" key={task.id} className={task.id === selectedTaskId ? 'collab-task active' : 'collab-task'} onClick={() => { userSelectedTaskRef.current = true; setSelectedTaskId(task.id); }}>
                 <strong>{task.objective}</strong>
                 <span>{STATUS_LABELS[task.status] || task.status}</span>
                 <small>{task.task_type} · {(task.created_at || '').slice(0, 16)}</small>

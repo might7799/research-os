@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 from fastapi.staticfiles import StaticFiles
 
 from app.attachments import create_attachments_router, ensure_sqlite_attachment_schema
+from app.collaboration_room import build_collaboration_room
 from app.evidence_reviews import (
     list_authenticated_relevance_reviews,
     record_authenticated_relevance_review,
@@ -31,6 +32,7 @@ from app.evidence_reviews import (
 from app.agent_reviews import create_review_decision, list_review_runs
 from app.agent_platform import (
     AgentTaskError, IdempotencyConflict, cancel_task, create_task, get_task,
+    append_collaboration_message, append_external_agent_response, record_collaboration_handoff,
     list_agents, list_task_events, list_tasks, seed_default_agents,
 )
 from app.auth import generate_api_token, hash_password, verify_password
@@ -247,6 +249,27 @@ class EvidenceRelevanceReviewCreate(BaseModel):
     attachment_id: int = Field(..., gt=0)
     relation: Literal["supports", "partially_supports", "contradicts", "neutral", "out_of_scope"]
     rationale: str = Field(..., min_length=20, max_length=4000)
+
+
+class CollaborationMessageCreate(BaseModel):
+    content: str = Field(..., min_length=1, max_length=6000)
+
+
+class CollaborationHandoffCreate(BaseModel):
+    objective: str = Field(..., min_length=1, max_length=4000)
+    idempotency_key: str = Field(..., min_length=1, max_length=128)
+
+
+class ExternalAgentResponseCreate(BaseModel):
+    provider: str = Field(..., min_length=1, max_length=80)
+    agent_name: str = Field(..., min_length=1, max_length=120)
+    model: Optional[str] = Field(default=None, max_length=120)
+    role: Literal[
+        "research", "methodological_review", "adversarial_review",
+        "literature_search", "other",
+    ] = "research"
+    content: str = Field(..., min_length=1, max_length=12000)
+    sources: List[str] = Field(default_factory=list, max_length=20)
 
 
 class ClaimRelationCreate(BaseModel):
@@ -3158,6 +3181,97 @@ def submit_agent_review_decision(
     if decision is None:
         raise HTTPException(status_code=404, detail="Review run not found")
     return decision
+
+
+@app.get("/api/agent-tasks/{task_id}/collaboration")
+def get_agent_task_collaboration_room(
+    task_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    task = get_task(current_user["id"], task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    events = list_task_events(current_user["id"], task_id)
+    reviews = list_review_runs(current_user["id"], task_id)
+    if events is None or reviews is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return build_collaboration_room(task, events, reviews)
+
+
+@app.post("/api/agent-tasks/{task_id}/messages", status_code=201)
+def add_agent_task_collaboration_message(
+    task_id: str,
+    payload: CollaborationMessageCreate,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    try:
+        message = append_collaboration_message(current_user["id"], task_id, payload.content)
+    except AgentTaskError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if message is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return message
+
+
+@app.post("/api/agent-tasks/{task_id}/handoff", status_code=202)
+def handoff_agent_task_collaboration(
+    task_id: str,
+    payload: CollaborationHandoffCreate,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    parent = get_task(current_user["id"], task_id)
+    if not parent:
+        raise HTTPException(status_code=404, detail="Task not found")
+    try:
+        child = create_task(
+            user_id=current_user["id"],
+            agent_id=parent["agent_id"],
+            task_type=parent["task_type"],
+            objective=payload.objective,
+            context={
+                "parent_task_id": task_id,
+                "handoff_from": "collaboration_room",
+                "parent_task_type": parent["task_type"],
+            },
+            idempotency_key=payload.idempotency_key,
+        )
+    except IdempotencyConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except AgentTaskError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not record_collaboration_handoff(
+        current_user["id"], task_id, child["id"], payload.objective
+    ):
+        raise HTTPException(status_code=409, detail="Could not record task handoff")
+    return {
+        "parent_task_id": task_id,
+        "task": child,
+        "handoff_status": "queued_not_executed",
+        "worker_execution": "not_confirmed",
+    }
+
+
+@app.post("/api/agent-tasks/{task_id}/external-responses", status_code=201)
+def import_external_agent_response(
+    task_id: str,
+    payload: ExternalAgentResponseCreate,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    try:
+        result = append_external_agent_response(
+            current_user["id"], task_id, payload.provider, payload.agent_name,
+            payload.model, payload.role, payload.content, payload.sources,
+        )
+    except AgentTaskError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return {
+        "status": "saved",
+        "event": result,
+        "provider_api_called": False,
+        "identity_status": "user_declared_unverified",
+    }
 
 
 @app.post("/api/auth/register", status_code=201)

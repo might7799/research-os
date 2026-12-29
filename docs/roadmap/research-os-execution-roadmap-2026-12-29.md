@@ -101,6 +101,7 @@
 ### المرحلة 5 — غرفة التعاون الخارجية
 - تحديد عقود موحدة للوكيل والمزود والمهمة والنتيجة.
 - بناء مسار مشاركة يدوية واستيراد/تصدير أولاً.
+- بدأ أول مسار يدوي منخفض التكلفة في PR #77: تصدير تكليف مرتبط بالمهمة واستيراد رد خارجي يدوياً، مع حفظ الهوية والمراجع كبيانات غير متحققة. هذا التنفيذ مسودة غير مدمجة ولا يتضمن اتصالاً مباشراً بمزود خارجي.
 - بناء External Agent Gateway وموصل أول فقط بعد تحديد API موثق وحدود التكلفة.
 - دعم المهام المستقلة ثم المشاركة المباشرة عند توافر موصل موثوق.
 - إضافة التحقق من هوية الطرف الخارجي، ومقاومة حقن التعليمات، والعزل، والموافقة قبل مشاركة البيانات.
@@ -211,7 +212,7 @@
 | التقييم المنهجي ومختبر التقييم | `docs/research/conservative-evidence-screening.md`, `docs/evaluation/scientific-intelligence-evaluation-lab-v1.md`, `backend/app/evaluation_lab.py`, `backend/tests/test_evaluation_lab.py` | يوضح حدود الفحص ومختبر التقييم الحالي؛ لا يثبت تحكيماً خبيرياً مكتملاً أو صلاحية جميع أدوات التقييم. |
 | غرفة التعاون الداخلية | `docs/architecture/agent-platform-architecture-v1.md`, `docs/architecture/agent-arbitration-human-approvals.md`, `docs/architecture/agent-review-journal.md`, `docs/architecture/agent-worker-safety-guardrails.md`, `backend/app/agent_platform.py`, `backend/app/agent_reviews.py`, `backend/tests/test_agent_platform.py`, `backend/tests/test_agent_worker.py` | يربط المعمارية وسجل المراجعة والتنفيذ والاختبارات؛ يجب التحقق من التشغيل الفعلي لكل مسار وعدم افتراض استقلال الوكلاء. |
 | التطوير الذاتي والصيانة | `docs/operations/idle-maintenance-v1.md`, `.github/workflows/idle-maintenance.yml`, `backend/app/evaluation_audit.py`, `backend/tests/test_evaluation_audit.py` | يربط الصيانة والتدقيق الحاليين؛ لا يعني وجود دورة تطوير ذاتي مستقلة أو نشر ذاتي. |
-| التعاون الخارجي | **مخطط مستهدف في هذه الخارطة؛ لا يوجد في هذه القائمة موصل خارجي مثبت بعد.** | يبدأ بعقود موحدة ومشاركة يدوية واستيراد/تصدير، ثم بوابة API بعد فحص المزود والتكلفة والأمان. |
+| التعاون الخارجي | [PR #77 — مسار الاستيراد والتصدير اليدوي](https://github.com/might7799/research-os/pull/77)؛ المواصفة: `docs/architecture/external-agent-collaboration-v1.md` في فرع التطوير. | أول تنفيذ تجريبي غير مدمج؛ لا يتصل بمزود خارجي، ولا يتحقق من المراجع أو هوية الوكيل. لا يوجد موصل API مباشر مثبت. |
 | التكاملات والمصادر | `README.md`, `backend/app/research_intelligence.py` | نقطة بداية لمراجعة مصادر البحث والتوجيه؛ يجب فحص موصلات كل مصدر واختبارها قبل وصفها بأنها مكتملة. |
 | الاختبارات والواجهة | `backend/tests/`, `frontend/tests/` | مجموعات الاختبار الموجودة؛ نجاحها لا يثبت وحده صحة النتائج العلمية أو سلوك الإنتاج. |
 

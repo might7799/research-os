@@ -2356,6 +2356,17 @@ def test_synthesis_is_deterministic_conservative_traceable_and_isolated():
             headers=owner_headers,
             json={"evidence_id": evidence_id},
         ).status_code == 200
+
+    relevance_review = client.post(
+        f"/api/claims/{support_id}/evidence/{support['id']}/relevance-reviews",
+        headers=owner_headers,
+        json={
+            "attachment_id": support_attachment.json()["id"],
+            "relation": "supports",
+            "rationale": "The exact passage directly addresses the stated claim scope.",
+        },
+    )
+    assert relevance_review.status_code == 201
     relation = client.post(
         f"/api/claims/{relation_source_id}/relations",
         headers=owner_headers,
@@ -2427,6 +2438,14 @@ def test_synthesis_is_deterministic_conservative_traceable_and_isolated():
     assert quote_trace["source_authenticity"] == "not_assessed"
     assert quote_trace["contextual_fidelity"] == "not_assessed"
     assert quote_trace["claim_support"] == "not_inferred_from_quote_match"
+    human_review_trace = support_location["human_relevance_review"]
+    assert human_review_trace["status"] == "human_review_recorded"
+    assert human_review_trace["review_id"] == relevance_review.json()["id"]
+    assert human_review_trace["relation"] == "supports"
+    assert human_review_trace["quote_verification_id"] == support_verification.json()["verification_id"]
+    assert human_review_trace["scientific_validity"] == "not_determined"
+    assert human_review_trace["claim_truth"] == "not_determined"
+    assert human_review_trace["automatic_relation_inference"] is False
     assert syntheses[conflict_id]["traceability"]["conflict_ids"]
     assert syntheses[conflict_id]["traceability"]["evidence_ids"] == sorted([
         conflict_support["id"], conflict_contradict["id"],

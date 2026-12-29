@@ -26,14 +26,15 @@ The relevance helper records a human review or an explicitly labelled automated 
 - partial_metadata_match: at least two comparable fields agree, but required identity fields are missing.
 - metadata_mismatch: one or more comparable fields conflict.
 - not_verifiable: insufficient comparable metadata.
-- traceability_checks_passed_not_authentication: metadata is consistent, one unique quotation occurrence is recorded, and a relevance review exists. This is not a scientific-validity or truth verdict.
+- traceability_checks_passed_not_authentication: metadata is consistent, one exact quotation occurrence has a source-text offset, and a human relevance review exists. This is not source authentication or a scientific-validity/truth verdict.
 - traceability_incomplete: at least one of those gates did not pass.
 
 ## Non-negotiable invariants
 
 - Never infer source authenticity from caller-supplied metadata.
 - Never infer quotation presence from the excerpt itself.
-- Never infer a page or stable location from a normalized match without an exact offset.
+- A normalized match without original-text offsets cannot pass the exact-location gate.
+- An automated relevance suggestion is not counted as a human review.
 - Never infer claim relevance from text matching.
 - Never convert a supporting relation into a truth verdict.
 - Preserve contradictory and out-of-scope review outcomes.

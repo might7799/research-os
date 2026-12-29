@@ -100,7 +100,6 @@ def test_attachment_rejects_mime_extension_mismatch_and_oversize():
     assert oversized.status_code == 413
 
 
-
 def test_global_attachment_quota_is_enforced(monkeypatch):
     with get_connection() as conn:
         conn.execute("DELETE FROM attachments")
@@ -123,7 +122,6 @@ def test_global_attachment_quota_is_enforced(monkeypatch):
     assert "200 MiB safety limit" in blocked.json()["detail"]
 
 
-
 def test_capacitor_cors_allows_attachment_filename_header():
     response = client.options(
         "/api/attachments",
@@ -135,7 +133,6 @@ def test_capacitor_cors_allows_attachment_filename_header():
     )
     assert response.status_code == 200
     assert "x-file-name" in response.headers["access-control-allow-headers"].lower()
-
 
 
 def test_text_and_docx_extraction_is_local_and_user_scoped():
@@ -204,7 +201,6 @@ def test_image_extraction_reports_ocr_unavailable():
     assert "image OCR is not available" in response.json()["detail"]
 
 
-
 def test_pdf_extraction_rejects_scanned_or_empty_text_without_claiming_ocr():
     headers = _headers()
     buffer = BytesIO()
@@ -220,7 +216,6 @@ def test_pdf_extraction_rejects_scanned_or_empty_text_without_claiming_ocr():
     response = client.post(f"/api/attachments/{uploaded.json()['id']}/extract", headers=headers)
     assert response.status_code == 422
     assert "scanned PDFs and image OCR are not supported" in response.json()["detail"]
-
 
 
 def test_evidence_excerpt_verification_uses_its_owned_source_attachment():
@@ -255,6 +250,7 @@ def test_evidence_excerpt_verification_uses_its_owned_source_attachment():
     assert payload["evidence_id"] == evidence_id
     assert payload["verification"]["status"] == "exact_match"
     assert payload["verification"]["method"] == "literal_substring"
+    assert payload["verification"]["verification_token"]
     assert payload["source_attachment_sha256"] == uploaded.json()["sha256"]
     assert payload["persisted"] is True
     assert payload["verification_id"] > 0
@@ -278,6 +274,55 @@ def test_evidence_excerpt_verification_uses_its_owned_source_attachment():
     )
     assert retained_history.status_code == 200
     assert retained_history.json()[0]["id"] == payload["verification_id"]
+
+
+def test_truncated_attachment_verification_is_inconclusive_and_persisted(monkeypatch):
+    headers = _headers()
+    excerpt = "The missing final sentence proves the treatment worked."
+    evidence = client.post(
+        "/api/evidence",
+        headers=headers,
+        json={
+            "source_title": "Truncated verification source",
+            "url": "https://example.org/truncated-verification-source",
+            "excerpt": excerpt,
+            "evidence_type": "full_text",
+            "relation": "uncertain",
+        },
+    )
+    assert evidence.status_code == 201
+    evidence_id = evidence.json()["id"]
+
+    monkeypatch.setattr(attachments_module, "MAX_EXTRACTED_CHARS", 24)
+    uploaded = client.post(
+        f"/api/attachments?scope_type=evidence&scope_id={evidence_id}",
+        headers={**headers, "x-file-name": "truncated-source.txt"},
+        content=b"Only the opening portion is available. The rest is beyond the extraction cap.",
+    )
+    assert uploaded.status_code == 201
+
+    result = client.post(
+        f"/api/attachments/{uploaded.json()['id']}/verify-excerpt",
+        headers=headers,
+    )
+    assert result.status_code == 200
+    payload = result.json()
+    assert payload["verification"]["status"] == "not_verifiable"
+    assert payload["verification"]["reason"] == "source_text_truncated"
+    assert payload["verification"]["verification_token"]
+    assert payload["source_text_truncated"] is True
+    assert payload["persisted"] is True
+
+    history = client.get(
+        f"/api/attachments/{uploaded.json()['id']}/verification-history",
+        headers=headers,
+    )
+    assert history.status_code == 200
+    assert len(history.json()) == 1
+    audit = history.json()[0]
+    assert audit["verification_status"] == "not_verifiable"
+    assert audit["source_text_truncated"] is True
+    assert audit["excerpt_sha256"] == payload["verification"]["excerpt_sha256"]
 
 
 def test_evidence_excerpt_verification_rejects_unrelated_or_other_users_files():

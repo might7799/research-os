@@ -397,12 +397,6 @@ def create_attachments_router(get_current_user):
     @router.get("/{attachment_id}/verification-history")
     def list_verification_history(attachment_id: int, user: dict = Depends(get_current_user)):
         with get_connection() as conn:
-            attachment = conn.execute(
-                "SELECT id FROM attachments WHERE id = ? AND user_id = ? AND scope_type = 'evidence'",
-                (attachment_id, int(user["id"])),
-            ).fetchone()
-            if not attachment:
-                raise HTTPException(status_code=404, detail="Evidence attachment not found")
             rows = conn.execute(
                 """SELECT id, evidence_id, attachment_id, source_attachment_sha256,
                           extracted_text_sha256, excerpt_sha256, verification_status,
@@ -413,6 +407,13 @@ def create_attachments_router(get_current_user):
                    ORDER BY id DESC LIMIT 50""",
                 (int(user["id"]), attachment_id),
             ).fetchall()
+            if not rows:
+                attachment = conn.execute(
+                    "SELECT id FROM attachments WHERE id = ? AND user_id = ? AND scope_type = 'evidence'",
+                    (attachment_id, int(user["id"])),
+                ).fetchone()
+                if not attachment:
+                    raise HTTPException(status_code=404, detail="Evidence attachment not found")
         return [
             {
                 **{key: row[key] for key in (

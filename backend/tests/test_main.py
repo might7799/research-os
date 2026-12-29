@@ -3421,7 +3421,7 @@ def test_evidence_source_locator_is_validated_persisted_and_visible_in_assessmen
     locator = next(f for f in item["findings"] if f["dimension"] == "source_locator")
     assert locator["status"] == "passed"
     assert locator["value"]["page_start"] == 4
-    assert "does not independently verify" in locator["message"]
+    assert "excerpt-to-source content matching has not been performed" in locator["message"]
 
     legacy = client.post("/api/evidence", headers=headers, json={
         "source_title": "Legacy-compatible", "doi": "10.1000/legacy", "excerpt": "Old style payload",

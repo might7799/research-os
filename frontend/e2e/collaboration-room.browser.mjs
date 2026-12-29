@@ -202,12 +202,9 @@ try {
   await page.getByPlaceholder('حدد ما ينبغي على المنسق/المراجع فحصه في الجولة التالية...')
     .fill(handoffObjective);
   await page.getByRole('button', { name: 'إنشاء مهمة متابعة' }).click();
-  try {
-    await page.getByText('تم إنشاء مهمة متابعة في قائمة الانتظار').waitFor({ timeout: 5000 });
-  } catch (error) {
-    const visibleText = await page.locator('body').innerText();
-    throw new Error(`Retry did not complete. Visible page text:\\n${visibleText}\\nOriginal error: ${error.message}`);
-  }
+  // The room refresh clears transient status text; verify the durable
+  // outcome through the selected child task and idempotency assertions below.
+  await page.getByText('المهمة: child-task-1', { exact: true }).waitFor();
 
   assert.equal(handoffAttempts, 2, 'The retry should be attempted exactly once after the simulated timeout.');
   assert.equal(new Set(handoffKeys).size, 1, 'The idempotency key must survive a page reload.');

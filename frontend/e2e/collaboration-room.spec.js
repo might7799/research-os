@@ -6,6 +6,10 @@ test('researcher can create a room, persist a message, and safely retry a handof
     feed: [],
     handoffBodies: [],
     handoffAttempts: 0,
+    currentDecision: null,
+    delayNextChildRoom: false,
+    delayedChildRoomStarted: false,
+    releaseDelayedChildRoom: null,
   };
 
   const makeRoom = (task) => ({
@@ -18,7 +22,15 @@ test('researcher can create a room, persist a message, and safely retry a handof
       { id: 'adversarial_reviewer', label: 'المراجع النقدي' },
       { id: 'system', label: 'النظام' },
     ],
-    review_runs: [],
+    review_runs: task.id === 'task-root' ? [{
+      id: 'review-1',
+      attempt_number: 1,
+      status: 'completed',
+      workflow_version: 'e2e-v1',
+      arbitration: { status: 'ready_for_human_review', model_relationship: 'same_provider_model' },
+      current_decision: state.currentDecision,
+      checkpoints: [],
+    }] : [],
     collaboration_limits: {
       workflow: 'sequential_role_review',
       independent_model_corroboration: false,
@@ -64,6 +76,10 @@ test('researcher can create a room, persist a message, and safely retry a handof
     if (roomMatch && method === 'GET') {
       const task = state.tasks.find((item) => item.id === decodeURIComponent(roomMatch[1]));
       if (!task) return json({ detail: 'Task not found' }, 404);
+      if (task.id === 'task-child' && state.delayNextChildRoom && !state.delayedChildRoomStarted) {
+        state.delayedChildRoomStarted = true;
+        await new Promise((resolve) => { state.releaseDelayedChildRoom = resolve; });
+      }
       return json(makeRoom(task));
     }
 
@@ -78,6 +94,17 @@ test('researcher can create a room, persist a message, and safely retry a handof
         created_at: '2026-12-29T03:01:00Z',
       });
       return json({ saved: true }, 201);
+    }
+
+    const decisionMatch = path.match(/\/agent-tasks\/([^/]+)\/reviews\/([^/]+)\/decision$/);
+    if (decisionMatch && method === 'POST') {
+      const payload = request.postDataJSON();
+      state.currentDecision = {
+        decision: payload.decision,
+        rationale: payload.rationale,
+        created_at: '2026-12-29T03:01:30Z',
+      };
+      return json(state.currentDecision, 201);
     }
 
     const handoffMatch = path.match(/\/agent-tasks\/([^/]+)\/handoff$/);
@@ -136,6 +163,11 @@ test('researcher can create a room, persist a message, and safely retry a handof
   await page.getByRole('button', { name: 'حفظ الرسالة' }).click();
   await expect(page.getByText('هذه رسالة اختبار واجهة محفوظة في سجل المهمة.')).toBeVisible();
 
+  await page.getByPlaceholder('اكتب مبررات القرار (20 حرفاً على الأقل)...')
+    .fill('أوافق إجرائياً بعد التحقق من حدود المراجعة.');
+  await page.getByRole('button', { name: 'حفظ قرار الباحث' }).click();
+  await expect(page.getByText('آخر قرار للباحث: طلب مراجعة جديدة')).toBeVisible();
+
   const objective = 'تحقق من استقرار تسليم المهمة بعد إعادة تحميل الصفحة';
   await page.getByPlaceholder('حدد ما ينبغي على المنسق/المراجع فحصه في الجولة التالية...').fill(objective);
   await page.getByRole('button', { name: 'إنشاء مهمة متابعة' }).click();
@@ -143,9 +175,18 @@ test('researcher can create a room, persist a message, and safely retry a handof
   expect(state.handoffBodies[0].idempotency_key).toBeTruthy();
   await expect(page.getByRole('alert')).toBeVisible();
 
+  // On reload, the newest child is initially selected. Hold its response,
+  // select the parent, then release the stale response and ensure it is ignored.
+  state.delayNextChildRoom = true;
   await page.reload();
   await page.getByRole('button', { name: 'غرفة التعاون' }).click();
-  await expect(page.getByText('اختبار سير غرفة التعاون').first()).toBeVisible();
+  await expect.poll(() => state.delayedChildRoomStarted).toBe(true);
+  await page.locator('.collab-task').filter({ hasText: 'اختبار سير غرفة التعاون' }).click();
+  await expect(page.locator('.collab-session-head h3')).toHaveText('اختبار سير غرفة التعاون');
+  state.releaseDelayedChildRoom?.();
+  await page.waitForTimeout(150);
+  await expect(page.locator('.collab-session-head h3')).toHaveText('اختبار سير غرفة التعاون');
+
   await page.getByPlaceholder('حدد ما ينبغي على المنسق/المراجع فحصه في الجولة التالية...').fill(objective);
   await page.getByRole('button', { name: 'إنشاء مهمة متابعة' }).click();
   await expect.poll(() => state.handoffAttempts).toBe(2);

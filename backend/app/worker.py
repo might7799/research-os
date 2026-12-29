@@ -300,14 +300,24 @@ async def process_task(task: dict, worker_id: str, provider: ModelProvider) -> b
         return False
 
 
-async def run_worker(stop_event: asyncio.Event | None = None) -> None:
-    api_key = os.getenv("GEMINI_API_KEY", "").strip()
-    if not api_key:
-        raise RuntimeError("GEMINI_API_KEY is required by the agent worker")
-    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+async def run_worker(
+    stop_event: asyncio.Event | None = None,
+    provider: ModelProvider | None = None,
+    worker_id: str | None = None,
+) -> None:
+    # Production uses Gemini only when no provider is injected. Dependency
+    # injection allows the exact polling/claim/lease/execute loop to be tested
+    # with a deterministic fake provider and zero network or model spend.
+    if provider is None:
+        api_key = os.getenv("GEMINI_API_KEY", "").strip()
+        if not api_key:
+            raise RuntimeError("GEMINI_API_KEY is required by the agent worker")
+        model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+        provider = GeminiProvider(api_key, model, timeout_seconds=60)
     poll_seconds = max(2, min(int(os.getenv("AGENT_WORKER_POLL_SECONDS", "5")), 60))
-    worker_id = os.getenv("AGENT_WORKER_ID", f"{socket.gethostname()}-{os.getpid()}")[:120]
-    provider = GeminiProvider(api_key, model, timeout_seconds=60)
+    worker_id = (worker_id or os.getenv(
+        "AGENT_WORKER_ID", f"{socket.gethostname()}-{os.getpid()}"
+    ))[:120]
     stop_event = stop_event or asyncio.Event()
 
     logger.info("Agent worker started; id=%s poll_seconds=%s", worker_id, poll_seconds)

@@ -66,3 +66,8 @@ Tests use synthetic metadata and source-text fixtures with SQLite and PostgreSQL
 ## Deferred work
 
 A trusted source-provider adapter, multi-user reviewer roles, and persistent cryptographic signing keys are deferred. The relevance-review API performs no network retrieval or provider API calls. Its database table is additive and is not deployed to production by this branch. Any future provider adapter must enforce provider allowlists, safe URL handling, bounded response sizes/timeouts, SSRF protections, provenance capture, and explicit unavailable/ambiguous outcomes before it can be enabled.
+
+
+## PDF page attribution
+
+For PDF attachments, page attribution is derived from extraction-time character spans for each actual PDF page. The verifier maps the unique literal-match offset into those spans. It does not parse page-number marker strings from the extracted document body, so source text that happens to contain a string such as [صفحة 99] cannot spoof the audit page. Page attribution is omitted for ambiguous matches, normalized-only matches, and offsets outside the retained text after truncation.

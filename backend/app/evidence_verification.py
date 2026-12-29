@@ -72,6 +72,8 @@ class RelevanceAssessment(TypedDict):
     status: str
     relation: str
     rationale: str | None
+    claim_sha256: str
+    excerpt_sha256: str
     reviewer_identity: str
     reviewer_session_id: str | None
     scientific_validity: str
@@ -84,6 +86,10 @@ def _clean_text(value: Any) -> str:
     if not isinstance(value, str):
         return ""
     return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
+
+def _sha256_text(value: str) -> str:
+    """Bind review records to the exact UTF-8 claim and excerpt supplied."""
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
 def normalize_doi(value: Any) -> str | None:
@@ -275,6 +281,8 @@ def record_relevance_assessment(
         "status": "not_assessed" if relation == "unassessed" else "review_recorded",
         "relation": relation,
         "rationale": rationale.strip() if isinstance(rationale, str) and rationale.strip() else None,
+        "claim_sha256": _sha256_text(claim),
+        "excerpt_sha256": _sha256_text(excerpt),
         "reviewer_identity": reviewer_identity.value,
         "reviewer_session_id": None,
         "scientific_validity": "not_determined",
@@ -288,8 +296,13 @@ def evaluate_evidence_traceability(
     metadata_result: MetadataVerificationResult | Mapping[str, Any] | None,
     quotation_result: QuotationVerificationResult | Mapping[str, Any] | None,
     relevance_result: RelevanceAssessment | Mapping[str, Any] | None,
+    *,
+    claim: str,
 ) -> dict[str, Any]:
-    """Combine genuine in-process receipts without treating caller claims as trust."""
+    """Combine receipts and require the relevance review to match this claim and quote."""
+    if not isinstance(claim, str) or not claim.strip():
+        raise ValueError("claim_required")
+
     metadata_receipt_valid = _has_valid_receipt("metadata", metadata_result)
     quotation_receipt_valid = _has_valid_receipt("quotation", quotation_result)
     review_receipt_valid = _has_valid_receipt("review", relevance_result)
@@ -300,7 +313,7 @@ def evaluate_evidence_traceability(
             "checks": {
                 "metadata_receipt_valid": metadata_receipt_valid,
                 "quotation_receipt_valid": quotation_receipt_valid,
-            "review_receipt_valid": review_receipt_valid,
+                "review_receipt_valid": review_receipt_valid,
                 "source_authenticated": False,
             },
             "scientific_validity": "not_determined",
@@ -311,27 +324,47 @@ def evaluate_evidence_traceability(
             ],
         }
 
+    relevance_data = relevance_result if isinstance(relevance_result, Mapping) else {}
     metadata_status = metadata_result["status"]
     quote_status = quotation_result["status"]
     quote_count = quotation_result["occurrence_count"]
     quote_offsets = quotation_result["exact_offsets"]
-    relation = (relevance_result or {}).get("relation", "unassessed")
-    reviewer_identity = (relevance_result or {}).get("reviewer_identity")
+    relation_value = relevance_data.get("relation")
+    reviewer_identity_value = relevance_data.get("reviewer_identity")
+
+    claim_binding_valid = (
+        review_receipt_valid
+        and relevance_data.get("claim_sha256") == _sha256_text(claim)
+    )
+    excerpt_binding_valid = (
+        review_receipt_valid
+        and relevance_data.get("excerpt_sha256") == quotation_result.get("excerpt_sha256")
+        and bool(quotation_result.get("excerpt_sha256"))
+    )
+    relevance_context_valid = claim_binding_valid and excerpt_binding_valid
+    relation = (
+        relation_value
+        if relevance_context_valid and isinstance(relation_value, str) and relation_value in _RELATIONS
+        else None
+    )
+    reviewer_identity = reviewer_identity_value if relevance_context_valid else None
 
     metadata_consistent = metadata_status == "metadata_consistent"
     quote_matches = quote_status in _QUOTE_MATCH_STATUSES
     unique_quote_occurrence = quote_matches and quote_count == 1
     exact_quote_location = quote_status == "exact_match" and unique_quote_occurrence and bool(quote_offsets)
-    relevance_recorded = relation in _RELATIONS - {"unassessed"}
+    relevance_recorded = relation is not None and relation != "unassessed"
     authenticated_human_review = (
         relevance_recorded
         and review_receipt_valid
         and reviewer_identity == ReviewerIdentity.AUTHENTICATED_SESSION_RECORD.value
-        and isinstance((relevance_result or {}).get("reviewer_session_id"), str)
-        and bool((relevance_result or {}).get("reviewer_session_id"))
+        and isinstance(relevance_data.get("reviewer_session_id"), str)
+        and bool(relevance_data.get("reviewer_session_id"))
     )
 
-    if relevance_recorded and not authenticated_human_review:
+    if review_receipt_valid and not relevance_context_valid:
+        traceability_status = "relevance_assessment_mismatch"
+    elif relevance_recorded and not authenticated_human_review:
         traceability_status = "requires_authenticated_reviewer"
     elif metadata_consistent and exact_quote_location and authenticated_human_review:
         traceability_status = "traceability_checks_passed_not_authentication"
@@ -351,6 +384,8 @@ def evaluate_evidence_traceability(
             "quotation_location_unique": exact_quote_location,
             "exact_offsets_available": bool(quote_offsets),
             "relevance_recorded": relevance_recorded,
+            "relevance_assessment_bound_to_claim": claim_binding_valid,
+            "relevance_assessment_bound_to_quotation": excerpt_binding_valid,
             "relevance_reviewed_by_authenticated_session": authenticated_human_review,
         },
         "source_metadata_status": metadata_status,
@@ -363,6 +398,7 @@ def evaluate_evidence_traceability(
         "limitations": [
             "Metadata comparison establishes internal consistency of caller-supplied fields only.",
             "Quotation matching establishes text occurrence only, not source authenticity or contextual fidelity.",
+            "Relevance receipts bind the review to exact claim and excerpt hashes, but do not authenticate the reviewer.",
             "A caller-supplied reviewer claim is unauthenticated and cannot satisfy human review.",
             "Authenticated session records are reserved and are not enabled in this offline implementation.",
             "No claim truth or scientific validity is inferred.",

@@ -17,6 +17,7 @@ from fastapi.responses import Response
 from pypdf import PdfReader
 
 from app.database import get_connection, insert_and_get_id
+from app.quote_verification import verify_excerpt_against_source
 
 MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024
 MAX_ACCOUNT_STORAGE_BYTES = 20 * 1024 * 1024
@@ -298,6 +299,55 @@ def create_attachments_router(get_current_user):
             "total_characters": len(full_text),
             "has_more": next_offset < len(full_text),
             "source_truncated": extracted["truncated"],
+            "external_processing": False,
+        }
+
+    @router.post("/{attachment_id}/verify-excerpt")
+    def verify_evidence_excerpt(attachment_id: int, user: dict = Depends(get_current_user)):
+        """Compare an evidence excerpt with text extracted from its attached source file."""
+        user_id = int(user["id"])
+        with get_connection() as conn:
+            attachment = conn.execute(
+                """SELECT id, scope_id, filename, mime_type, sha256, content
+                   FROM attachments
+                   WHERE id = ? AND user_id = ? AND scope_type = 'evidence'""",
+                (attachment_id, user_id),
+            ).fetchone()
+            if not attachment:
+                raise HTTPException(status_code=404, detail="Evidence attachment not found")
+            evidence = conn.execute(
+                "SELECT id, excerpt FROM evidence WHERE id = ? AND user_id = ?",
+                (attachment["scope_id"], user_id),
+            ).fetchone()
+        if not evidence:
+            raise HTTPException(status_code=404, detail="Linked evidence not found")
+
+        extracted = _extract_text(attachment["mime_type"], bytes(attachment["content"]))
+        result = verify_excerpt_against_source(evidence["excerpt"], extracted["text"])
+        if extracted["truncated"] and result["status"] == "not_found":
+            result.update({
+                "status": "not_verifiable",
+                "reason": "source_text_truncated",
+            })
+
+        page = None
+        if attachment["mime_type"] == "application/pdf" and result["status"] == "exact_match" and result["exact_offsets"]:
+            offset = result["exact_offsets"][0]
+            markers = list(re.finditer(r"\\[صفحة (\\d+)\\]", extracted["text"][:offset]))
+            if markers:
+                page = int(markers[-1].group(1))
+
+        return {
+            "attachment_id": attachment_id,
+            "evidence_id": evidence["id"],
+            "filename": attachment["filename"],
+            "method": extracted["method"],
+            "verification": result,
+            "source_attachment_sha256": attachment["sha256"],
+            "source_text_truncated": extracted["truncated"],
+            "page": page,
+            "page_status": "derived_from_pdf_text_marker" if page is not None else "not_verified",
+            "persisted": False,
             "external_processing": False,
         }
 

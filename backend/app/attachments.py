@@ -432,7 +432,7 @@ def create_attachments_router(get_current_user):
             "source_attachment_sha256": attachment["sha256"],
             "source_text_truncated": extracted["truncated"],
             "page": page,
-            "page_status": "derived_from_pdf_text_marker" if page is not None else "not_verified",
+            "page_status": "derived_from_pdf_text_span" if page is not None else "not_verified",
             "verification_id": audit_id,
             "verified_at": str(audit["created_at"]) if audit else None,
             "persisted": True,

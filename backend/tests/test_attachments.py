@@ -230,6 +230,7 @@ def test_evidence_excerpt_verification_uses_its_owned_source_attachment():
         headers=headers,
         json={
             "source_title": "Verification source",
+            "url": "https://example.org/verification-source",
             "excerpt": "The intervention improved retention.",
             "evidence_type": "full_text",
             "relation": "supporting",
@@ -267,6 +268,7 @@ def test_evidence_excerpt_verification_rejects_unrelated_or_other_users_files():
         headers=owner_headers,
         json={
             "source_title": "Private verification source",
+            "url": "https://example.org/private-verification-source",
             "excerpt": "Private excerpt text.",
             "evidence_type": "full_text",
             "relation": "uncertain",

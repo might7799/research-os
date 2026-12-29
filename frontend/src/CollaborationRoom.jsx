@@ -175,14 +175,36 @@ export default function CollaborationRoom({ token }) {
     try {
       // Reuse the same key when the same request is retried after a timeout.
       // A changed objective receives a fresh key and is treated as a new handoff.
-      if (!handoffRequestRef.current || handoffRequestRef.current.objective !== objective) {
-        handoffRequestRef.current = { objective, key: makeIdempotencyKey() };
+      const storageKey = `research-os-handoff:${selectedTaskId}`;
+      let savedRequest = handoffRequestRef.current;
+      if (!savedRequest || savedRequest.taskId !== selectedTaskId || savedRequest.objective !== objective) {
+        try {
+          const stored = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
+          savedRequest = stored?.objective === objective && typeof stored.key === 'string'
+            ? { taskId: selectedTaskId, objective, key: stored.key }
+            : null;
+        } catch {
+          savedRequest = null;
+        }
+      }
+      if (!savedRequest) {
+        savedRequest = { taskId: selectedTaskId, objective, key: makeIdempotencyKey() };
+      }
+      handoffRequestRef.current = savedRequest;
+      try {
+        sessionStorage.setItem(storageKey, JSON.stringify({
+          objective: savedRequest.objective,
+          key: savedRequest.key,
+        }));
+      } catch {
+        // Backend idempotency still protects retries within the current component lifetime.
       }
       const result = await apiRequest(`/agent-tasks/${encodeURIComponent(selectedTaskId)}/handoff`, token, {
         method: 'POST',
-        body: JSON.stringify({ objective, idempotency_key: handoffRequestRef.current.key }),
+        body: JSON.stringify({ objective, idempotency_key: savedRequest.key }),
       });
       handoffRequestRef.current = null;
+      try { sessionStorage.removeItem(storageKey); } catch { /* Storage may be unavailable. */ }
       setFollowupObjective('');
       await loadTasks(result.task.id);
       setSelectedTaskId(result.task.id);

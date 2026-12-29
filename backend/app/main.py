@@ -2517,6 +2517,19 @@ def claim_critic_response(user_id: int, claim_id: int, conn=None) -> Dict[str, A
     uncertain_count = sum(1 for item in evidence if item.get("relation") == "uncertain")
     abstract_count = sum(1 for item in evidence if item.get("evidence_type") == "abstract")
     full_text_count = sum(1 for item in evidence if item.get("evidence_type") == "full_text")
+    supporting_abstract_count = sum(
+        1 for item in evidence
+        if item.get("relation") == "supporting" and item.get("evidence_type") == "abstract"
+    )
+    supporting_full_text_count = sum(
+        1 for item in evidence
+        if item.get("relation") == "supporting" and item.get("evidence_type") == "full_text"
+    )
+    supporting_abstract_only = (
+        supporting_count > 0
+        and supporting_abstract_count > 0
+        and supporting_full_text_count == 0
+    )
     confidence_values = [float(item["confidence"]) for item in evidence if item.get("confidence") is not None]
     average_confidence = round(sum(confidence_values) / len(confidence_values), 2) if confidence_values else 0.0
     min_confidence = min(confidence_values) if confidence_values else 0.0
@@ -2529,8 +2542,8 @@ def claim_critic_response(user_id: int, claim_id: int, conn=None) -> Dict[str, A
         issues.append("لا توجد أدلة supporting مرتبطة بهذا الادعاء.")
     if contradicting_count > 0:
         issues.append("يوجد دليل متعارض مع هذا الادعاء.")
-    if abstract_count and not full_text_count:
-        issues.append("الأدلة المتاحة تعتمد على abstract فقط.")
+    if supporting_abstract_only:
+        issues.append("الأدلة الداعمة المتاحة تعتمد على الملخصات فقط؛ لم يُسجل نص كامل ضمن الأدلة الداعمة.")
     if len(evidence) == 1:
         issues.append("الادعاء يعتمد على دليل واحد فقط.")
     if not confidence_values:
@@ -2568,7 +2581,7 @@ def claim_critic_response(user_id: int, claim_id: int, conn=None) -> Dict[str, A
         status = "unsupported"
     elif supporting_count == 0:
         status = "uncertain"
-    elif abstract_count and not full_text_count:
+    elif supporting_abstract_only:
         status = "abstract_only"
     else:
         status = "supporting_evidence_present"
@@ -2581,6 +2594,8 @@ def claim_critic_response(user_id: int, claim_id: int, conn=None) -> Dict[str, A
         "uncertain_count": uncertain_count,
         "abstract_count": abstract_count,
         "full_text_count": full_text_count,
+        "supporting_abstract_count": supporting_abstract_count,
+        "supporting_full_text_count": supporting_full_text_count,
         "confidence_summary": {
             "average_confidence": average_confidence,
             "min_confidence": min_confidence,

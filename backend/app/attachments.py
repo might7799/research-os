@@ -98,6 +98,7 @@ EXTRACTION_CHUNK_CHARS = 4_500
 
 
 def _extract_text(mime_type: str, data: bytes) -> dict:
+    page_spans = []
     if mime_type == "text/plain":
         extracted = data.decode("utf-8-sig")
         method = "utf8"
@@ -126,10 +127,17 @@ def _extract_text(mime_type: str, data: bytes) -> dict:
             if len(reader.pages) > MAX_PDF_PAGES:
                 raise HTTPException(status_code=413, detail="PDF exceeds the 100-page extraction limit")
             page_text = []
+            cursor = 0
             for page_number, page in enumerate(reader.pages, start=1):
                 text = (page.extract_text() or "").strip()
                 if text:
-                    page_text.append(f"[صفحة {page_number}]\n{text}")
+                    separator = "\n\n" if page_text else ""
+                    marker = f"[صفحة {page_number}]\n"
+                    start = cursor + len(separator) + len(marker)
+                    end = start + len(text)
+                    page_text.append(marker + text)
+                    page_spans.append({"page": page_number, "start": start, "end": end})
+                    cursor = end
             extracted = "\n\n".join(page_text)
         except HTTPException:
             raise
@@ -144,13 +152,25 @@ def _extract_text(mime_type: str, data: bytes) -> dict:
         raise HTTPException(status_code=422, detail="No selectable text was found; scanned PDFs and image OCR are not supported")
     if len(extracted) > MAX_EXTRACTED_CHARS:
         extracted = extracted[:MAX_EXTRACTED_CHARS]
+        page_spans = [
+            {**span, "end": min(span["end"], MAX_EXTRACTED_CHARS)}
+            for span in page_spans if span["start"] < MAX_EXTRACTED_CHARS
+        ]
         truncated = True
     else:
         truncated = False
-    return {"text": extracted, "method": method, "characters": len(extracted), "truncated": truncated}
+    return {"text": extracted, "method": method, "characters": len(extracted), "truncated": truncated, "page_spans": page_spans}
 
 
-def ensure_sqlite_attachment_schema() -> None:
+def _page_for_offset(page_spans: list[dict], offset: int) -> int | None:
+    """Map a text offset to the PDF page whose extracted content contains it."""
+    for span in page_spans:
+        if span["start"] <= offset < span["end"]:
+            return int(span["page"])
+    return None
+
+
+def ensure_sqlite_attachment_schema() -> None
     with get_connection() as conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS attachments (
@@ -380,10 +400,7 @@ def create_attachments_router(get_current_user):
 
         page = None
         if attachment["mime_type"] == "application/pdf" and result["status"] == "exact_match" and result["exact_offsets"]:
-            offset = result["exact_offsets"][0]
-            markers = list(re.finditer(r"\[صفحة (\d+)\]", extracted["text"][:offset]))
-            if markers:
-                page = int(markers[-1].group(1))
+            page = _page_for_offset(extracted.get("page_spans", []), result["exact_offsets"][0])
 
         with get_connection() as conn:
             audit_id = insert_and_get_id(

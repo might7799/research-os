@@ -47,14 +47,23 @@ const [allPath, productionPath] = process.argv.slice(2);
 if (!allPath || !productionPath) {
   throw new Error('Usage: node summarize_npm_audit.mjs <all-report.json> <production-report.json>');
 }
+const allReport = load(allPath);
+const productionReport = load(productionPath);
 const summary = [
   '# Frontend npm audit report',
   '',
-  render('All dependencies (runtime + development)', load(allPath)),
-  render('Production dependencies only', load(productionPath)),
-  'This report is diagnostic. A successful audit command does not establish that application code is secure.',
+  render('All dependencies (runtime + development)', allReport),
+  render('Production dependencies only', productionReport),
+  'Gate: any production vulnerability, or any high/critical vulnerability in the full dependency tree, fails this job.',
+  'This report does not establish that application code is secure.',
 ].join('\\n');
 console.log(summary);
 if (process.env.GITHUB_STEP_SUMMARY) {
   fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + '\\n');
+}
+const allCounts = allReport.metadata.vulnerabilities;
+const productionCounts = productionReport.metadata.vulnerabilities;
+if ((productionCounts.total || 0) > 0 || (allCounts.high || 0) > 0 || (allCounts.critical || 0) > 0) {
+  console.error('Dependency audit gate failed: production vulnerabilities or high/critical advisories remain.');
+  process.exitCode = 1;
 }

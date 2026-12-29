@@ -173,16 +173,34 @@ export default function CollaborationRoom({ token }) {
     if (!objective || !selectedTaskId || handoffing) return;
     setHandoffing(true); setError('');
     try {
-      // Reuse the same key when the same request is retried after a timeout.
-      // A changed objective receives a fresh key and is treated as a new handoff.
-      if (!handoffRequestRef.current || handoffRequestRef.current.objective !== objective) {
-        handoffRequestRef.current = { objective, key: makeIdempotencyKey() };
+      // Persist the pending idempotency key for this parent task so a page
+      // reload after an ambiguous network failure cannot create a duplicate child.
+      const storageKey = `research-os:collaboration-handoff:${selectedTaskId}`;
+      let pending = null;
+      try {
+        pending = JSON.parse(window.sessionStorage.getItem(storageKey) || 'null');
+      } catch {
+        pending = null;
       }
+      if (!pending || pending.objective !== objective || !pending.key) {
+        pending = { objective, key: makeIdempotencyKey() };
+        try {
+          window.sessionStorage.setItem(storageKey, JSON.stringify(pending));
+        } catch {
+          // Backend idempotency still protects retries within this mounted session.
+        }
+      }
+      handoffRequestRef.current = pending;
       const result = await apiRequest(`/agent-tasks/${encodeURIComponent(selectedTaskId)}/handoff`, token, {
         method: 'POST',
-        body: JSON.stringify({ objective, idempotency_key: handoffRequestRef.current.key }),
+        body: JSON.stringify({ objective, idempotency_key: pending.key }),
       });
       handoffRequestRef.current = null;
+      try {
+        window.sessionStorage.removeItem(storageKey);
+      } catch {
+        // The completed handoff is still recorded by the backend.
+      }
       setFollowupObjective('');
       await loadTasks(result.task.id);
       setSelectedTaskId(result.task.id);

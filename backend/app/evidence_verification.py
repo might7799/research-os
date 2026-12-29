@@ -343,6 +343,7 @@ def evaluate_evidence_traceability(
         "checks": {
             "metadata_receipt_valid": metadata_receipt_valid,
             "quotation_receipt_valid": quotation_receipt_valid,
+            "review_receipt_valid": review_receipt_valid,
             "metadata_consistent": metadata_consistent,
             "source_authenticated": False,
             "quotation_matches": quote_matches,

@@ -58,3 +58,28 @@ def test_missing_inputs_are_never_marked_verified(excerpt, source, reason):
 
     assert result["status"] == "not_verifiable"
     assert result["reason"] == reason
+
+
+def test_overlapping_exact_matches_are_counted_without_unbounded_offset_storage():
+    result = verify_excerpt_against_source("aa", "aaaa")
+
+    assert result["status"] == "exact_match_multiple"
+    assert result["occurrence_count"] == 3
+    assert result["exact_offsets"] == [0, 1]
+    assert result["exact_offsets_truncated"] is True
+
+
+def test_overlapping_normalized_matches_are_not_missed_by_non_overlapping_count():
+    result = verify_excerpt_against_source("A B A", "A  B  A  B  A")
+
+    assert result["status"] == "normalized_match_multiple"
+    assert result["occurrence_count"] == 2
+    assert result["exact_offsets"] == []
+
+
+def test_oversized_source_is_not_scanned_or_marked_verified():
+    result = verify_excerpt_against_source("needle", "x" * 1_000_001)
+
+    assert result["status"] == "not_verifiable"
+    assert result["reason"] == "source_or_excerpt_too_large"
+    assert result["occurrence_count"] == 0

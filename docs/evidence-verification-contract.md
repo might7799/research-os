@@ -2,39 +2,51 @@
 
 ## Purpose
 
-Research OS must keep three questions separate:
+Research OS separates three questions:
 
-1. **Bibliographic consistency:** do the claimed metadata fields agree with a separately supplied reference record?
-2. **Quotation occurrence:** does the excerpt occur in extracted text from a traceable source file?
-3. **Claim relevance:** has a reviewer explicitly assessed whether the passage supports, partially supports, contradicts, is neutral to, or falls outside the claim?
+1. **Bibliographic consistency:** do caller-supplied metadata fields agree with a separately supplied reference record?
+2. **Quotation occurrence:** does an excerpt occur in text supplied to the local quotation verifier?
+3. **Claim relevance:** has a reviewer recorded an assessment of the passage's relationship to the claim?
 
 Passing one check never implies that another check passed.
 
 ## Current implementation boundary
 
-The deterministic helpers in backend/app/evidence_verification.py compare DOI, title, publication year, and first-author metadata; validate explicit relevance-review records; and combine independent check results.
+The deterministic helpers in `backend/app/evidence_verification.py` compare DOI, title, publication year, and first-author metadata; validate typed relevance records; and combine independent check results.
 
-The metadata comparison is deliberately named **metadata consistency**, not source authentication. Its reference record is caller-supplied and its provenance is not authenticated by this module. No network retrieval, provider API, DOI resolution, or publisher-site request is performed. A future provider adapter must be separately reviewed and tested before its response can be treated as a trusted reference.
+The metadata result means **internal consistency of caller-supplied inputs only**. The reference record's provenance is not authenticated. A `metadata_consistent` result is not source identity verification, publication authentication, or evidence that the publication exists.
 
-Quotation matching remains separate in backend/app/quote_verification.py. It verifies occurrence in supplied extracted text, not publication authenticity, context, or scientific support.
+Quotation matching in `backend/app/quote_verification.py` verifies text occurrence only. It does not authenticate the source, prove that the supplied text came from the publication, verify contextual fidelity, or establish scientific support.
 
-The relevance helper records a human review or an explicitly labelled automated suggestion. It does not infer semantic relevance from the excerpt. An automated suggestion is not an independent scientific judgment.
+## Trust contracts
+
+- Reviewer identity is represented by the `ReviewerIdentity` enum, not a free-form string.
+- `unauthenticated_caller_claim` records only what the caller claims. It is never treated as a verified human review.
+- `authenticated_session_record` is reserved and deliberately unavailable in this offline-only scope. Attempts to construct it through the local helper are rejected. A future authenticated service must issue it from a verified session and append-only audit record; caller-supplied session IDs are not accepted.
+- Legacy `reviewer_kind="human"` is explicitly rejected.
+- Metadata and quotation results carry process-local HMAC verification receipts. The evaluator rejects missing, forged, modified, or cross-process receipts. These receipts protect the integrity of local function outputs; they are not user signatures, persistent audit records, or source authentication.
+- Receipts are process-local and intentionally do not survive restarts or cross worker processes. No API or database integration is implemented in this PR.
 
 ## Status semantics
 
-- metadata_consistent: DOI, normalized title, year, and first author agree; source authenticity remains unverified.
-- partial_metadata_match: at least two comparable fields agree, but required identity fields are missing.
-- metadata_mismatch: one or more comparable fields conflict.
-- not_verifiable: insufficient comparable metadata.
-- traceability_checks_passed_not_authentication: metadata is consistent, one exact quotation occurrence has a source-text offset, and a human relevance review exists. This is not source authentication or a scientific-validity/truth verdict.
-- traceability_incomplete: at least one of those gates did not pass.
+- `metadata_consistent`: DOI, normalized title, year, and first author agree across the supplied inputs; nothing more.
+- `partial_metadata_match`: at least two comparable fields agree, but required fields are missing.
+- `metadata_mismatch`: one or more comparable fields conflict.
+- `not_verifiable`: insufficient comparable metadata.
+- `requires_authenticated_reviewer`: a relevance assessment exists, but no authenticated session record is available.
+- `verification_receipt_invalid`: a metadata or quotation result was not issued by the approved local verifier or was modified after issuance.
+- `traceability_checks_passed_not_authentication`: reserved for the case where metadata is internally consistent, one exact quotation occurrence has an original-text offset, and an authenticated reviewer record exists. The current PR cannot produce the authenticated reviewer record, so this status is not currently reachable through the public helper.
+- `traceability_incomplete`: one or more local traceability checks did not pass and no reviewer-authentication requirement takes precedence.
+
+No status from this module means source authentication, contextual correctness, scientific validity, or claim truth.
 
 ## Non-negotiable invariants
 
 - Never infer source authenticity from caller-supplied metadata.
 - Never infer quotation presence from the excerpt itself.
 - A normalized match without original-text offsets cannot pass the exact-location gate.
-- An automated relevance suggestion is not counted as a human review.
+- An unauthenticated caller claim is not a human review.
+- An automated relevance suggestion is not an independent scientific judgment.
 - Never infer claim relevance from text matching.
 - Never convert a supporting relation into a truth verdict.
 - Preserve contradictory and out-of-scope review outcomes.
@@ -42,8 +54,8 @@ The relevance helper records a human review or an explicitly labelled automated 
 
 ## Validation scope
 
-The tests use synthetic, clearly local metadata fixtures and controlled quote-result records. They validate comparison and gate semantics only. They do not demonstrate live DOI resolution, publisher verification, original-publication retrieval, or scientific validity.
+Tests use synthetic metadata and source-text fixtures. They validate deterministic comparison, receipt integrity, and trust-boundary semantics only. They do not demonstrate live DOI resolution, publisher verification, original-publication retrieval, authenticated user sessions, or scientific validity.
 
 ## Deferred work
 
-A trusted source-provider adapter and its integration tests are deferred while Issue #42 prohibits automatic source fetching and production changes. Any later adapter must enforce provider allowlists, safe URL handling, bounded response sizes/timeouts, SSRF protections, provenance capture, and explicit unavailable/ambiguous outcomes before it can be enabled.
+A trusted source-provider adapter and authenticated reviewer session/audit integration are deferred. This PR performs no network retrieval, provider API calls, database changes, or application API wiring. Any future provider adapter must enforce provider allowlists, safe URL handling, bounded response sizes/timeouts, SSRF protections, provenance capture, and explicit unavailable/ambiguous outcomes before it can be enabled.

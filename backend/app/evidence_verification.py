@@ -1,24 +1,24 @@
 """Conservative, deterministic gates for source-to-claim traceability.
 
-This module compares metadata supplied by a caller; it does not retrieve records,
-authenticate a provider response, or establish that a publication is genuine.
-Quotation matching must be performed separately against traceable source text.
-Claim relevance is an explicit reviewer assessment, never inferred here.
+All results are local computation over caller-supplied inputs. Signed verification
+receipts prevent accidental or forged result-dictionary injection inside this
+process; they do not authenticate a publication, a provider, or a user.
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
+import os
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
-from typing import Any
+from enum import Enum
+from typing import Any, NotRequired, TypedDict
 
-_DOI_PATTERN = re.compile(r"^10\.\d{4,9}/\S+$")
-_QUOTE_MATCH_STATUSES = {
-    "exact_match",
-    "exact_match_multiple",
-    "normalized_match",
-    "normalized_match_multiple",
-}
+from app.quote_verification import verify_excerpt_against_source
+
+_DOI_PATTERN = re.compile(r"^10\\.\\d{4,9}/\\S+$")
 _RELATIONS = {
     "supports",
     "partially_supports",
@@ -27,6 +27,56 @@ _RELATIONS = {
     "out_of_scope",
     "unassessed",
 }
+_QUOTE_MATCH_STATUSES = {
+    "exact_match",
+    "exact_match_multiple",
+    "normalized_match",
+    "normalized_match_multiple",
+}
+# Process-local secret: receipts cannot be manufactured by constructing a plain
+# dict or copied from another process. This is intentionally not a persistent
+# signature and must never be treated as an audit log or user authentication.
+_RECEIPT_KEY = os.urandom(32)
+
+
+class ReviewerIdentity(str, Enum):
+    UNAUTHENTICATED_CALLER_CLAIM = "unauthenticated_caller_claim"
+    AUTHENTICATED_SESSION_RECORD = "authenticated_session_record"
+    AUTOMATED_SUGGESTION = "automated_suggestion"
+
+
+class MetadataVerificationResult(TypedDict):
+    status: str
+    matched_fields: list[str]
+    mismatched_fields: list[str]
+    missing_fields: list[str]
+    identity_verified: bool
+    source_authenticated: bool
+    provenance_status: str
+    comparison_scope: NotRequired[str]
+    verification_token: str
+
+
+class QuotationVerificationResult(TypedDict):
+    status: str
+    method: str
+    reason: str | None
+    occurrence_count: int
+    exact_offsets: list[int]
+    source_sha256: str | None
+    excerpt_sha256: str | None
+    verification_token: str
+
+
+class RelevanceAssessment(TypedDict):
+    status: str
+    relation: str
+    rationale: str | None
+    reviewer_identity: str
+    reviewer_session_id: str | None
+    scientific_validity: str
+    claim_truth: str
+    automatic_relation_inference: bool
 
 
 def _clean_text(value: Any) -> str:
@@ -73,17 +123,37 @@ def _first_author(value: Any) -> str:
     return _clean_text(first)
 
 
+def _canonical_payload(kind: str, payload: Mapping[str, Any]) -> bytes:
+    return json.dumps(
+        {"kind": kind, "payload": dict(payload)},
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode("utf-8")
+
+
+def _issue_receipt(kind: str, payload: dict[str, Any]) -> str:
+    return hmac.new(_RECEIPT_KEY, _canonical_payload(kind, payload), hashlib.sha256).hexdigest()
+
+
+def _has_valid_receipt(kind: str, result: Any) -> bool:
+    if not isinstance(result, Mapping):
+        return False
+    token = result.get("verification_token")
+    if not isinstance(token, str):
+        return False
+    payload = {key: value for key, value in result.items() if key != "verification_token"}
+    expected = _issue_receipt(kind, payload)
+    return hmac.compare_digest(token, expected)
+
+
 def verify_source_metadata(
     claimed: Mapping[str, Any] | None,
     reference: Mapping[str, Any] | None,
-) -> dict[str, Any]:
-    """Compare bibliographic fields while refusing to claim source authentication.
-
-    The reference is caller-supplied data. Its provenance is not authenticated by
-    this function, even when all compared fields match.
-    """
+) -> MetadataVerificationResult:
+    """Compare caller-supplied bibliographic fields; never authenticate a source."""
     if not isinstance(claimed, Mapping) or not isinstance(reference, Mapping):
-        return {
+        payload: dict[str, Any] = {
             "status": "not_verifiable",
             "matched_fields": [],
             "mismatched_fields": [],
@@ -92,58 +162,78 @@ def verify_source_metadata(
             "source_authenticated": False,
             "provenance_status": "caller_supplied_unverified",
         }
-
-    matched: list[str] = []
-    mismatched: list[str] = []
-    missing: list[str] = []
-
-    claimed_doi = normalize_doi(claimed.get("doi"))
-    reference_doi = normalize_doi(reference.get("doi"))
-    if claimed_doi and reference_doi:
-        (matched if claimed_doi == reference_doi else mismatched).append("doi")
     else:
-        missing.append("doi")
+        matched: list[str] = []
+        mismatched: list[str] = []
+        missing: list[str] = []
 
-    claimed_title = _normalize_title(claimed.get("title"))
-    reference_title = _normalize_title(reference.get("title"))
-    if claimed_title and reference_title:
-        (matched if claimed_title == reference_title else mismatched).append("title")
-    else:
-        missing.append("title")
+        claimed_doi = normalize_doi(claimed.get("doi"))
+        reference_doi = normalize_doi(reference.get("doi"))
+        if claimed_doi and reference_doi:
+            (matched if claimed_doi == reference_doi else mismatched).append("doi")
+        else:
+            missing.append("doi")
 
-    claimed_year = str(claimed.get("year") or "").strip()
-    reference_year = str(reference.get("year") or "").strip()
-    if claimed_year.isdigit() and reference_year.isdigit():
-        (matched if claimed_year == reference_year else mismatched).append("year")
-    else:
-        missing.append("year")
+        claimed_title = _normalize_title(claimed.get("title"))
+        reference_title = _normalize_title(reference.get("title"))
+        if claimed_title and reference_title:
+            (matched if claimed_title == reference_title else mismatched).append("title")
+        else:
+            missing.append("title")
 
-    claimed_author = _first_author(claimed.get("authors"))
-    reference_author = _first_author(reference.get("authors"))
-    if claimed_author and reference_author:
-        (matched if claimed_author == reference_author else mismatched).append("first_author")
-    else:
-        missing.append("first_author")
+        claimed_year = str(claimed.get("year") or "").strip()
+        reference_year = str(reference.get("year") or "").strip()
+        if claimed_year.isdigit() and reference_year.isdigit():
+            (matched if claimed_year == reference_year else mismatched).append("year")
+        else:
+            missing.append("year")
 
-    if mismatched:
-        status = "metadata_mismatch"
-    elif len(matched) == 4:
-        status = "metadata_consistent"
-    elif len(matched) >= 2:
-        status = "partial_metadata_match"
-    else:
-        status = "not_verifiable"
+        claimed_author = _first_author(claimed.get("authors"))
+        reference_author = _first_author(reference.get("authors"))
+        if claimed_author and reference_author:
+            (matched if claimed_author == reference_author else mismatched).append("first_author")
+        else:
+            missing.append("first_author")
 
-    return {
-        "status": status,
-        "matched_fields": matched,
-        "mismatched_fields": mismatched,
-        "missing_fields": missing,
-        "identity_verified": False,
-        "source_authenticated": False,
-        "provenance_status": "caller_supplied_unverified",
-        "comparison_scope": "doi_title_year_first_author",
+        if mismatched:
+            status = "metadata_mismatch"
+        elif len(matched) == 4:
+            status = "metadata_consistent"
+        elif len(matched) >= 2:
+            status = "partial_metadata_match"
+        else:
+            status = "not_verifiable"
+
+        payload = {
+            "status": status,
+            "matched_fields": matched,
+            "mismatched_fields": mismatched,
+            "missing_fields": missing,
+            "identity_verified": False,
+            "source_authenticated": False,
+            "provenance_status": "caller_supplied_unverified",
+            "comparison_scope": "doi_title_year_first_author",
+        }
+
+    return {**payload, "verification_token": _issue_receipt("metadata", payload)}
+
+
+def verify_quotation(
+    excerpt: str | None,
+    source_text: str | None,
+) -> QuotationVerificationResult:
+    """Verify excerpt occurrence against supplied text and issue a process receipt."""
+    raw = verify_excerpt_against_source(excerpt, source_text)
+    payload = {
+        "status": raw["status"],
+        "method": raw["method"],
+        "reason": raw["reason"],
+        "occurrence_count": raw["occurrence_count"],
+        "exact_offsets": list(raw["exact_offsets"]),
+        "source_sha256": raw["source_sha256"],
+        "excerpt_sha256": raw["excerpt_sha256"],
     }
+    return {**payload, "verification_token": _issue_receipt("quotation", payload)}
 
 
 def record_relevance_assessment(
@@ -151,17 +241,32 @@ def record_relevance_assessment(
     excerpt: str,
     relation: str,
     rationale: str | None,
-    reviewer_kind: str = "human",
-) -> dict[str, Any]:
-    """Validate an explicit assessment; do not infer relevance from text."""
+    reviewer_identity: ReviewerIdentity = ReviewerIdentity.UNAUTHENTICATED_CALLER_CLAIM,
+    *,
+    reviewer_session_id: str | None = None,
+    reviewer_kind: str | None = None,
+) -> RelevanceAssessment:
+    """Record a review claim without authenticating the reviewer.
+
+    Authenticated session records are reserved for a future authenticated service
+    boundary and are deliberately rejected by this offline-only implementation.
+    """
     if not isinstance(claim, str) or not claim.strip():
         raise ValueError("claim_required")
     if not isinstance(excerpt, str) or not excerpt.strip():
         raise ValueError("excerpt_required")
     if relation not in _RELATIONS:
         raise ValueError("unsupported_relation")
-    if reviewer_kind not in {"human", "automated_suggestion"}:
-        raise ValueError("unsupported_reviewer_kind")
+    if reviewer_kind is not None:
+        if reviewer_kind == "human":
+            raise ValueError("unauthenticated_human_reviewer_claim")
+        raise ValueError("reviewer_kind_string_not_supported")
+    if not isinstance(reviewer_identity, ReviewerIdentity):
+        raise ValueError("reviewer_identity_must_be_typed")
+    if reviewer_identity is ReviewerIdentity.AUTHENTICATED_SESSION_RECORD:
+        raise ValueError("authenticated_session_record_reserved")
+    if reviewer_session_id is not None:
+        raise ValueError("reviewer_session_id_cannot_be_caller_supplied")
     if relation != "unassessed" and (not isinstance(rationale, str) or not rationale.strip()):
         raise ValueError("rationale_required")
 
@@ -169,7 +274,8 @@ def record_relevance_assessment(
         "status": "not_assessed" if relation == "unassessed" else "review_recorded",
         "relation": relation,
         "rationale": rationale.strip() if isinstance(rationale, str) and rationale.strip() else None,
-        "reviewer_kind": reviewer_kind,
+        "reviewer_identity": reviewer_identity.value,
+        "reviewer_session_id": None,
         "scientific_validity": "not_determined",
         "claim_truth": "not_determined",
         "automatic_relation_inference": False,
@@ -177,26 +283,52 @@ def record_relevance_assessment(
 
 
 def evaluate_evidence_traceability(
-    metadata_result: Mapping[str, Any] | None,
-    quotation_result: Mapping[str, Any] | None,
-    relevance_result: Mapping[str, Any] | None,
+    metadata_result: MetadataVerificationResult | Mapping[str, Any] | None,
+    quotation_result: QuotationVerificationResult | Mapping[str, Any] | None,
+    relevance_result: RelevanceAssessment | Mapping[str, Any] | None,
 ) -> dict[str, Any]:
-    """Combine independent gates without collapsing them into a truth verdict."""
-    metadata_status = (metadata_result or {}).get("status", "not_verifiable")
-    quote_status = (quotation_result or {}).get("status", "not_verifiable")
-    quote_count = (quotation_result or {}).get("occurrence_count", 0)
-    quote_offsets = (quotation_result or {}).get("exact_offsets", [])
+    """Combine genuine in-process receipts without treating caller claims as trust."""
+    metadata_receipt_valid = _has_valid_receipt("metadata", metadata_result)
+    quotation_receipt_valid = _has_valid_receipt("quotation", quotation_result)
+
+    if not metadata_receipt_valid or not quotation_receipt_valid:
+        return {
+            "traceability_status": "verification_receipt_invalid",
+            "checks": {
+                "metadata_receipt_valid": metadata_receipt_valid,
+                "quotation_receipt_valid": quotation_receipt_valid,
+                "source_authenticated": False,
+            },
+            "scientific_validity": "not_determined",
+            "claim_truth": "not_determined",
+            "limitations": [
+                "Only unmodified results issued by the approved local verification functions are accepted.",
+                "Receipt validity does not authenticate a source or establish scientific validity.",
+            ],
+        }
+
+    metadata_status = metadata_result["status"]
+    quote_status = quotation_result["status"]
+    quote_count = quotation_result["occurrence_count"]
+    quote_offsets = quotation_result["exact_offsets"]
     relation = (relevance_result or {}).get("relation", "unassessed")
-    reviewer_kind = (relevance_result or {}).get("reviewer_kind", "unknown")
+    reviewer_identity = (relevance_result or {}).get("reviewer_identity")
 
     metadata_consistent = metadata_status == "metadata_consistent"
     quote_matches = quote_status in _QUOTE_MATCH_STATUSES
     unique_quote_occurrence = quote_matches and quote_count == 1
     exact_quote_location = quote_status == "exact_match" and unique_quote_occurrence and bool(quote_offsets)
     relevance_recorded = relation in _RELATIONS - {"unassessed"}
-    relevance_reviewed = relevance_recorded and reviewer_kind == "human"
+    authenticated_human_review = (
+        relevance_recorded
+        and reviewer_identity == ReviewerIdentity.AUTHENTICATED_SESSION_RECORD.value
+        and isinstance((relevance_result or {}).get("reviewer_session_id"), str)
+        and bool((relevance_result or {}).get("reviewer_session_id"))
+    )
 
-    if metadata_consistent and exact_quote_location and relevance_reviewed:
+    if relevance_recorded and not authenticated_human_review:
+        traceability_status = "requires_authenticated_reviewer"
+    elif metadata_consistent and exact_quote_location and authenticated_human_review:
         traceability_status = "traceability_checks_passed_not_authentication"
     else:
         traceability_status = "traceability_incomplete"
@@ -204,6 +336,8 @@ def evaluate_evidence_traceability(
     return {
         "traceability_status": traceability_status,
         "checks": {
+            "metadata_receipt_valid": metadata_receipt_valid,
+            "quotation_receipt_valid": quotation_receipt_valid,
             "metadata_consistent": metadata_consistent,
             "source_authenticated": False,
             "quotation_matches": quote_matches,
@@ -211,19 +345,20 @@ def evaluate_evidence_traceability(
             "quotation_location_unique": exact_quote_location,
             "exact_offsets_available": bool(quote_offsets),
             "relevance_recorded": relevance_recorded,
-            "relevance_reviewed_by_human": relevance_reviewed,
+            "relevance_reviewed_by_authenticated_session": authenticated_human_review,
         },
         "source_metadata_status": metadata_status,
         "quotation_status": quote_status,
         "recorded_relation": relation if relevance_recorded else None,
-        "reviewed_relation": relation if relevance_reviewed else None,
-        "reviewer_kind": reviewer_kind,
+        "reviewed_relation": relation if authenticated_human_review else None,
+        "reviewer_identity": reviewer_identity,
         "scientific_validity": "not_determined",
         "claim_truth": "not_determined",
         "limitations": [
-            "Metadata comparison does not authenticate the source or the provenance of the reference record.",
-            "Quotation matching establishes text occurrence only, not contextual fidelity.",
-            "A relevance label is a recorded review judgment, not proof of scientific validity.",
-            "No claim truth or evidence relation is inferred or changed automatically.",
+            "Metadata comparison establishes internal consistency of caller-supplied fields only.",
+            "Quotation matching establishes text occurrence only, not source authenticity or contextual fidelity.",
+            "A caller-supplied reviewer claim is unauthenticated and cannot satisfy human review.",
+            "Authenticated session records are reserved and are not enabled in this offline implementation.",
+            "No claim truth or scientific validity is inferred.",
         ],
     }

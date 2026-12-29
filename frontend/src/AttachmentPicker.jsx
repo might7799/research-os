@@ -224,7 +224,7 @@ export default function AttachmentPicker({ token, scopeType = 'general', scopeId
                       not_verifiable: 'تعذر التحقق من النص المتاح',
                     })[verificationResults[item.id].verification.status] || verificationResults[item.id].verification.status
                   }</strong>
-                  <small>هذه النتيجة تفحص وجود النص فقط، ولا تثبت أصالة المصدر أو صحة الاستنتاج. النتيجة غير محفوظة كسجل تدقيق دائم.</small>
+                  <small>هذه النتيجة تفحص وجود النص فقط، ولا تثبت أصالة المصدر أو صحة الاستنتاج. حُفظ سجل الفحص رقم {verificationResults[item.id].verification_id} بتاريخ {verificationResults[item.id].verified_at}.</small>
                   {verificationResults[item.id].page != null && <small>صفحة مستخرجة: {verificationResults[item.id].page} (موضع مشتق من علامات استخراج PDF).</small>}
                 </div>
               )}

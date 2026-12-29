@@ -1,0 +1,62 @@
+import os
+import subprocess
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = REPO_ROOT / "scripts" / "backup_postgres.sh"
+
+
+def run_backup_validation(tmp_path, verify_url):
+    docker = tmp_path / "docker"
+    docker.write_text("#!/bin/sh\nprintf invoked > \"$DOCKER_MARKER\"\nexit 23\n")
+    docker.chmod(0o755)
+    marker = tmp_path / "docker-invoked"
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "DOCKER_MARKER": str(marker),
+        "DATABASE_URL": "postgresql://source:secret@db.example:5432/research",
+        "VERIFY_DATABASE_URL": verify_url,
+        "BACKUP_PASSPHRASE": "test-only-passphrase",
+        "OUTPUT_FILE": str(tmp_path / "backup.dump.gpg"),
+    }
+    return subprocess.run(
+        ["bash", str(SCRIPT)],
+        cwd=REPO_ROOT,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=False,
+    ), marker
+
+
+def test_backup_refuses_remote_restore_destination_before_docker(tmp_path):
+    result, marker = run_backup_validation(
+        tmp_path, "postgresql://user:pass@remote.example:5432/restore_verify"
+    )
+
+    assert result.returncode != 0
+    assert "host must be loopback" in result.stderr
+    assert not marker.exists()
+
+
+def test_backup_refuses_arbitrary_local_database_before_docker(tmp_path):
+    result, marker = run_backup_validation(
+        tmp_path, "postgresql://user:pass@127.0.0.1:5432/production"
+    )
+
+    assert result.returncode != 0
+    assert "not on the disposable allowlist" in result.stderr
+    assert not marker.exists()
+
+
+def test_backup_allows_only_named_local_disposable_restore_target(tmp_path):
+    result, marker = run_backup_validation(
+        tmp_path, "postgresql://user:pass@127.0.0.1:5432/restore_verify"
+    )
+
+    # The fake Docker executable exits deliberately after proving validation
+    # accepted the allowlisted destination and reached the restore stage.
+    assert result.returncode == 23
+    assert marker.read_text() == "invoked"

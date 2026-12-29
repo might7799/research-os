@@ -71,3 +71,8 @@ A trusted source-provider adapter, multi-user reviewer roles, and persistent cry
 ## PDF page attribution
 
 For PDF attachments, page attribution is derived from extraction-time character spans for each actual PDF page. The verifier maps the unique literal-match offset into those spans. It does not parse page-number marker strings from the extracted document body, so source text that happens to contain a string such as [صفحة 99] cannot spoof the audit page. Page attribution is omitted for ambiguous matches, normalized-only matches, and offsets outside the retained text after truncation.
+
+
+## Synthesis provenance
+
+Synthesis traceability carries the latest owner-scoped quotation audit for each evidence record, including its audit ID, attachment ID and digest, extracted-text and excerpt digests, verification method, occurrence count, and verified PDF page when available. It also carries the latest authenticated human relevance review for each claim/evidence pair. These are provenance records only: quotation matching does not authenticate the publication, establish contextual fidelity, or prove claim support; a human relevance review does not determine scientific validity or claim truth and does not automatically change the evidence relation.

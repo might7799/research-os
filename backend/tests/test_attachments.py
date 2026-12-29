@@ -268,6 +268,16 @@ def test_evidence_excerpt_verification_uses_its_owned_source_attachment():
     assert history.json()[0]["verification_status"] == "exact_match"
     assert history.json()[0]["source_attachment_sha256"] == uploaded.json()["sha256"]
     assert payload["external_processing"] is False
+    assert client.delete(
+        f"/api/attachments/{uploaded.json()['id']}",
+        headers=headers,
+    ).status_code == 204
+    retained_history = client.get(
+        f"/api/attachments/{uploaded.json()['id']}/verification-history",
+        headers=headers,
+    )
+    assert retained_history.status_code == 200
+    assert retained_history.json()[0]["id"] == payload["verification_id"]
 
 
 def test_evidence_excerpt_verification_rejects_unrelated_or_other_users_files():

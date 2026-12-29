@@ -9,7 +9,11 @@ function load(path) {
 }
 
 function render(label, report) {
-  const counts = report.metadata?.vulnerabilities || {};
+  const counts = report.metadata?.vulnerabilities;
+  if (!counts || typeof counts.total !== 'number') {
+    const detail = JSON.stringify(report.error || report).slice(0, 2000);
+    throw new Error(`npm audit did not return a valid vulnerability summary for ${label}: ${detail}`);
+  }
   const packages = Object.entries(report.vulnerabilities || {});
   const lines = [
     `## ${label}`,

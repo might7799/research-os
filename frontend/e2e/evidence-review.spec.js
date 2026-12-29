@@ -90,6 +90,7 @@ test('researcher can verify a unique source quote and record an authenticated re
     return json({ detail: `Unhandled test API route: ${method} ${path}` }, 404);
   });
 
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await page.getByPlaceholder('ابحث عن موضوع علمي أو عنوان دراسة...').fill('delayed retention');
   await page.locator('.search-panel button').click();
@@ -120,4 +121,5 @@ test('researcher can verify a unique source quote and record an authenticated re
 
   await page.getByRole('button', { name: 'عرض سجل المراجعات البشرية' }).click();
   await expect(page.locator('.attachment-review-history').getByText('يناقض الادعاء')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

@@ -10,6 +10,7 @@ test('researcher can create a room, persist a message, and safely retry a handof
     delayNextChildRoom: false,
     delayedChildRoomStarted: false,
     releaseDelayedChildRoom: null,
+    handoffChild: null,
   };
 
   const makeRoom = (task) => ({
@@ -112,26 +113,30 @@ test('researcher can create a room, persist a message, and safely retry a handof
       const payload = request.postDataJSON();
       state.handoffBodies.push(payload);
       state.handoffAttempts += 1;
+      if (!state.handoffChild) {
+        state.handoffChild = {
+          id: 'task-child',
+          objective: payload.objective,
+          task_type: 'general_research',
+          status: 'queued',
+          created_at: '2026-12-29T03:02:00Z',
+        };
+        // Model the ambiguous outcome: the server commits the child task and
+        // audit event, but the first response is lost before the client receives it.
+        state.tasks = [state.handoffChild, ...state.tasks];
+        state.feed.push({
+          kind: 'handoff',
+          actor: 'researcher',
+          actor_label: 'الباحث',
+          content: payload.objective,
+          created_at: '2026-12-29T03:02:00Z',
+          metadata: { child_task_id: state.handoffChild.id, handoff_status: 'queued_not_executed' },
+        });
+      }
       if (state.handoffAttempts === 1) {
-        // Simulate a server-side timeout after the client has sent the request.
         return route.abort('failed');
       }
-      const child = {
-        id: 'task-child',
-        objective: payload.objective,
-        task_type: 'general_research',
-        status: 'queued',
-        created_at: '2026-12-29T03:02:00Z',
-      };
-      state.tasks = [child, ...state.tasks];
-      state.feed.push({
-        kind: 'handoff',
-        actor: 'researcher',
-        actor_label: 'الباحث',
-        content: payload.objective,
-        created_at: '2026-12-29T03:02:00Z',
-        metadata: { child_task_id: child.id, handoff_status: 'queued_not_executed' },
-      });
+      const child = state.handoffChild;
       return json({
         parent_task_id: decodeURIComponent(handoffMatch[1]),
         task: child,

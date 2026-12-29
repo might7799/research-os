@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: '.',
-  testMatch: 'evidence-review.spec.js',
+  testMatch: '*.spec.js',
   timeout: 30_000,
   expect: { timeout: 5_000 },
   fullyParallel: false,

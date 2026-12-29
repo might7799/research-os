@@ -292,6 +292,7 @@ def evaluate_evidence_traceability(
     """Combine genuine in-process receipts without treating caller claims as trust."""
     metadata_receipt_valid = _has_valid_receipt("metadata", metadata_result)
     quotation_receipt_valid = _has_valid_receipt("quotation", quotation_result)
+    review_receipt_valid = _has_valid_receipt("review", relevance_result)
 
     if not metadata_receipt_valid or not quotation_receipt_valid:
         return {
@@ -316,7 +317,6 @@ def evaluate_evidence_traceability(
     quote_offsets = quotation_result["exact_offsets"]
     relation = (relevance_result or {}).get("relation", "unassessed")
     reviewer_identity = (relevance_result or {}).get("reviewer_identity")
-    review_receipt_valid = _has_valid_receipt("review", relevance_result)
 
     metadata_consistent = metadata_status == "metadata_consistent"
     quote_matches = quote_status in _QUOTE_MATCH_STATUSES

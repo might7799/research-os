@@ -126,11 +126,11 @@ test('researcher can create a room, persist a message, and safely retry a handof
 
   await page.goto('/');
   await page.getByRole('button', { name: 'غرفة التعاون' }).click();
-  await expect(page.getByRole('heading', { name: 'غرفة التعاون البحثي' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'غرفة التعاون البحثي' }).first()).toBeVisible();
 
   await page.getByPlaceholder('اكتب سؤال البحث أو المهمة الأولى...').fill('اختبار سير غرفة التعاون');
   await page.getByRole('button', { name: 'بدء جلسة بحث' }).click();
-  await expect(page.getByText('اختبار سير غرفة التعاون')).toBeVisible();
+  await expect(page.getByText('اختبار سير غرفة التعاون').first()).toBeVisible();
 
   await page.locator('#collab-message').fill('هذه رسالة اختبار واجهة محفوظة في سجل المهمة.');
   await page.getByRole('button', { name: 'حفظ الرسالة' }).click();
@@ -151,7 +151,7 @@ test('researcher can create a room, persist a message, and safely retry a handof
   await expect.poll(() => state.handoffAttempts).toBe(2);
   expect(state.handoffBodies[1].idempotency_key).toBe(state.handoffBodies[0].idempotency_key);
   await expect(page.getByText('تم إنشاء مهمة متابعة في قائمة الانتظار. لم يُثبت تنفيذ العامل لها بعد.')).toBeVisible();
-  await expect(page.getByText('task-child')).toBeVisible();
+  await expect(page.getByText('task-child').first()).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
   const dimensions = await page.evaluate(() => ({

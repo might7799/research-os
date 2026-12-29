@@ -85,6 +85,7 @@ class SensitiveRouteRateLimitMiddleware:
         (re.compile(r"^/api/agent-tasks$"), 5, 600),
         (re.compile(r"^/api/agent-tasks/[0-9a-fA-F-]+/messages$"), 30, 600),
         (re.compile(r"^/api/agent-tasks/[0-9a-fA-F-]+/handoff$"), 10, 600),
+        (re.compile(r"^/api/agent-tasks/[0-9a-fA-F-]+/external-responses$"), 10, 600),
         # Source text matching is CPU/memory bounded but accepts large payloads.
         (re.compile(r"^/api/evidence/\d+/verify-excerpt$"), 5, 600),
     )

@@ -325,6 +325,85 @@ def record_collaboration_handoff(
     return True
 
 
+
+def append_external_agent_response(
+    user_id: int,
+    task_id: str,
+    provider: str,
+    agent_name: str,
+    model: str | None,
+    role: str,
+    content: str,
+    sources: list[str] | None = None,
+) -> dict | None:
+    """Append a manually imported external-agent response as untrusted audit data.
+
+    This path performs no provider/API call. Provider, agent, model, and source
+    labels are researcher-supplied claims and are deliberately marked unverified.
+    """
+    provider = (provider or "").strip()
+    agent_name = (agent_name or "").strip()
+    model = (model or "").strip() or None
+    role = (role or "").strip()
+    content = (content or "").strip()
+    allowed_roles = {
+        "research",
+        "methodological_review",
+        "adversarial_review",
+        "literature_search",
+        "other",
+    }
+    if not provider or len(provider) > 80:
+        raise AgentTaskError("External provider label must contain 1–80 characters")
+    if not agent_name or len(agent_name) > 120:
+        raise AgentTaskError("External agent name must contain 1–120 characters")
+    if model is not None and len(model) > 120:
+        raise AgentTaskError("External model label cannot exceed 120 characters")
+    if role not in allowed_roles:
+        raise AgentTaskError("Unsupported external agent role")
+    if not content or len(content) > 12000:
+        raise AgentTaskError("External response must contain 1–12000 characters")
+    if sources is None:
+        sources = []
+    if not isinstance(sources, list) or len(sources) > 20:
+        raise AgentTaskError("External response accepts at most 20 source references")
+    cleaned_sources = []
+    for source in sources:
+        if not isinstance(source, str):
+            raise AgentTaskError("Each external source reference must be text")
+        reference = source.strip()
+        if not reference or len(reference) > 2000:
+            raise AgentTaskError("Each external source reference must contain 1–2000 characters")
+        cleaned_sources.append(reference)
+
+    metadata = {
+        "actor": "external_agent",
+        "actor_label": f"{provider} · {agent_name}",
+        "provider": provider,
+        "agent_name": agent_name,
+        "model": model,
+        "role": role,
+        "content": content,
+        "sources": cleaned_sources,
+        "source_origin": "researcher_manual_import",
+        "identity_status": "user_declared_unverified",
+        "content_trust": "untrusted_external_input",
+        "provider_api_called": False,
+    }
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT status FROM agent_tasks WHERE id = ? AND user_id = ?",
+            (task_id, user_id),
+        ).fetchone()
+        if not row:
+            return None
+        _event(
+            conn, task_id, user_id, "external_agent_response",
+            row["status"], row["status"], metadata,
+        )
+    return {"event_type": "external_agent_response", "metadata": metadata, "saved": True}
+
+
 def claim_next_task(worker_id: str, lease_seconds: int = 90,
                     task_types: tuple[str, ...] | None = None) -> dict | None:
     """Atomically claim one task; PostgreSQL uses row locks and SKIP LOCKED."""

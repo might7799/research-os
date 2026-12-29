@@ -414,6 +414,119 @@ def test_collaboration_message_rejects_blank_and_oversized_content():
     ).json()["status"] == "cancelled"
 
 
+def test_external_agent_response_is_manual_unverified_and_tenant_scoped():
+    owner = register_user("external_agent_import_owner")
+    other = register_user("external_agent_import_other")
+    created = client.post(
+        "/api/agent-tasks",
+        headers=owner,
+        json={
+            "agent_id": "research_orchestrator",
+            "task_type": "evidence_assessment",
+            "objective": "راجع أثر التدخل مع وكيل خارجي.",
+            "context": {},
+        },
+    )
+    assert created.status_code == 202
+    task_id = created.json()["id"]
+
+    payload = {
+        "provider": "Gemini",
+        "agent_name": "مراجع خارجي",
+        "model": "model-label-entered-by-researcher",
+        "role": "adversarial_review",
+        "content": "لم أجد في المقتطف ما يثبت التعميم خارج العينة.",
+        "sources": [
+            "https://example.org/research-paper",
+            "DOI: 10.1234/example.2026",
+        ],
+    }
+    unauthenticated = client.post(
+        f"/api/agent-tasks/{task_id}/external-responses",
+        json=payload,
+    )
+    assert unauthenticated.status_code == 403
+
+    imported = client.post(
+        f"/api/agent-tasks/{task_id}/external-responses",
+        headers=owner,
+        json=payload,
+    )
+    assert imported.status_code == 201
+    assert imported.json()["provider_api_called"] is False
+    assert imported.json()["identity_status"] == "user_declared_unverified"
+
+    room = client.get(
+        f"/api/agent-tasks/{task_id}/collaboration",
+        headers=owner,
+    )
+    assert room.status_code == 200
+    response = next(
+        item for item in room.json()["feed"]
+        if item["kind"] == "external_agent_response"
+    )
+    assert response["actor_label"] == "Gemini · مراجع خارجي"
+    assert response["content"] == payload["content"]
+    assert response["metadata"]["sources"] == payload["sources"]
+    assert response["metadata"]["identity_status"] == "user_declared_unverified"
+    assert response["metadata"]["content_trust"] == "untrusted_external_input"
+    assert response["metadata"]["provider_api_called"] is False
+    assert any(
+        item["kind"] == "external_agent"
+        and item["label"] == "Gemini · مراجع خارجي"
+        for item in room.json()["participants"]
+    )
+    assert room.json()["collaboration_limits"]["external_agent_mode"] == "manual_import_only"
+    assert room.json()["collaboration_limits"]["external_agent_content_is_untrusted"] is True
+
+    hidden = client.post(
+        f"/api/agent-tasks/{task_id}/external-responses",
+        headers=other,
+        json=payload,
+    )
+    assert hidden.status_code == 404
+    assert client.post(
+        f"/api/agent-tasks/{task_id}/cancel",
+        headers=owner,
+    ).json()["status"] == "cancelled"
+
+
+def test_external_agent_response_import_rejects_invalid_or_oversized_input():
+    owner = register_user("external_agent_import_limits")
+    created = client.post(
+        "/api/agent-tasks",
+        headers=owner,
+        json={
+            "agent_id": "research_orchestrator",
+            "task_type": "general_research",
+            "objective": "اختبر حدود استيراد الوكيل الخارجي.",
+            "context": {},
+        },
+    )
+    task_id = created.json()["id"]
+    endpoint = f"/api/agent-tasks/{task_id}/external-responses"
+    valid = {
+        "provider": "Claude",
+        "agent_name": "External reviewer",
+        "role": "research",
+        "content": "A bounded test response.",
+    }
+
+    blank = client.post(endpoint, headers=owner, json={**valid, "content": "   "})
+    assert blank.status_code == 422
+    oversized = client.post(endpoint, headers=owner, json={**valid, "content": "x" * 12001})
+    assert oversized.status_code == 422
+    too_many_sources = client.post(
+        endpoint, headers=owner, json={**valid, "sources": [f"source-{i}" for i in range(21)]}
+    )
+    assert too_many_sources.status_code == 422
+    invalid_role = client.post(endpoint, headers=owner, json={**valid, "role": "system_admin"})
+    assert invalid_role.status_code == 422
+    assert client.post(
+        f"/api/agent-tasks/{task_id}/cancel", headers=owner
+    ).json()["status"] == "cancelled"
+
+
 def test_concurrent_task_retries_share_one_idempotent_task_in_postgres():
     with agent_platform.get_connection() as conn:
         if not getattr(conn, "is_postgresql", False):

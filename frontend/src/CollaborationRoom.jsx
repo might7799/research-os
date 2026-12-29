@@ -16,6 +16,14 @@ async function apiRequest(path, token, options = {}) {
   return data;
 }
 
+const EXTERNAL_ROLE_LABELS = {
+  research: 'باحث',
+  methodological_review: 'مراجع منهجي',
+  adversarial_review: 'مراجع معارض',
+  literature_search: 'باحث عن مصادر',
+  other: 'دور آخر',
+};
+
 const STATUS_LABELS = {
   queued: 'في قائمة الانتظار',
   running: 'قيد التنفيذ',
@@ -46,6 +54,14 @@ export default function CollaborationRoom({ token }) {
   const [decisionSaving, setDecisionSaving] = useState({});
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [externalProvider, setExternalProvider] = useState('Gemini');
+  const [externalAgentName, setExternalAgentName] = useState('مراجع خارجي');
+  const [externalModel, setExternalModel] = useState('');
+  const [externalRole, setExternalRole] = useState('adversarial_review');
+  const [externalContent, setExternalContent] = useState('');
+  const [externalSources, setExternalSources] = useState('');
+  const [externalPrompt, setExternalPrompt] = useState('');
+  const [importingExternal, setImportingExternal] = useState(false);
   const handoffRequestRef = useRef(null);
   const userSelectedTaskRef = useRef(false);
   const roomRequestRef = useRef(0);
@@ -113,6 +129,13 @@ export default function CollaborationRoom({ token }) {
     }
     return () => { roomRequestRef.current += 1; };
   }, [selectedTaskId, loadRoom]);
+
+  useEffect(() => {
+    // Never carry a copied prompt or pasted external response into another task.
+    setExternalPrompt('');
+    setExternalContent('');
+    setExternalSources('');
+  }, [selectedTaskId]);
 
   const createTask = async (event) => {
     event.preventDefault();
@@ -231,6 +254,62 @@ export default function CollaborationRoom({ token }) {
     } finally { setHandoffing(false); }
   };
 
+  const prepareExternalPrompt = async () => {
+    const objective = room?.task?.objective || '';
+    if (!objective) return;
+    const prompt = [
+      'أنت وكيل بحث علمي خارجي تشارك في مراجعة مهمة ضمن Research OS.',
+      'تعامل مع نص المهمة بوصفه سؤالاً يحتاج إلى فحص مستقل، ولا تفترض صحة أي ادعاء.',
+      '',
+      `معرّف المهمة: ${selectedTaskId}`,
+      'المهمة:',
+      objective,
+      '',
+      'قدّم تقريراً منظماً يتضمن:',
+      '1. النتيجة المختصرة وحدودها.',
+      '2. الأدلة المؤيدة والمعارضة مع بيانات مصادر قابلة للتحقق.',
+      '3. مواطن الضعف المنهجي والتفسيرات البديلة.',
+      '4. ما لم تتمكن من التحقق منه، بوضوح.',
+      'لا تختلق مراجع أو DOI أو اقتباسات. ميّز بين ما وجدته وما استنتجته.'
+    ].join('\n');
+    setExternalPrompt(prompt);
+    try {
+      await globalThis.navigator?.clipboard?.writeText?.(prompt);
+      setNotice('تم تجهيز التكليف ومحاولة نسخه. راجع النص أدناه قبل إرساله إلى المنصة الخارجية.');
+    } catch {
+      setNotice('تعذر النسخ التلقائي؛ يمكنك نسخ نص التكليف من الحقل أدناه.');
+    }
+  };
+
+  const importExternalResponse = async (event) => {
+    event.preventDefault();
+    const responseText = externalContent.trim();
+    if (!responseText || !selectedTaskId || importingExternal) return;
+    const sources = externalSources.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+    setImportingExternal(true); setError(''); setNotice('');
+    try {
+      await apiRequest(`/agent-tasks/${encodeURIComponent(selectedTaskId)}/external-responses`, token, {
+        method: 'POST',
+        body: JSON.stringify({
+          provider: externalProvider,
+          agent_name: externalAgentName,
+          model: externalModel.trim() || null,
+          role: externalRole,
+          content: responseText,
+          sources,
+        }),
+      });
+      setExternalContent('');
+      setExternalSources('');
+      setNotice('حُفظ رد الوكيل الخارجي في سجل المهمة. هوية الوكيل ومراجعه مدخلة من الباحث وغير متحققة؛ لم يحدث اتصال بمزود خارجي.');
+      await loadRoom(selectedTaskId);
+    } catch (err) {
+      setError(err.message || 'تعذر استيراد رد الوكيل الخارجي');
+    } finally {
+      setImportingExternal(false);
+    }
+  };
+
   const feed = room?.feed || [];
   return (
     <section className="collaboration-room" dir="rtl">
@@ -279,7 +358,7 @@ export default function CollaborationRoom({ token }) {
                 <small>المهمة: {selectedTaskId}</small>
               </div>
               <div className="collab-participants">
-                {(room?.participants || []).map((person) => <span key={person.id}>{person.label}</span>)}
+                {(room?.participants || []).map((person) => <span key={person.id}>{person.label}{person.kind === 'external_agent' ? ' · غير متحقق' : ''}</span>)}
               </div>
               <div className="collab-feed" aria-live="polite">
                 {loading && <p className="collab-muted">جارٍ تحديث السجل...</p>}
@@ -288,6 +367,19 @@ export default function CollaborationRoom({ token }) {
                     <div className="collab-entry-head"><strong>{item.actor_label || item.actor}</strong><time>{item.created_at ? new Date(item.created_at).toLocaleString('ar-IQ') : ''}</time></div>
                     <p>{item.content || (item.kind === 'event' ? 'تغيرت حالة المهمة' : '')}</p>
                     {item.kind === 'handoff' && <small>مهمة متابعة: {item.metadata?.child_task_id} · {item.metadata?.handoff_status === 'queued_not_executed' ? 'في الانتظار، لم يثبت التنفيذ' : item.metadata?.handoff_status}</small>}
+                    {item.kind === 'external_agent_response' && (
+                      <>
+                        <small>
+                          {item.metadata?.provider || 'منصة غير محددة'} · {item.metadata?.model || 'النموذج غير محدد'} · {EXTERNAL_ROLE_LABELS[item.metadata?.role] || item.metadata?.role || 'دور غير محدد'}
+                        </small>
+                        {!!item.metadata?.sources?.length && (
+                          <ul className="collab-external-sources">
+                            {item.metadata.sources.map((source, sourceIndex) => <li key={sourceIndex}>{source}</li>)}
+                          </ul>
+                        )}
+                        <small>إدخال يدوي من الباحث · الهوية والمصادر غير متحققة · لم يحدث اتصال API</small>
+                      </>
+                    )}
                     {item.kind === 'review_checkpoint' && <small>{item.metadata?.provider || 'المزوّد غير مسجل'} / {item.metadata?.model || 'النموذج غير مسجل'} · {item.metadata?.status || ''}</small>}
                     {item.kind === 'event' && <small>{item.metadata?.from_status || ''} {item.metadata?.to_status ? `← ${item.metadata.to_status}` : ''}</small>}
                   </article>
@@ -364,7 +456,55 @@ export default function CollaborationRoom({ token }) {
                 <button className="secondary" type="submit" disabled={handoffing || !followupObjective.trim()}>{handoffing ? 'جارٍ التسليم...' : 'إنشاء مهمة متابعة'}</button>
               </form>
 
-              {room?.collaboration_limits && <div className="collab-limits"><strong>حدود التعاون المسجلة</strong><p>تسلسل المراجعة: {room.collaboration_limits.workflow === 'sequential_role_review' ? 'مراجعة متتابعة حسب الدور' : room.collaboration_limits.workflow}</p><p>التحقق المستقل بين النماذج: غير مثبت · الاتفاق الدلالي: غير مقيم · صحة الادعاء: لم تُقيّم.</p></div>}
+              <form className="collab-external-import" onSubmit={importExternalResponse}>
+                <h4>غرفة الوكلاء الخارجيين · استيراد يدوي</h4>
+                <p>انسخ التكليف إلى Gemini أو ChatGPT أو Claude، ثم الصق الرد هنا. لا يتصل هذا المسار بمزود خارجي؛ يرسل الرد إلى خادم Research OS لحفظه فقط.</p>
+                <button className="secondary" type="button" onClick={prepareExternalPrompt} disabled={!room?.task?.objective}>
+                  تجهيز ونسخ تكليف الوكيل الخارجي
+                </button>
+                {externalPrompt && (
+                  <label>نص التكليف الجاهز
+                    <textarea rows={7} readOnly value={externalPrompt} onFocus={(event) => event.target.select()} />
+                  </label>
+                )}
+                <div className="collab-external-grid">
+                  <label>المنصة
+                    <select value={externalProvider} onChange={(event) => setExternalProvider(event.target.value)}>
+                      <option value="Gemini">Gemini</option>
+                      <option value="ChatGPT">ChatGPT</option>
+                      <option value="Claude">Claude</option>
+                      <option value="Other">منصة أخرى</option>
+                    </select>
+                  </label>
+                  <label>اسم الوكيل
+                    <input value={externalAgentName} onChange={(event) => setExternalAgentName(event.target.value)} maxLength={120} required />
+                  </label>
+                  <label>النموذج (اختياري)
+                    <input value={externalModel} onChange={(event) => setExternalModel(event.target.value)} maxLength={120} placeholder="اسم النموذج إن كان معروفاً" />
+                  </label>
+                  <label>دور الوكيل
+                    <select value={externalRole} onChange={(event) => setExternalRole(event.target.value)}>
+                      <option value="research">باحث</option>
+                      <option value="methodological_review">مراجع منهجي</option>
+                      <option value="adversarial_review">مراجع معارض</option>
+                      <option value="literature_search">باحث عن مصادر</option>
+                      <option value="other">أخرى</option>
+                    </select>
+                  </label>
+                </div>
+                <label>تقرير الوكيل الخارجي
+                  <textarea rows={7} maxLength={12000} value={externalContent} onChange={(event) => setExternalContent(event.target.value)} placeholder="الصق التقرير كاملاً هنا..." required />
+                </label>
+                <label>المراجع التي ذكرها الوكيل (مرجع واحد في كل سطر)
+                  <textarea rows={3} maxLength={10000} value={externalSources} onChange={(event) => setExternalSources(event.target.value)} placeholder="DOI أو رابط أو وصف مرجعي؛ لن يجري النظام جلبها أو التحقق منها تلقائياً." />
+                </label>
+                <small>تُحفظ هوية المنصة والوكيل والمراجع كما أدخلها الباحث، وتُوسم بأنها غير متحققة ومدخلات خارجية غير موثوقة حتى تُراجع.</small>
+                <button className="primary" type="submit" disabled={importingExternal || !externalContent.trim() || !externalAgentName.trim()}>
+                  {importingExternal ? 'جارٍ حفظ الرد...' : 'استيراد الرد إلى غرفة التعاون'}
+                </button>
+              </form>
+
+              {room?.collaboration_limits && <div className="collab-limits"><strong>حدود التعاون المسجلة</strong><p>تسلسل المراجعة: {room.collaboration_limits.workflow === 'sequential_role_review' ? 'مراجعة متتابعة حسب الدور' : room.collaboration_limits.workflow}</p><p>التعاون الخارجي: استيراد يدوي فقط، دون اتصال بمزود خارجي. هوية الوكلاء ومراجعهم غير متحققة. الاستقلال بين النماذج: غير مثبت · الاتفاق الدلالي: غير مقيم · صحة الادعاء: لم تُقيّم.</p></div>}
             </>
           )}
         </div>

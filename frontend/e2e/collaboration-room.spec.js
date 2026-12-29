@@ -11,6 +11,7 @@ test('researcher can create a room, persist a message, and safely retry a handof
     delayedChildRoomStarted: false,
     releaseDelayedChildRoom: null,
     handoffChild: null,
+    externalResponses: [],
   };
 
   const makeRoom = (task) => ({
@@ -22,6 +23,11 @@ test('researcher can create a room, persist a message, and safely retry a handof
       { id: 'methodological_reviewer', label: 'سند · المراجع المنهجي' },
       { id: 'adversarial_reviewer', label: 'المراجع النقدي' },
       { id: 'system', label: 'النظام' },
+      ...state.externalResponses.map((response, index) => ({
+        id: `external-${index}`,
+        label: `${response.provider} · ${response.agent_name}`,
+        kind: 'external_agent',
+      })),
     ],
     review_runs: task.id === 'task-root' ? [{
       id: 'review-1',
@@ -108,6 +114,30 @@ test('researcher can create a room, persist a message, and safely retry a handof
       return json(state.currentDecision, 201);
     }
 
+    const externalMatch = path.match(/\/agent-tasks\/([^/]+)\/external-responses$/);
+    if (externalMatch && method === 'POST') {
+      const payload = request.postDataJSON();
+      state.externalResponses.push(payload);
+      state.feed.push({
+        kind: 'external_agent_response',
+        actor: 'external_agent',
+        actor_label: `${payload.provider} · ${payload.agent_name}`,
+        content: payload.content,
+        created_at: '2026-12-29T03:01:15Z',
+        metadata: {
+          provider: payload.provider,
+          agent_name: payload.agent_name,
+          model: payload.model,
+          role: payload.role,
+          sources: payload.sources,
+          identity_status: 'user_declared_unverified',
+          content_trust: 'untrusted_external_input',
+          provider_api_called: false,
+        },
+      });
+      return json({ status: 'saved', provider_api_called: false }, 201);
+    }
+
     const handoffMatch = path.match(/\/agent-tasks\/([^/]+)\/handoff$/);
     if (handoffMatch && method === 'POST') {
       const payload = request.postDataJSON();
@@ -167,6 +197,25 @@ test('researcher can create a room, persist a message, and safely retry a handof
   await page.locator('#collab-message').fill('هذه رسالة اختبار واجهة محفوظة في سجل المهمة.');
   await page.getByRole('button', { name: 'حفظ الرسالة' }).click();
   await expect(page.getByText('هذه رسالة اختبار واجهة محفوظة في سجل المهمة.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'تجهيز ونسخ تكليف الوكيل الخارجي' }).click();
+  await expect(page.locator('.collab-external-import textarea[readonly]')).toBeVisible();
+  await page.getByLabel('المنصة').selectOption('Claude');
+  await page.getByLabel('اسم الوكيل').fill('Claude reviewer');
+  await page.getByLabel('النموذج (اختياري)').fill('Claude test model');
+  await page.getByLabel('دور الوكيل').selectOption('adversarial_review');
+  const importedText = '<script>window.__externalInjected = true</script>النتيجة لا تبرر التعميم خارج مجتمع الدراسة.';
+  await page.getByPlaceholder('الصق التقرير كاملاً هنا...').fill(importedText);
+  await page.getByPlaceholder('DOI أو رابط أو وصف مرجعي؛ لن يجري النظام جلبها أو التحقق منها تلقائياً.')
+    .fill('10.1234/example.2026\nhttps://example.org/study');
+  await page.getByRole('button', { name: 'استيراد الرد إلى غرفة التعاون' }).click();
+  await expect(page.getByText(importedText)).toBeVisible();
+  expect(await page.evaluate(() => window.__externalInjected)).toBeUndefined();
+  await expect(page.getByText('10.1234/example.2026')).toBeVisible();
+  await expect(page.getByText('Claude · Claude reviewer · غير متحقق')).toBeVisible();
+  expect(state.externalResponses[0].provider).toBe('Claude');
+  expect(state.externalResponses[0].role).toBe('adversarial_review');
+  expect(state.externalResponses[0].sources).toHaveLength(2);
 
   await page.getByPlaceholder('اكتب مبررات القرار (20 حرفاً على الأقل)...')
     .fill('أوافق إجرائياً بعد التحقق من حدود المراجعة.');

@@ -42,6 +42,28 @@ def build_collaboration_room(
                 "sequence": 0,
                 "metadata": {"message_type": metadata.get("message_type", "human_message")},
             })
+        elif event_type == "external_agent_response":
+            provider = metadata.get("provider", "external")
+            agent_name = metadata.get("agent_name", "وكيل خارجي")
+            feed.append({
+                "kind": "external_agent_response",
+                "actor": "external_agent",
+                "actor_label": metadata.get("actor_label") or f"{provider} · {agent_name}",
+                "content": metadata.get("content", ""),
+                "created_at": event.get("created_at"),
+                "sequence": 0,
+                "metadata": {
+                    "provider": provider,
+                    "agent_name": agent_name,
+                    "model": metadata.get("model"),
+                    "role": metadata.get("role"),
+                    "sources": metadata.get("sources", []),
+                    "source_origin": metadata.get("source_origin", "unknown"),
+                    "identity_status": metadata.get("identity_status", "unknown"),
+                    "content_trust": metadata.get("content_trust", "untrusted_external_input"),
+                    "provider_api_called": bool(metadata.get("provider_api_called", False)),
+                },
+            })
         elif event_type == "collaboration_handoff":
             feed.append({
                 "kind": "handoff",
@@ -127,15 +149,34 @@ def build_collaboration_room(
         for item in checkpoints
         if item.get("provider") or item.get("model")
     }
+    participants = [
+        {"id": "user", "label": "الباحث", "kind": "human"},
+        {"id": "research_orchestrator", "label": "السراج · منسق البحث", "kind": "agent"},
+        {"id": "methodological_reviewer", "label": "سند · المراجع المنهجي", "kind": "agent"},
+        {"id": "adversarial_reviewer", "label": "سند · المراجع النقدي", "kind": "agent"},
+        {"id": "system", "label": "سجل النظام", "kind": "system"},
+    ]
+    external_participant_ids = set()
+    for event in events:
+        metadata = event.get("metadata") or {}
+        if event.get("event_type") != "external_agent_response":
+            continue
+        provider = str(metadata.get("provider") or "external")
+        agent_name = str(metadata.get("agent_name") or "وكيل خارجي")
+        participant_id = f"external:{provider}:{agent_name}"
+        if participant_id in external_participant_ids:
+            continue
+        external_participant_ids.add(participant_id)
+        participants.append({
+            "id": participant_id,
+            "label": metadata.get("actor_label") or f"{provider} · {agent_name}",
+            "kind": "external_agent",
+            "identity_status": "user_declared_unverified",
+        })
+
     return {
         "task": task,
-        "participants": [
-            {"id": "user", "label": "الباحث", "kind": "human"},
-            {"id": "research_orchestrator", "label": "السراج · منسق البحث", "kind": "agent"},
-            {"id": "methodological_reviewer", "label": "سند · المراجع المنهجي", "kind": "agent"},
-            {"id": "adversarial_reviewer", "label": "سند · المراجع النقدي", "kind": "agent"},
-            {"id": "system", "label": "سجل النظام", "kind": "system"},
-        ],
+        "participants": participants,
         "feed": feed,
         "review_runs": review_runs,
         "collaboration_limits": {
@@ -146,6 +187,10 @@ def build_collaboration_room(
             "semantic_agreement": "not_assessed",
             "scientific_truth_assessment": "not_performed",
             "human_decision_changes_scientific_claims": False,
+            "external_agent_mode": "manual_import_only",
+            "external_agent_identity": "user_declared_unverified",
+            "external_agent_content_is_untrusted": True,
+            "external_provider_api_calls": 0,
         },
         "room_scope": "auditable_task_review_timeline_not_realtime_group_chat",
     }

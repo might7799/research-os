@@ -29,7 +29,7 @@ from app.agent_reviews import create_review_decision, list_review_runs
 from app.collaboration_room import build_collaboration_room
 from app.agent_platform import (
     AgentTaskError, IdempotencyConflict, cancel_task, create_task, get_task,
-    append_collaboration_message, record_collaboration_handoff,
+    append_collaboration_message, append_external_agent_response, record_collaboration_handoff,
     list_agents, list_task_events, list_tasks, seed_default_agents,
 )
 from app.auth import generate_api_token, hash_password, verify_password
@@ -184,6 +184,18 @@ class CollaborationMessageCreate(BaseModel):
 class CollaborationHandoffCreate(BaseModel):
     objective: str = Field(..., min_length=1, max_length=4000)
     idempotency_key: str = Field(..., min_length=1, max_length=128)
+
+
+class ExternalAgentResponseCreate(BaseModel):
+    provider: str = Field(..., min_length=1, max_length=80)
+    agent_name: str = Field(..., min_length=1, max_length=120)
+    model: Optional[str] = Field(default=None, max_length=120)
+    role: Literal[
+        "research", "methodological_review", "adversarial_review",
+        "literature_search", "other",
+    ] = "research"
+    content: str = Field(..., min_length=1, max_length=12000)
+    sources: List[str] = Field(default_factory=list, max_length=20)
 
 
 class AgentReviewDecisionCreate(BaseModel):
@@ -3230,6 +3242,35 @@ def handoff_agent_task_collaboration(
     return {"parent_task_id": task_id, "task": child,
             "handoff_status": "queued_not_executed",
             "worker_execution": "not_confirmed"}
+
+
+@app.post("/api/agent-tasks/{task_id}/external-responses", status_code=201)
+def import_external_agent_response(
+    task_id: str,
+    payload: ExternalAgentResponseCreate,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    try:
+        result = append_external_agent_response(
+            current_user["id"],
+            task_id,
+            payload.provider,
+            payload.agent_name,
+            payload.model,
+            payload.role,
+            payload.content,
+            payload.sources,
+        )
+    except AgentTaskError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return {
+        "status": "saved",
+        "event": result,
+        "provider_api_called": False,
+        "identity_status": "user_declared_unverified",
+    }
 
 
 @app.post("/api/auth/register", status_code=201)

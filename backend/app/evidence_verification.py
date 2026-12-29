@@ -12,7 +12,7 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-_DOI_PATTERN = re.compile(r"^10\\.\\d{4,9}/\\S+$")
+_DOI_PATTERN = re.compile(r"^10\.\d{4,9}/\S+$")
 _QUOTE_MATCH_STATUSES = {
     "exact_match",
     "exact_match_multiple",

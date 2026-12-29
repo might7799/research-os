@@ -112,6 +112,7 @@ def verify_database_connection() -> None:
         "SELECT id, task_id, user_id, worker_id, attempt_number, workflow_version, status, error_code, created_at, updated_at, completed_at FROM agent_review_runs LIMIT 0",
         "SELECT id, review_run_id, task_id, user_id, sequence, agent_id, role, status, provider, model, input_sha256, output_text, metadata_json, created_at FROM agent_review_checkpoints LIMIT 0",
         "SELECT id, user_id, scope_type, scope_id, filename, mime_type, size_bytes, sha256, content, created_at FROM attachments LIMIT 0",
+        "SELECT id, user_id, evidence_id, attachment_id, source_attachment_sha256, extracted_text_sha256, excerpt_sha256, verification_status, verification_method, occurrence_count, exact_offsets_json, page, source_text_truncated, created_at FROM quote_verification_audit LIMIT 0",
     )
     with get_connection() as conn:
         conn.execute("SELECT 1").fetchone()

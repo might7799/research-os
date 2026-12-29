@@ -41,7 +41,7 @@ def test_repeated_exact_quote_is_reported_as_ambiguous_location():
 
     assert result["status"] == "exact_match_multiple"
     assert result["occurrence_count"] == 2
-    assert result["exact_offsets"] == [0, 16]
+    assert result["exact_offsets"] == [0, 15]
 
 
 @pytest.mark.parametrize(

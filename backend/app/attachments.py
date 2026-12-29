@@ -333,7 +333,7 @@ def create_attachments_router(get_current_user):
         page = None
         if attachment["mime_type"] == "application/pdf" and result["status"] == "exact_match" and result["exact_offsets"]:
             offset = result["exact_offsets"][0]
-            markers = list(re.finditer(r"\\[صفحة (\\d+)\\]", extracted["text"][:offset]))
+            markers = list(re.finditer(r"\[صفحة (\d+)\]", extracted["text"][:offset]))
             if markers:
                 page = int(markers[-1].group(1))
 

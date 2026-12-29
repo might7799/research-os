@@ -145,7 +145,7 @@ test('researcher can create a room, persist a message, and safely retry a handof
 
   await page.reload();
   await page.getByRole('button', { name: 'غرفة التعاون' }).click();
-  await expect(page.getByText('اختبار سير غرفة التعاون')).toBeVisible();
+  await expect(page.getByText('اختبار سير غرفة التعاون').first()).toBeVisible();
   await page.getByPlaceholder('حدد ما ينبغي على المنسق/المراجع فحصه في الجولة التالية...').fill(objective);
   await page.getByRole('button', { name: 'إنشاء مهمة متابعة' }).click();
   await expect.poll(() => state.handoffAttempts).toBe(2);

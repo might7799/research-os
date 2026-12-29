@@ -17,19 +17,22 @@ from urllib.parse import urlsplit
 def identity(value):
     parsed = urlsplit(value)
     if parsed.scheme not in {"postgres", "postgresql"} or not parsed.hostname:
-        raise SystemExit("VERIFY_DATABASE_URL must be a valid PostgreSQL URL")
+        raise SystemExit("Database URL must be a valid PostgreSQL URL")
     try:
         port = parsed.port or 5432
     except ValueError:
-        raise SystemExit("VERIFY_DATABASE_URL has an invalid port")
-    return parsed.hostname.lower(), port, parsed.path.lstrip("/")
+        raise SystemExit("Database URL has an invalid port")
+    host = parsed.hostname.lower()
+    if host in {"localhost", "127.0.0.1", "::1"}:
+        host = "loopback"
+    return host, port, parsed.path.lstrip("/")
 
 verify_host, verify_port, verify_database = identity(os.environ["VERIFY_DATABASE_URL"])
 source_identity = identity(os.environ["DATABASE_URL"])
 
 # The only accepted target is the dedicated CI restore database. It must be
 # empty before restore, and pg_restore must never use --clean/--if-exists.
-if verify_host not in {"localhost", "127.0.0.1", "::1"}:
+if verify_host != "loopback":
     raise SystemExit("Refusing restore: verification database host must be loopback")
 if verify_port != 5432:
     raise SystemExit("Refusing restore: verification database must use local port 5432")

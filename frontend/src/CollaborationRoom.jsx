@@ -47,6 +47,7 @@ export default function CollaborationRoom({ token }) {
   const [error, setError] = useState('');
   const handoffRequestRef = useRef(null);
   const userSelectedTaskRef = useRef(false);
+  const roomRequestRef = useRef(0);
 
   const loadTasks = useCallback(async (preferredId = selectedTaskId) => {
     if (!token) return;
@@ -61,15 +62,22 @@ export default function CollaborationRoom({ token }) {
 
   const loadRoom = useCallback(async (taskId = selectedTaskId) => {
     if (!token || !taskId) { setRoom(null); return; }
+    const requestId = ++roomRequestRef.current;
     setLoading(true);
     setError('');
     try {
       const data = await apiRequest(`/agent-tasks/${encodeURIComponent(taskId)}/collaboration`, token);
-      setRoom(data);
+      // A slower response for a previously selected task must never replace
+      // the room the researcher selected most recently.
+      if (requestId === roomRequestRef.current && taskId === selectedTaskId) {
+        setRoom(data);
+      }
     } catch (err) {
-      setError(err.message || 'تعذر تحميل غرفة التعاون');
+      if (requestId === roomRequestRef.current) {
+        setError(err.message || 'تعذر تحميل غرفة التعاون');
+      }
     } finally {
-      setLoading(false);
+      if (requestId === roomRequestRef.current) setLoading(false);
     }
   }, [token, selectedTaskId]);
 
@@ -99,8 +107,12 @@ export default function CollaborationRoom({ token }) {
 
   useEffect(() => {
     if (selectedTaskId) loadRoom(selectedTaskId);
-    else setRoom(null);
-  }, [selectedTaskId]);
+    else {
+      roomRequestRef.current += 1;
+      setRoom(null);
+    }
+    return () => { roomRequestRef.current += 1; };
+  }, [selectedTaskId, loadRoom]);
 
   const createTask = async (event) => {
     event.preventDefault();

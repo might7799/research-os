@@ -1,0 +1,162 @@
+import { test, expect } from '@playwright/test';
+
+test('researcher can create a room, persist a message, and safely retry a handoff after reload', async ({ page }) => {
+  const state = {
+    tasks: [],
+    feed: [],
+    handoffBodies: [],
+    handoffAttempts: 0,
+  };
+
+  const makeRoom = (task) => ({
+    task,
+    feed: [...state.feed],
+    participants: [
+      { id: 'researcher', label: 'الباحث' },
+      { id: 'research_orchestrator', label: 'السراج · المنسق' },
+      { id: 'methodological_reviewer', label: 'سند · المراجع المنهجي' },
+      { id: 'adversarial_reviewer', label: 'المراجع النقدي' },
+      { id: 'system', label: 'النظام' },
+    ],
+    review_runs: [],
+    collaboration_limits: {
+      workflow: 'sequential_role_review',
+      independent_model_corroboration: false,
+      semantic_agreement: 'not_assessed',
+      scientific_truth_assessment: 'not_performed',
+    },
+  });
+
+  await page.route('**/api/**', async (route) => {
+    const request = route.request();
+    const method = request.method();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    const json = (body, status = 200) => route.fulfill({
+      status,
+      contentType: 'application/json',
+      body: JSON.stringify(body),
+    });
+
+    if (path.endsWith('/search-history')) return json([]);
+    if (path.endsWith('/ai/sessions') && method === 'GET') return json([]);
+    if (path.endsWith('/ai/sessions') && method === 'POST') {
+      return json({ id: 'session-e2e', title: 'محادثة اختبار', archived: false }, 201);
+    }
+    if (path.endsWith('/attachments') || path.includes('/attachments?')) return json([]);
+
+    if (path.endsWith('/agent-tasks') && method === 'GET') return json(state.tasks);
+    if (path.endsWith('/agent-tasks') && method === 'POST') {
+      const payload = request.postDataJSON();
+      const task = {
+        id: 'task-root',
+        objective: payload.objective,
+        task_type: payload.task_type,
+        status: 'queued',
+        created_at: '2026-12-29T03:00:00Z',
+      };
+      state.tasks = [task];
+      state.feed = [];
+      return json(task, 201);
+    }
+
+    const roomMatch = path.match(/\/agent-tasks\/([^/]+)\/collaboration$/);
+    if (roomMatch && method === 'GET') {
+      const task = state.tasks.find((item) => item.id === decodeURIComponent(roomMatch[1]));
+      if (!task) return json({ detail: 'Task not found' }, 404);
+      return json(makeRoom(task));
+    }
+
+    const messageMatch = path.match(/\/agent-tasks\/([^/]+)\/messages$/);
+    if (messageMatch && method === 'POST') {
+      const payload = request.postDataJSON();
+      state.feed.push({
+        kind: 'message',
+        actor: 'researcher',
+        actor_label: 'الباحث',
+        content: payload.content,
+        created_at: '2026-12-29T03:01:00Z',
+      });
+      return json({ saved: true }, 201);
+    }
+
+    const handoffMatch = path.match(/\/agent-tasks\/([^/]+)\/handoff$/);
+    if (handoffMatch && method === 'POST') {
+      const payload = request.postDataJSON();
+      state.handoffBodies.push(payload);
+      state.handoffAttempts += 1;
+      if (state.handoffAttempts === 1) {
+        // Simulate a server-side timeout after the client has sent the request.
+        return route.abort('failed');
+      }
+      const child = {
+        id: 'task-child',
+        objective: payload.objective,
+        task_type: 'general_research',
+        status: 'queued',
+        created_at: '2026-12-29T03:02:00Z',
+      };
+      state.tasks = [child, ...state.tasks];
+      state.feed.push({
+        kind: 'handoff',
+        actor: 'researcher',
+        actor_label: 'الباحث',
+        content: payload.objective,
+        created_at: '2026-12-29T03:02:00Z',
+        metadata: { child_task_id: child.id, handoff_status: 'queued_not_executed' },
+      });
+      return json({
+        parent_task_id: decodeURIComponent(handoffMatch[1]),
+        task: child,
+        handoff_status: 'queued_not_executed',
+        worker_execution: 'not_confirmed',
+      }, 202);
+    }
+
+    if (path.includes('/agent-tasks/')) return json({ detail: 'Unexpected endpoint in browser test' }, 404);
+    return json([]);
+  });
+
+  await page.addInitScript(() => {
+    localStorage.setItem('research-os-session', JSON.stringify({
+      token: 'browser-test-token',
+      user: { id: 9001, username: 'browser-test', email: 'browser-test@example.invalid' },
+    }));
+  });
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'غرفة التعاون' }).click();
+  await expect(page.getByRole('heading', { name: 'غرفة التعاون البحثي' })).toBeVisible();
+
+  await page.getByPlaceholder('اكتب سؤال البحث أو المهمة الأولى...').fill('اختبار سير غرفة التعاون');
+  await page.getByRole('button', { name: 'بدء جلسة بحث' }).click();
+  await expect(page.getByText('اختبار سير غرفة التعاون')).toBeVisible();
+
+  await page.locator('#collab-message').fill('هذه رسالة اختبار واجهة محفوظة في سجل المهمة.');
+  await page.getByRole('button', { name: 'حفظ الرسالة' }).click();
+  await expect(page.getByText('هذه رسالة اختبار واجهة محفوظة في سجل المهمة.')).toBeVisible();
+
+  const objective = 'تحقق من استقرار تسليم المهمة بعد إعادة تحميل الصفحة';
+  await page.getByPlaceholder('حدد ما ينبغي على المنسق/المراجع فحصه في الجولة التالية...').fill(objective);
+  await page.getByRole('button', { name: 'إنشاء مهمة متابعة' }).click();
+  await expect.poll(() => state.handoffAttempts).toBe(1);
+  expect(state.handoffBodies[0].idempotency_key).toBeTruthy();
+  await expect(page.getByRole('status')).toBeVisible();
+
+  await page.reload();
+  await page.getByRole('button', { name: 'غرفة التعاون' }).click();
+  await expect(page.getByText('اختبار سير غرفة التعاون')).toBeVisible();
+  await page.getByPlaceholder('حدد ما ينبغي على المنسق/المراجع فحصه في الجولة التالية...').fill(objective);
+  await page.getByRole('button', { name: 'إنشاء مهمة متابعة' }).click();
+  await expect.poll(() => state.handoffAttempts).toBe(2);
+  expect(state.handoffBodies[1].idempotency_key).toBe(state.handoffBodies[0].idempotency_key);
+  await expect(page.getByText('تم إنشاء مهمة متابعة في قائمة الانتظار. لم يُثبت تنفيذ العامل لها بعد.')).toBeVisible();
+  await expect(page.getByText('task-child')).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const dimensions = await page.evaluate(() => ({
+    viewport: document.documentElement.clientWidth,
+    content: document.documentElement.scrollWidth,
+  }));
+  expect(dimensions.content).toBeLessThanOrEqual(dimensions.viewport);
+});

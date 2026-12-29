@@ -46,7 +46,7 @@ JWT_ALGORITHM=HS256
 ```env
 DATABASE_URL=postgresql://user:password@host:5432/dbname
 ```
-طبّق ملفات `backend/migrations/` يدويًا بعد مراجعتها، ولا تستخدم بيانات اتصال الإنتاج في الاختبارات.
+لا تطبّق ملفات `backend/migrations/` يدوياً على قاعدة الإنتاج كخطوة تشغيل اعتيادية؛ فتهيئة المخطط الإنتاجي تتم عند بدء API وفق الضوابط الموضحة أدناه. استخدم ملفات الترحيل فقط عند تنفيذ تغيير مخطط موثق ومراجع، وفي بيئة مناسبة. لا تستخدم بيانات اتصال الإنتاج في الاختبارات.
 
 ## التحقق السريع
 ```bash
@@ -77,12 +77,19 @@ The production API runs a non-destructive PostgreSQL bootstrap on startup.
 It can be disabled by setting `RESEARCH_OS_AUTO_MIGRATE_POSTGRES=0` on the
 API service.
 
-The bootstrap creates only missing Research OS tables in the active PostgreSQL
-schema. It does not drop, truncate, rename, or alter existing tables. It stops
-before issuing DDL if a required existing table is incomplete or if Research OS
-tables are found in another user schema. After creation it verifies all columns
-required by application startup. Remove the opt-in variable after a successful
-bootstrap if you do not want the check to run at subsequent startups.
+The bootstrap creates missing Research OS tables and indexes in the active
+PostgreSQL schema. It also applies a small, explicitly allowlisted set of
+additive columns with safe defaults (currently evidence source-locator fields,
+the agent-task budget counter, and the legacy chat-session archive flag). It
+never drops, truncates, or renames tables. It validates all non-additive required
+columns before issuing DDL and stops if an existing table is incomplete or if
+Research OS tables are found in another user schema. After bootstrap it verifies
+the database connection and schema requirements.
+
+The bootstrap runs by default when the production API starts. Set
+`RESEARCH_OS_AUTO_MIGRATE_POSTGRES=0` only after independently verifying that
+the production schema is already complete. Do not run schema changes manually
+against production or recreate its database/volume to recover from an error.
 
 Never recreate the PostgreSQL service or its persistent volume to resolve a
 missing-table error.

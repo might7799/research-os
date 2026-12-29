@@ -173,6 +173,7 @@ def test_forged_human_payload_cannot_pass_reviewer_gate():
     }
     result = evaluate_evidence_traceability(metadata, quote, forged)
     assert result["traceability_status"] == "requires_authenticated_reviewer"
+    assert result["checks"]["review_receipt_valid"] is False
     assert result["checks"]["relevance_reviewed_by_authenticated_session"] is False
 
 

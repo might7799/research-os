@@ -24,7 +24,7 @@ Quotation matching in `backend/app/quote_verification.py` verifies text occurren
 - `unauthenticated_caller_claim` records only what the caller claims. It is never treated as a verified human review.
 - `authenticated_session_record` is reserved and deliberately unavailable in this offline-only scope. Attempts to construct it through the local helper are rejected. A future authenticated service must issue it from a verified session and append-only audit record; caller-supplied session IDs are not accepted.
 - Legacy `reviewer_kind="human"` is explicitly rejected.
-- Metadata and quotation results carry process-local HMAC verification receipts. The evaluator rejects missing, forged, modified, or cross-process receipts. These receipts protect the integrity of local function outputs; they are not user signatures, persistent audit records, or source authentication.
+- Metadata, quotation, and relevance-assessment results carry process-local HMAC verification receipts. The evaluator rejects missing, forged, modified, or cross-process receipts for each result, including caller-injected authenticated-review fields. These receipts protect the integrity of local function outputs; they are not user signatures, persistent audit records, or source authentication.
 - Receipts are process-local and intentionally do not survive restarts or cross worker processes. No API or database integration is implemented in this PR.
 
 ## Status semantics

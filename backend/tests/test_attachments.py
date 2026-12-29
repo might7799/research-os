@@ -220,3 +220,77 @@ def test_pdf_extraction_rejects_scanned_or_empty_text_without_claiming_ocr():
     response = client.post(f"/api/attachments/{uploaded.json()['id']}/extract", headers=headers)
     assert response.status_code == 422
     assert "scanned PDFs and image OCR are not supported" in response.json()["detail"]
+
+
+
+def test_evidence_excerpt_verification_uses_its_owned_source_attachment():
+    headers = _headers()
+    evidence = client.post(
+        "/api/evidence",
+        headers=headers,
+        json={
+            "source_title": "Verification source",
+            "excerpt": "The intervention improved retention.",
+            "evidence_type": "full_text",
+            "relation": "supporting",
+        },
+    )
+    assert evidence.status_code == 201
+    evidence_id = evidence.json()["id"]
+
+    uploaded = client.post(
+        f"/api/attachments?scope_type=evidence&scope_id={evidence_id}",
+        headers={**headers, "x-file-name": "source.txt"},
+        content=b"Introduction. The intervention improved retention. Conclusion.",
+    )
+    assert uploaded.status_code == 201
+
+    result = client.post(
+        f"/api/attachments/{uploaded.json()['id']}/verify-excerpt",
+        headers=headers,
+    )
+    assert result.status_code == 200
+    payload = result.json()
+    assert payload["evidence_id"] == evidence_id
+    assert payload["verification"]["status"] == "exact_match"
+    assert payload["verification"]["method"] == "literal_substring"
+    assert payload["source_attachment_sha256"] == uploaded.json()["sha256"]
+    assert payload["persisted"] is False
+    assert payload["external_processing"] is False
+
+
+def test_evidence_excerpt_verification_rejects_unrelated_or_other_users_files():
+    owner_headers = _headers()
+    other_headers = _headers()
+    evidence = client.post(
+        "/api/evidence",
+        headers=owner_headers,
+        json={
+            "source_title": "Private verification source",
+            "excerpt": "Private excerpt text.",
+            "evidence_type": "full_text",
+            "relation": "uncertain",
+        },
+    )
+    evidence_id = evidence.json()["id"]
+    uploaded = client.post(
+        f"/api/attachments?scope_type=evidence&scope_id={evidence_id}",
+        headers={**owner_headers, "x-file-name": "private.txt"},
+        content=b"Private excerpt text.",
+    )
+    attachment_id = uploaded.json()["id"]
+
+    assert client.post(
+        f"/api/attachments/{attachment_id}/verify-excerpt",
+        headers=other_headers,
+    ).status_code == 404
+
+    general = client.post(
+        "/api/attachments",
+        headers={**owner_headers, "x-file-name": "general.txt"},
+        content=b"Private excerpt text.",
+    )
+    assert client.post(
+        f"/api/attachments/{general.json()['id']}/verify-excerpt",
+        headers=owner_headers,
+    ).status_code == 404

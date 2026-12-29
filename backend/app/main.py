@@ -2543,7 +2543,7 @@ def claim_critic_response(user_id: int, claim_id: int, conn=None) -> Dict[str, A
     if contradicting_count > 0:
         issues.append("يوجد دليل متعارض مع هذا الادعاء.")
     if supporting_abstract_only:
-        issues.append("الأدلة الداعمة المتاحة تعتمد على الملخصات فقط؛ لم يُسجل نص كامل ضمن الأدلة الداعمة.")
+        issues.append("الأدلة الداعمة المتاحة تعتمد على الملخصات فقط (abstract only)؛ لم يُسجل نص كامل ضمن الأدلة الداعمة.")
     if len(evidence) == 1:
         issues.append("الادعاء يعتمد على دليل واحد فقط.")
     if not confidence_values:

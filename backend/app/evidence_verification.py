@@ -374,14 +374,19 @@ def evaluate_evidence_traceability(
         and bool(relevance_data.get("reviewer_session_id"))
     )
 
+    # Human review is the final gate, not a substitute for objective checks.
+    # An authenticated reviewer cannot repair mismatched metadata, an ambiguous
+    # quotation, or a normalized match without a stable original-text offset.
+    objective_traceability_passed = metadata_consistent and exact_quote_location
+
     if review_receipt_valid and not relevance_context_valid:
         traceability_status = "relevance_assessment_mismatch"
-    elif relevance_recorded and not authenticated_human_review:
-        traceability_status = "requires_authenticated_reviewer"
-    elif metadata_consistent and exact_quote_location and authenticated_human_review:
-        traceability_status = "traceability_checks_passed_not_authentication"
-    else:
+    elif not objective_traceability_passed or not relevance_recorded:
         traceability_status = "traceability_incomplete"
+    elif not authenticated_human_review:
+        traceability_status = "requires_authenticated_reviewer"
+    else:
+        traceability_status = "traceability_checks_passed_not_authentication"
 
     return {
         "traceability_status": traceability_status,
@@ -390,6 +395,7 @@ def evaluate_evidence_traceability(
             "quotation_receipt_valid": quotation_receipt_valid,
             "review_receipt_valid": review_receipt_valid,
             "metadata_consistent": metadata_consistent,
+            "objective_traceability_checks_passed": objective_traceability_passed,
             "source_authenticated": False,
             "quotation_matches": quote_matches,
             "quotation_occurrence_unique": unique_quote_occurrence,

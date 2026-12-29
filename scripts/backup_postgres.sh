@@ -16,9 +16,26 @@ from urllib.parse import urlsplit
 
 def identity(value):
     parsed = urlsplit(value)
-    return (parsed.hostname, parsed.port, parsed.path.rstrip("/"))
+    if parsed.scheme not in {"postgres", "postgresql"} or not parsed.hostname:
+        raise SystemExit("VERIFY_DATABASE_URL must be a valid PostgreSQL URL")
+    try:
+        port = parsed.port or 5432
+    except ValueError:
+        raise SystemExit("VERIFY_DATABASE_URL has an invalid port")
+    return parsed.hostname.lower(), port, parsed.path.lstrip("/")
 
-if identity(os.environ["DATABASE_URL"]) == identity(os.environ["VERIFY_DATABASE_URL"]):
+verify_host, verify_port, verify_database = identity(os.environ["VERIFY_DATABASE_URL"])
+source_identity = identity(os.environ["DATABASE_URL"])
+
+# pg_restore uses --clean, so the destination must be an explicitly disposable
+# local CI database. Reject remote hosts and arbitrary local database names.
+if verify_host not in {"localhost", "127.0.0.1", "::1"}:
+    raise SystemExit("Refusing restore: verification database host must be loopback")
+if verify_port != 5432:
+    raise SystemExit("Refusing restore: verification database must use local port 5432")
+if verify_database != "restore_verify" and not verify_database.startswith("research_os_restore_"):
+    raise SystemExit("Refusing restore: database name is not on the disposable allowlist")
+if source_identity == (verify_host, verify_port, verify_database):
     raise SystemExit("Refusing to restore a backup into the source database")
 PY
 

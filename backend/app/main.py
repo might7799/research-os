@@ -1109,15 +1109,68 @@ def quote_verification_trace_by_evidence(
     return latest
 
 
+def human_relevance_review_trace_by_claim_evidence(
+    user_id: int, decisions: List[DecisionAnalysis],
+) -> Dict[tuple[int, int], Dict[str, Any]]:
+    """Return the latest owner-scoped human relevance review for each claim/evidence pair."""
+    pairs = {
+        (int(decision.claim_id), int(evidence_id))
+        for decision in decisions
+        for evidence_id in decision.evidence_ids
+    }
+    evidence_ids = sorted({evidence_id for _, evidence_id in pairs})
+    if not evidence_ids:
+        return {}
+    placeholders = ",".join("?" for _ in evidence_ids)
+    with get_connection() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT id, claim_id, evidence_id, quote_verification_id, relation,
+                   reviewer_user_id, reviewer_auth_method, source_attachment_sha256,
+                   extracted_text_sha256, excerpt_sha256, created_at
+            FROM evidence_relevance_reviews
+            WHERE user_id = ? AND evidence_id IN ({placeholders})
+            ORDER BY id DESC
+            """,
+            (user_id, *evidence_ids),
+        ).fetchall()
+    latest: Dict[tuple[int, int], Dict[str, Any]] = {}
+    for row in rows:
+        key = (int(row["claim_id"]), int(row["evidence_id"]))
+        if key not in pairs or key in latest:
+            continue
+        latest[key] = {
+            "status": "human_review_recorded",
+            "review_id": int(row["id"]),
+            "claim_id": key[0],
+            "evidence_id": key[1],
+            "quote_verification_id": int(row["quote_verification_id"]),
+            "relation": row["relation"],
+            "reviewer_user_id": int(row["reviewer_user_id"]),
+            "reviewer_auth_method": row["reviewer_auth_method"],
+            "source_attachment_sha256": row["source_attachment_sha256"],
+            "extracted_text_sha256": row["extracted_text_sha256"],
+            "excerpt_sha256": row["excerpt_sha256"],
+            "reviewed_at": row["created_at"],
+            "scientific_validity": "not_determined",
+            "claim_truth": "not_determined",
+            "automatic_relation_inference": False,
+        }
+    return latest
+
+
 def evidence_traceability_record(
     evidence: Dict[str, Any],
     quote_verification_by_evidence: Dict[int, Dict[str, Any]] | None = None,
+    human_review_by_claim_evidence: Dict[tuple[int, int], Dict[str, Any]] | None = None,
+    claim_id: int | None = None,
 ) -> Dict[str, Any]:
     record = source_location_trace(evidence)
     quote_verification_by_evidence = quote_verification_by_evidence or {}
     evidence_id = evidence.get("id")
+    evidence_key = int(evidence_id) if evidence_id is not None else -1
     record["quote_verification"] = quote_verification_by_evidence.get(
-        int(evidence_id) if evidence_id is not None else -1,
+        evidence_key,
         {
             "status": "not_checked",
             "verification_id": None,
@@ -1136,6 +1189,20 @@ def evidence_traceability_record(
             "claim_support": "not_inferred_from_quote_match",
         },
     )
+    human_review_by_claim_evidence = human_review_by_claim_evidence or {}
+    if claim_id is not None:
+        record["human_relevance_review"] = human_review_by_claim_evidence.get(
+            (int(claim_id), evidence_key),
+            {"status": "not_reviewed", "review_id": None, "relation": None,
+             "quote_verification_id": None, "reviewed_at": None,
+             "scientific_validity": "not_determined", "claim_truth": "not_determined",
+             "automatic_relation_inference": False},
+        )
+    else:
+        record["human_relevance_reviews"] = [
+            review for (review_claim_id, review_evidence_id), review in human_review_by_claim_evidence.items()
+            if review_evidence_id == evidence_key
+        ]
     return record
 
 
@@ -2502,10 +2569,14 @@ def claim_synthesis_from_decision(
     unlinked_evidence_ids: List[int],
     evidence_by_id: Dict[int, Dict[str, Any]] | None = None,
     quote_verification_by_evidence: Dict[int, Dict[str, Any]] | None = None,
+    human_review_by_claim_evidence: Dict[tuple[int, int], Dict[str, Any]] | None = None,
 ) -> ClaimSynthesis:
     evidence_by_id = evidence_by_id or {}
     evidence_locations = [
-        evidence_traceability_record(evidence_by_id[evidence_id], quote_verification_by_evidence)
+        evidence_traceability_record(
+            evidence_by_id[evidence_id], quote_verification_by_evidence,
+            human_review_by_claim_evidence, decision.claim_id,
+        )
         for evidence_id in decision.evidence_ids
         if evidence_id in evidence_by_id
     ]
@@ -2567,6 +2638,10 @@ def synthesis_analysis_from_input(
         quote_verification_trace_by_evidence(user_id, list(evidence_by_id))
         if user_id is not None else {}
     )
+    human_review_by_claim_evidence = (
+        human_relevance_review_trace_by_claim_evidence(user_id, decisions)
+        if user_id is not None else {}
+    )
     unlinked_evidence_ids = sorted(
         assessment.evidence_id
         for assessment in assessments
@@ -2576,6 +2651,7 @@ def synthesis_analysis_from_input(
         claim_synthesis_from_decision(
             decision, conflicts_by_id, unlinked_evidence_ids,
             evidence_by_id, quote_verification_by_evidence,
+            human_review_by_claim_evidence,
         )
         for decision in decisions
     ]
@@ -2641,7 +2717,10 @@ def synthesis_analysis_from_input(
             decision_ids=decision_ids,
             evidence_ids=evidence_ids,
             evidence_locations=[
-                evidence_traceability_record(evidence_by_id[evidence_id], quote_verification_by_evidence)
+                evidence_traceability_record(
+                    evidence_by_id[evidence_id], quote_verification_by_evidence,
+                    human_review_by_claim_evidence,
+                )
                 for evidence_id in evidence_ids
                 if evidence_id in evidence_by_id
             ],

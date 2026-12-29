@@ -11,7 +11,7 @@ This repository includes an encrypted backup workflow:
 - Scheduled daily at 03:20 UTC and manually triggerable.
 - Uses a public Railway PostgreSQL connection string supplied as a GitHub Actions secret. A private `.railway.internal` hostname is not reachable from GitHub-hosted runners.
 - Creates a PostgreSQL 18 custom-format dump.
-- Restores the dump into a separate disposable PostgreSQL service container and verifies that public tables exist.
+- Restores the dump only into a loopback PostgreSQL endpoint on port 5432 whose database is explicitly allowlisted (`restore_verify` or `research_os_restore_*`), then verifies that public tables exist. Remote destinations and arbitrary local database names are rejected before Docker/`pg_restore` runs.
 - Encrypts the dump with GPG AES-256 before artifact upload. Raw database dumps are never uploaded.
 - Uploads the encrypted dump and SHA-256 checksum as a 30-day GitHub Actions artifact.
 
@@ -36,7 +36,7 @@ Do not paste either value into an issue, pull request, chat, or source file. The
 ## Limits and honest status
 
 - The workflow is code-complete but no production backup has been created yet.
-- It will skip backup creation with a warning until both GitHub secrets are configured.
+- The backup workflow fails explicitly when either required GitHub secret is missing; its job summary states that no backup was created. It never reports a successful run for a missing-secret configuration.
 - The first successful run must be inspected and its restore validation confirmed before this risk is considered closed.
 - GitHub artifact retention is 30 days; this is a rolling recovery window, not a permanent archive or PITR.
 - No Railway setting, production database, credential, or application deployment is changed by these files.

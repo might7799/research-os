@@ -228,9 +228,21 @@ def verify_source_metadata(
 def verify_quotation(
     excerpt: str | None,
     source_text: str | None,
+    *,
+    source_truncated: bool = False,
 ) -> QuotationVerificationResult:
-    """Verify excerpt occurrence against supplied text and issue a process receipt."""
+    """Verify excerpt occurrence and issue a receipt for the final bounded result.
+
+    A negative match against truncated source text is inconclusive, not proof that
+    the excerpt is absent. The truncation adjustment happens before receipt signing.
+    """
     raw = verify_excerpt_against_source(excerpt, source_text)
+    if source_truncated is True and raw["status"] == "not_found":
+        raw = {
+            **raw,
+            "status": "not_verifiable",
+            "reason": "source_text_truncated",
+        }
     payload = {
         "status": raw["status"],
         "method": raw["method"],

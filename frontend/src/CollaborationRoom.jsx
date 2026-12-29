@@ -45,6 +45,7 @@ export default function CollaborationRoom({ token }) {
   const [decisionDrafts, setDecisionDrafts] = useState({});
   const [decisionSaving, setDecisionSaving] = useState({});
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const handoffRequestRef = useRef(null);
 
   const loadTasks = useCallback(async (preferredId = selectedTaskId) => {
@@ -171,7 +172,7 @@ export default function CollaborationRoom({ token }) {
     event.preventDefault();
     const objective = followupObjective.trim();
     if (!objective || !selectedTaskId || handoffing) return;
-    setHandoffing(true); setError('');
+    setHandoffing(true); setError(''); setNotice('');
     try {
       // Reuse the same key when the same request is retried after a timeout.
       // A changed objective receives a fresh key and is treated as a new handoff.
@@ -208,7 +209,7 @@ export default function CollaborationRoom({ token }) {
       setFollowupObjective('');
       await loadTasks(result.task.id);
       setSelectedTaskId(result.task.id);
-      setError('تم إنشاء مهمة متابعة في قائمة الانتظار. لم يُثبت تنفيذ العامل لها بعد.');
+      setNotice('تم إنشاء مهمة متابعة في قائمة الانتظار. لم يُثبت تنفيذ العامل لها بعد.');
     } catch (err) {
       setError(err.message || 'تعذر تسليم المهمة');
     } finally { setHandoffing(false); }
@@ -352,7 +353,8 @@ export default function CollaborationRoom({ token }) {
           )}
         </div>
       </div>
-      {error && <div className="alert" role="status">{error}</div>}
+      {notice && <div className="alert" role="status">{notice}</div>}
+      {error && <div className="alert" role="alert">{error}</div>}
     </section>
   );
 }

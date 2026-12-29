@@ -18,7 +18,7 @@ from fastapi.responses import Response
 from pypdf import PdfReader
 
 from app.database import get_connection, insert_and_get_id
-from app.quote_verification import verify_excerpt_against_source
+from app.evidence_verification import verify_quotation
 
 MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024
 MAX_ACCOUNT_STORAGE_BYTES = 20 * 1024 * 1024
@@ -343,12 +343,11 @@ def create_attachments_router(get_current_user):
             raise HTTPException(status_code=404, detail="Linked evidence not found")
 
         extracted = _extract_text(attachment["mime_type"], bytes(attachment["content"]))
-        result = verify_excerpt_against_source(evidence["excerpt"], extracted["text"])
-        if extracted["truncated"] and result["status"] == "not_found":
-            result.update({
-                "status": "not_verifiable",
-                "reason": "source_text_truncated",
-            })
+        result = verify_quotation(
+            evidence["excerpt"],
+            extracted["text"],
+            source_truncated=extracted["truncated"],
+        )
 
         page = None
         if attachment["mime_type"] == "application/pdf" and result["status"] == "exact_match" and result["exact_offsets"]:
@@ -420,8 +419,9 @@ def create_attachments_router(get_current_user):
                     "id", "evidence_id", "attachment_id", "source_attachment_sha256",
                     "extracted_text_sha256", "excerpt_sha256", "verification_status",
                     "verification_method", "occurrence_count", "page",
-                    "source_text_truncated", "created_at"
+                    "created_at"
                 )},
+                "source_text_truncated": bool(row["source_text_truncated"]),
                 "exact_offsets": json.loads(row["exact_offsets_json"] or "[]"),
             }
             for row in rows

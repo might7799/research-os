@@ -61,3 +61,8 @@ Tests use synthetic metadata and source-text fixtures. They validate determinist
 ## Deferred work
 
 A trusted source-provider adapter and authenticated reviewer session/audit integration are deferred. This PR performs no network retrieval, provider API calls, database changes, or application API wiring. Any future provider adapter must enforce provider allowlists, safe URL handling, bounded response sizes/timeouts, SSRF protections, provenance capture, and explicit unavailable/ambiguous outcomes before it can be enabled.
+
+
+## Matching resource bounds
+
+Quotation matching counts overlapping occurrences, not only non-overlapping matches. It retains at most two exact offsets while preserving the total occurrence count, because downstream review gates need only distinguish a unique location from ambiguity. Source text and excerpt inputs are limited to 1,000,000 characters by the deterministic verifier. The attachment excerpt-verification endpoint is rate-limited to five requests per ten minutes per client IP by the current process-local limiter; this is a single-replica protection, not a distributed quota.

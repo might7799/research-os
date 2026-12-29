@@ -2443,6 +2443,7 @@ def test_synthesis_is_deterministic_conservative_traceable_and_isolated():
     assert human_review_trace["review_id"] == relevance_review.json()["id"]
     assert human_review_trace["relation"] == "supports"
     assert human_review_trace["quote_verification_id"] == support_verification.json()["verification_id"]
+    assert human_review_trace["quote_verification_matches_latest"] is True
     assert human_review_trace["scientific_validity"] == "not_determined"
     assert human_review_trace["claim_truth"] == "not_determined"
     assert human_review_trace["automatic_relation_inference"] is False

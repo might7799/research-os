@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import AttachmentPicker from './AttachmentPicker';
+import CollaborationRoom from './CollaborationRoom';
 import { calculateInterRaterAgreement, evaluationRecordKey, mergeEvaluationRecords, parseEvaluationJsonl } from './evaluationAgreement';
 
 const API_ROOT = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
@@ -553,6 +554,7 @@ export default function App() {
           <button className={`nav-item ${activeView === 'history' ? 'active' : ''}`} onClick={() => setActiveView('history')}>سجل أبحاثي</button>
           <button className={`nav-item ${activeView === 'claims' ? 'active' : ''}`} onClick={() => setActiveView('claims')}>الادعاءات والأدلة</button>
           <button className={`nav-item ${activeView === 'ai' ? 'active' : ''}`} onClick={() => { setActiveView('ai'); setError(''); }}>المساعد البحثي</button>
+          <button className={`nav-item ${activeView === 'collaboration' ? 'active' : ''}`} onClick={() => { setActiveView('collaboration'); setError(''); }}>غرفة التعاون</button>
           <button className={`nav-item ${activeView === 'evaluation' ? 'active' : ''}`} onClick={openEvaluationLab}>مختبر التقييم</button>
         </nav>
         <div className="user-box">
@@ -566,13 +568,15 @@ export default function App() {
         <header className="topbar">
           <div>
             <p className="eyebrow">مساحة البحث العلمي</p>
-            <h1>{activeView === 'search' ? 'ابحث واكتشف' : activeView === 'history' ? 'سجل أبحاثي' : activeView === 'ai' ? 'المساعد البحثي' : activeView === 'evaluation' ? 'مختبر التقييم العلمي' : 'الادعاءات والأدلة'}</h1>
+            <h1>{activeView === 'search' ? 'ابحث واكتشف' : activeView === 'history' ? 'سجل أبحاثي' : activeView === 'ai' ? 'المساعد البحثي' : activeView === 'evaluation' ? 'مختبر التقييم العلمي' : activeView === 'collaboration' ? 'غرفة التعاون البحثي' : 'الادعاءات والأدلة'}</h1>
           </div>
           {activeView === 'search' && <button className="primary" onClick={exportCsv} disabled={!results.length}>تصدير النتائج</button>}
         </header>
         {session?.token && <AttachmentPicker token={session.token} scopeType="general" title="مرفقات مساحة البحث" />}
 
-        {activeView === 'search' ? (
+        {activeView === 'collaboration' ? (
+          <CollaborationRoom token={session.token} />
+        ) : activeView === 'search' ? (
           <>
             <section className="search-panel">
               <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ابحث عن موضوع علمي أو عنوان دراسة..." />

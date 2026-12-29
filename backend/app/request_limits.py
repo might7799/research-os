@@ -84,6 +84,7 @@ class SensitiveRouteRateLimitMiddleware:
         (re.compile(r"^/api/ai/chat$"), 12, 600),
         (re.compile(r"^/api/ai/sessions/\d+/messages$"), 12, 600),
         (re.compile(r"^/api/claims/[0-9]+/evidence/[0-9]+/relevance-reviews$"), 10, 600),
+        (re.compile(r"^/api/attachments/\d+/verify-excerpt$"), 5, 600),
         (re.compile(r"^/api/agent-tasks$"), 5, 600),
     )
 

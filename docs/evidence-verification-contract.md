@@ -33,11 +33,11 @@ Quotation matching in `backend/app/quote_verification.py` verifies text occurren
 - `partial_metadata_match`: at least two comparable fields agree, but required fields are missing.
 - `metadata_mismatch`: one or more comparable fields conflict.
 - `not_verifiable`: insufficient comparable metadata.
-- `requires_authenticated_reviewer`: a relevance assessment is bound to the exact claim and quotation under evaluation, but no authenticated session record is available.
+- `requires_authenticated_reviewer`: metadata fields are internally consistent, the quotation has exactly one literal occurrence with an original-text offset, and a relevance assessment is bound to the exact claim and quotation; only authenticated reviewer evidence is still missing. This status must not be used when an objective check fails.
 - `relevance_assessment_mismatch`: a valid relevance receipt belongs to a different claim or excerpt and is not accepted for the current evidence record.
 - `verification_receipt_invalid`: a metadata or quotation result was not issued by the approved local verifier or was modified after issuance. An invalid or malformed relevance result is not exposed as a recorded relation and leaves traceability incomplete.
 - `traceability_checks_passed_not_authentication`: reserved for the case where metadata is internally consistent, one exact quotation occurrence has an original-text offset, and an authenticated reviewer record exists. The current PR cannot produce the authenticated reviewer record, so this status is not currently reachable through the public helper.
-- `traceability_incomplete`: one or more local traceability checks did not pass and no reviewer-authentication requirement takes precedence.
+- `traceability_incomplete`: at least one objective check failed (including metadata inconsistency or an ambiguous/non-literal quotation), or no relevance assessment was recorded. Human review cannot override these failures.
 
 No status from this module means source authentication, contextual correctness, scientific validity, or claim truth.
 
@@ -47,6 +47,7 @@ No status from this module means source authentication, contextual correctness, 
 - Never infer quotation presence from the excerpt itself.
 - A normalized match without original-text offsets cannot pass the exact-location gate.
 - An unauthenticated caller claim is not a human review.
+- The `requires_authenticated_reviewer` status is reachable only after all objective metadata and exact-location checks pass; human review cannot repair an objective failure.
 - An automated relevance suggestion is not an independent scientific judgment.
 - Never infer claim relevance from text matching.
 - Never convert a supporting relation into a truth verdict.

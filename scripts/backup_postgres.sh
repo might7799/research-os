@@ -36,11 +36,11 @@ docker run --rm --network host \
     test "$table_count" -gt 0
   '
 
-gpg --batch --yes --pinentry-mode loopback --passphrase "$BACKUP_PASSPHRASE" \
+printf '%s' "$BACKUP_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
   --symmetric --cipher-algo AES256 \
   --output "$OUTPUT_FILE" "$TMP_DIR/source.dump"
 
-gpg --batch --yes --pinentry-mode loopback --passphrase "$BACKUP_PASSPHRASE" \
+printf '%s' "$BACKUP_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
   --decrypt --output "$TMP_DIR/decrypted.dump" "$OUTPUT_FILE"
 cmp "$TMP_DIR/source.dump" "$TMP_DIR/decrypted.dump"
 sha256sum "$OUTPUT_FILE" > "$OUTPUT_FILE.sha256"

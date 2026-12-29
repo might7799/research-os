@@ -47,16 +47,32 @@ def test_backup_refuses_arbitrary_local_database_before_docker(tmp_path):
     )
 
     assert result.returncode != 0
-    assert "not on the disposable allowlist" in result.stderr
+    assert "exactly restore_verify" in result.stderr
     assert not marker.exists()
 
 
-def test_backup_allows_only_named_local_disposable_restore_target(tmp_path):
+def test_backup_refuses_prefixed_database_names_before_docker(tmp_path):
+    result, marker = run_backup_validation(
+        tmp_path, "postgresql://user:pass@127.0.0.1:5432/research_os_restore_customer"
+    )
+
+    assert result.returncode != 0
+    assert "exactly restore_verify" in result.stderr
+    assert not marker.exists()
+
+
+def test_backup_allows_only_named_local_restore_target(tmp_path):
     result, marker = run_backup_validation(
         tmp_path, "postgresql://user:pass@127.0.0.1:5432/restore_verify"
     )
 
-    # The fake Docker executable exits deliberately after proving validation
-    # accepted the allowlisted destination and reached the restore stage.
+    # Fake Docker exits deliberately after validation accepts the exact target.
     assert result.returncode == 23
     assert marker.read_text() == "invoked"
+
+
+def test_restore_never_uses_destructive_clean_flags():
+    script = SCRIPT.read_text(encoding="utf-8")
+    assert "--clean" not in script
+    assert "--if-exists" not in script
+    assert "restore_verify must be an empty disposable database" in script

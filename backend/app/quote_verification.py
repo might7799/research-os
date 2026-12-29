@@ -105,3 +105,88 @@ def verify_excerpt(excerpt: str, source_text: str) -> dict[str, Any]:
         "source_authenticity_verified": False,
         "claim_support_assessed": False,
     }
+
+def verify_excerpt_against_source(
+    excerpt: str | None,
+    source_text: str | None,
+) -> dict[str, Any]:
+    """Compatibility adapter for the conservative traceability-gate contract.
+
+    The bounded matcher above remains the single matching implementation. This
+    adapter preserves the established API consumed by evidence_verification.py:
+    normalized matches never claim exact offsets, and only a unique literal
+    occurrence can satisfy its exact-location gate.
+    """
+    if not isinstance(excerpt, str) or not excerpt.strip():
+        return {
+            "status": "not_verifiable",
+            "method": "none",
+            "reason": "excerpt_missing",
+            "occurrence_count": 0,
+            "exact_offsets": [],
+            "source_sha256": sha256_text(source_text) if isinstance(source_text, str) else None,
+            "excerpt_sha256": None,
+        }
+    if not isinstance(source_text, str) or not source_text.strip():
+        return {
+            "status": "not_verifiable",
+            "method": "none",
+            "reason": "source_text_unavailable",
+            "occurrence_count": 0,
+            "exact_offsets": [],
+            "source_sha256": None,
+            "excerpt_sha256": sha256_text(excerpt),
+        }
+    if len(source_text) > MAX_SOURCE_TEXT_CHARS:
+        return {
+            "status": "not_verifiable",
+            "method": "none",
+            "reason": "source_text_too_large",
+            "occurrence_count": 0,
+            "exact_offsets": [],
+            "source_sha256": sha256_text(source_text),
+            "excerpt_sha256": sha256_text(excerpt),
+        }
+
+    result = verify_excerpt(excerpt, source_text)
+    common = {
+        "source_sha256": result["source_text_sha256"],
+        "excerpt_sha256": result["excerpt_sha256"],
+    }
+    if result["status"] == "matched_exact":
+        return {
+            **common,
+            "status": "exact_match",
+            "method": "literal_substring",
+            "reason": None,
+            "occurrence_count": 1,
+            "exact_offsets": [result["match_start"]],
+        }
+    if result["status"] == "matched_whitespace_normalized":
+        return {
+            **common,
+            "status": "normalized_match",
+            "method": "unicode_nfc_and_whitespace",
+            "reason": None,
+            "occurrence_count": 1,
+            "exact_offsets": [],
+        }
+    if result["status"] == "ambiguous":
+        exact_count = len(_find_occurrences(source_text, excerpt))
+        multiple_status = "exact_match_multiple" if exact_count > 1 else "normalized_match_multiple"
+        return {
+            **common,
+            "status": multiple_status,
+            "method": "literal_then_whitespace_normalization",
+            "reason": None,
+            "occurrence_count": 2,
+            "exact_offsets": [],
+        }
+    return {
+        **common,
+        "status": "not_found",
+        "method": "literal_then_whitespace_normalization",
+        "reason": "excerpt_not_present_in_source_text",
+        "occurrence_count": 0,
+        "exact_offsets": [],
+    }

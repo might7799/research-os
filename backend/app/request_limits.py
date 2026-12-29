@@ -83,6 +83,8 @@ class SensitiveRouteRateLimitMiddleware:
         (re.compile(r"^/api/ai/chat$"), 12, 600),
         (re.compile(r"^/api/ai/sessions/\d+/messages$"), 12, 600),
         (re.compile(r"^/api/agent-tasks$"), 5, 600),
+        # Source extraction/matching can process large text and must be rate-limited.
+        (re.compile(r"^/api/attachments/\\d+/verify-excerpt$"), 5, 600),
     )
 
     def __init__(self, app, limiter: SlidingWindowLimiter | None = None):

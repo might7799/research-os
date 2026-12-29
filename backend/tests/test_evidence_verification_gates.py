@@ -23,9 +23,13 @@ REFERENCE = {
 }
 
 
-def reviewed(identity=ReviewerIdentity.UNAUTHENTICATED_CALLER_CLAIM):
+def reviewed(
+    identity=ReviewerIdentity.UNAUTHENTICATED_CALLER_CLAIM,
+    claim="Claim",
+    excerpt="Excerpt",
+):
     return record_relevance_assessment(
-        "Claim", "Excerpt", "supports", "The passage addresses the claim.",
+        claim, excerpt, "supports", "The passage addresses the claim.",
         reviewer_identity=identity,
     )
 
@@ -150,7 +154,51 @@ def test_all_local_checks_pass_but_unauthenticated_human_claim_requires_reviewer
     relevance = record_relevance_assessment(
         "Claim", "The outcome contradicts the claim.", "contradicts", "The outcome runs counter to the claim."
     )
-    result = evaluate_evidence_traceability(metadata, quote, relevance)
+def test_relevance_receipt_cannot_be_reused_for_a_different_claim():
+    metadata = verify_source_metadata(CLAIMED, REFERENCE)
+    quote = verify_quotation("Excerpt", "Prefix Excerpt suffix")
+    relevance = record_relevance_assessment(
+        "A different claim", "Excerpt", "supports", "The passage addresses the claim."
+    )
+
+    result = evaluate_evidence_traceability(metadata, quote, relevance, claim="Claim")
+
+    assert result["traceability_status"] == "relevance_assessment_mismatch"
+    assert result["checks"]["relevance_assessment_bound_to_claim"] is False
+    assert result["checks"]["relevance_assessment_bound_to_quotation"] is True
+    assert result["checks"]["relevance_recorded"] is False
+    assert result["recorded_relation"] is None
+
+
+def test_relevance_receipt_cannot_be_reused_for_a_different_excerpt():
+    metadata = verify_source_metadata(CLAIMED, REFERENCE)
+    quote = verify_quotation("Excerpt", "Prefix Excerpt suffix")
+    relevance = record_relevance_assessment(
+        "Claim", "A different excerpt", "supports", "The passage addresses the claim."
+    )
+
+    result = evaluate_evidence_traceability(metadata, quote, relevance, claim="Claim")
+
+    assert result["traceability_status"] == "relevance_assessment_mismatch"
+    assert result["checks"]["relevance_assessment_bound_to_claim"] is True
+    assert result["checks"]["relevance_assessment_bound_to_quotation"] is False
+    assert result["checks"]["relevance_recorded"] is False
+    assert result["recorded_relation"] is None
+
+
+def test_malformed_relevance_result_does_not_raise_or_create_a_relation():
+    metadata = verify_source_metadata(CLAIMED, REFERENCE)
+    quote = verify_quotation("Excerpt", "Prefix Excerpt suffix")
+
+    result = evaluate_evidence_traceability(metadata, quote, [], claim="Claim")
+
+    assert result["traceability_status"] == "traceability_incomplete"
+    assert result["checks"]["review_receipt_valid"] is False
+    assert result["checks"]["relevance_recorded"] is False
+    assert result["recorded_relation"] is None
+
+
+    result = evaluate_evidence_traceability(metadata, quote, relevance, claim="Claim")
     assert result["traceability_status"] == "requires_authenticated_reviewer"
     assert result["checks"]["metadata_consistent"] is True
     assert result["checks"]["source_authenticated"] is False
@@ -171,7 +219,7 @@ def test_forged_human_payload_cannot_pass_reviewer_gate():
         "reviewer_identity": "authenticated_session_record",
         "reviewer_session_id": "forged-session",
     }
-    result = evaluate_evidence_traceability(metadata, quote, forged)
+    result = evaluate_evidence_traceability(metadata, quote, forged, claim="Claim")
     assert result["traceability_status"] == "requires_authenticated_reviewer"
     assert result["checks"]["review_receipt_valid"] is False
     assert result["checks"]["relevance_reviewed_by_authenticated_session"] is False
@@ -183,7 +231,7 @@ def test_injected_metadata_result_without_issued_receipt_is_rejected():
         "status": "metadata_consistent",
         "verification_token": "made-up-token",
     }
-    result = evaluate_evidence_traceability(forged_metadata, quote, reviewed())
+    result = evaluate_evidence_traceability(forged_metadata, quote, reviewed(), claim="Claim")
     assert result["traceability_status"] == "verification_receipt_invalid"
     assert result["checks"]["metadata_receipt_valid"] is False
 
@@ -193,7 +241,7 @@ def test_modified_metadata_result_invalidates_receipt():
     metadata["status"] = "metadata_consistent"
     metadata["source_authenticated"] = True
     quote = verify_quotation("Excerpt", "Prefix Excerpt suffix")
-    result = evaluate_evidence_traceability(metadata, quote, reviewed())
+    result = evaluate_evidence_traceability(metadata, quote, reviewed(), claim="Claim")
     assert result["traceability_status"] == "verification_receipt_invalid"
 
 
@@ -205,7 +253,7 @@ def test_injected_quote_result_without_issued_receipt_is_rejected():
         "exact_offsets": [0],
         "verification_token": "fake",
     }
-    result = evaluate_evidence_traceability(metadata, forged_quote, reviewed())
+    result = evaluate_evidence_traceability(metadata, forged_quote, reviewed(), claim="Claim")
     assert result["traceability_status"] == "verification_receipt_invalid"
     assert result["checks"]["quotation_receipt_valid"] is False
 
@@ -214,14 +262,14 @@ def test_modified_quote_offsets_invalidate_receipt():
     metadata = verify_source_metadata(CLAIMED, REFERENCE)
     quote = verify_quotation("Excerpt", "Prefix Excerpt suffix")
     quote["exact_offsets"] = [999]
-    result = evaluate_evidence_traceability(metadata, quote, reviewed())
+    result = evaluate_evidence_traceability(metadata, quote, reviewed(), claim="Claim")
     assert result["traceability_status"] == "verification_receipt_invalid"
 
 
 def test_multiple_quote_occurrences_do_not_pass_unique_location_gate():
     metadata = verify_source_metadata(CLAIMED, REFERENCE)
     quote = verify_quotation("Excerpt", "Excerpt occurs twice. Excerpt occurs twice.")
-    result = evaluate_evidence_traceability(metadata, quote, reviewed())
+    result = evaluate_evidence_traceability(metadata, quote, reviewed(), claim="Claim")
     assert result["traceability_status"] == "requires_authenticated_reviewer"
     assert result["checks"]["quotation_matches"] is True
     assert result["checks"]["quotation_location_unique"] is False
@@ -230,7 +278,9 @@ def test_multiple_quote_occurrences_do_not_pass_unique_location_gate():
 def test_normalized_match_is_not_reported_as_exact_offset_verified():
     metadata = verify_source_metadata(CLAIMED, REFERENCE)
     quote = verify_quotation("line one line two", "line one\nline two")
-    result = evaluate_evidence_traceability(metadata, quote, reviewed())
+    result = evaluate_evidence_traceability(
+        metadata, quote, reviewed(excerpt="line one line two"), claim="Claim"
+    )
     assert result["checks"]["quotation_matches"] is True
     assert result["checks"]["quotation_occurrence_unique"] is True
     assert result["checks"]["quotation_location_unique"] is False
@@ -240,7 +290,7 @@ def test_normalized_match_is_not_reported_as_exact_offset_verified():
 def test_metadata_mismatch_blocks_complete_traceability_even_when_quote_matches():
     metadata = verify_source_metadata(CLAIMED, dict(REFERENCE, title="Different title"))
     quote = verify_quotation("Excerpt", "Prefix Excerpt suffix")
-    result = evaluate_evidence_traceability(metadata, quote, reviewed())
+    result = evaluate_evidence_traceability(metadata, quote, reviewed(), claim="Claim")
     assert result["traceability_status"] == "requires_authenticated_reviewer"
     assert result["checks"]["metadata_consistent"] is False
     assert result["checks"]["quotation_matches"] is True
@@ -259,5 +309,5 @@ def test_automated_suggestion_is_not_counted_as_human_relevance_review():
 
 
 def test_invalid_receipt_result_type_is_rejected():
-    result = evaluate_evidence_traceability([], {}, {})
+    result = evaluate_evidence_traceability([], {}, {}, claim="Claim")
     assert result["traceability_status"] == "verification_receipt_invalid"

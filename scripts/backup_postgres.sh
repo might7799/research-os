@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${DATABASE_URL:?DATABASE_URL is required}"
+: "${VERIFY_DATABASE_URL:?VERIFY_DATABASE_URL must point to a separate disposable database}"
+: "${BACKUP_PASSPHRASE:?BACKUP_PASSPHRASE is required}"
+
+OUTPUT_FILE="${OUTPUT_FILE:-$PWD/research-os-postgres-$(date -u +%Y%m%dT%H%M%SZ).dump.gpg}"
+mkdir -p "$(dirname "$OUTPUT_FILE")"
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
+
+python - <<'PY'
+import os
+from urllib.parse import urlsplit
+
+def identity(value):
+    parsed = urlsplit(value)
+    return (parsed.hostname, parsed.port, parsed.path.rstrip("/"))
+
+if identity(os.environ["DATABASE_URL"]) == identity(os.environ["VERIFY_DATABASE_URL"]):
+    raise SystemExit("Refusing to restore a backup into the source database")
+PY
+
+docker run --rm --network host \
+  -e DATABASE_URL \
+  -e VERIFY_DATABASE_URL \
+  -v "$TMP_DIR:/backup" \
+  postgres:18-alpine sh -euc '
+    pg_dump "$DATABASE_URL" --format=custom --no-owner --no-acl --file=/backup/source.dump
+    pg_restore --list /backup/source.dump >/dev/null
+    pg_restore --exit-on-error --no-owner --no-acl --clean --if-exists \
+      --dbname="$VERIFY_DATABASE_URL" /backup/source.dump
+    table_count="$(psql "$VERIFY_DATABASE_URL" -Atqc \
+      "SELECT COUNT(*) FROM pg_catalog.pg_tables WHERE schemaname = '''public'''")"
+    test "$table_count" -gt 0
+  '
+
+gpg --batch --yes --pinentry-mode loopback --passphrase "$BACKUP_PASSPHRASE" \
+  --symmetric --cipher-algo AES256 \
+  --output "$OUTPUT_FILE" "$TMP_DIR/source.dump"
+
+gpg --batch --yes --pinentry-mode loopback --passphrase "$BACKUP_PASSPHRASE" \
+  --decrypt --output "$TMP_DIR/decrypted.dump" "$OUTPUT_FILE"
+cmp "$TMP_DIR/source.dump" "$TMP_DIR/decrypted.dump"
+sha256sum "$OUTPUT_FILE" > "$OUTPUT_FILE.sha256"
+
+printf 'Encrypted backup created and archive restore validated: %s\n' "$OUTPUT_FILE"

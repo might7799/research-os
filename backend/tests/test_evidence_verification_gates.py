@@ -140,7 +140,7 @@ def test_quote_receipt_is_issued_by_approved_verifier():
     quote = verify_quotation("matching excerpt", "A source with matching excerpt.")
     assert quote["status"] == "exact_match"
     assert quote["occurrence_count"] == 1
-    assert quote["exact_offsets"] == [13]
+    assert quote["exact_offsets"] == [14]
     assert quote["verification_token"]
 
 
@@ -228,7 +228,7 @@ def test_multiple_quote_occurrences_do_not_pass_unique_location_gate():
 
 def test_normalized_match_is_not_reported_as_exact_offset_verified():
     metadata = verify_source_metadata(CLAIMED, REFERENCE)
-    quote = verify_quotation("line one line two", "line one\\nline two")
+    quote = verify_quotation("line one line two", "line one\nline two")
     result = evaluate_evidence_traceability(metadata, quote, reviewed())
     assert result["checks"]["quotation_matches"] is True
     assert result["checks"]["quotation_occurrence_unique"] is True

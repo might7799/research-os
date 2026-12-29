@@ -18,7 +18,7 @@ from typing import Any, NotRequired, TypedDict
 
 from app.quote_verification import verify_excerpt_against_source
 
-_DOI_PATTERN = re.compile(r"^10\\.\\d{4,9}/\\S+$")
+_DOI_PATTERN = re.compile(r"^10\.\d{4,9}/\S+$")
 _RELATIONS = {
     "supports",
     "partially_supports",
@@ -77,6 +77,7 @@ class RelevanceAssessment(TypedDict):
     scientific_validity: str
     claim_truth: str
     automatic_relation_inference: bool
+    verification_token: str
 
 
 def _clean_text(value: Any) -> str:
@@ -298,6 +299,7 @@ def evaluate_evidence_traceability(
             "checks": {
                 "metadata_receipt_valid": metadata_receipt_valid,
                 "quotation_receipt_valid": quotation_receipt_valid,
+            "review_receipt_valid": review_receipt_valid,
                 "source_authenticated": False,
             },
             "scientific_validity": "not_determined",
@@ -314,6 +316,7 @@ def evaluate_evidence_traceability(
     quote_offsets = quotation_result["exact_offsets"]
     relation = (relevance_result or {}).get("relation", "unassessed")
     reviewer_identity = (relevance_result or {}).get("reviewer_identity")
+    review_receipt_valid = _has_valid_receipt("review", relevance_result)
 
     metadata_consistent = metadata_status == "metadata_consistent"
     quote_matches = quote_status in _QUOTE_MATCH_STATUSES
@@ -322,6 +325,7 @@ def evaluate_evidence_traceability(
     relevance_recorded = relation in _RELATIONS - {"unassessed"}
     authenticated_human_review = (
         relevance_recorded
+        and review_receipt_valid
         and reviewer_identity == ReviewerIdentity.AUTHENTICATED_SESSION_RECORD.value
         and isinstance((relevance_result or {}).get("reviewer_session_id"), str)
         and bool((relevance_result or {}).get("reviewer_session_id"))

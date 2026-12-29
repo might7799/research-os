@@ -56,6 +56,20 @@ jobs:
       - name: Build production Docker image
         run: docker build -t research-os:ci .
 
+      - name: Install pinned Playwright test runner
+        working-directory: frontend
+        run: npm install --no-save --package-lock=false @playwright/test@1.55.0
+
+      - name: Install Chromium for browser tests
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Run collaboration browser workflow
+        working-directory: frontend
+        env:
+          CI: "true"
+        run: npx playwright test --config=playwright.config.js
+
   postgres-integration:
     runs-on: ubuntu-latest
     services:

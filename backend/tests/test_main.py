@@ -3448,6 +3448,7 @@ def test_claim_critic_abstract_only_uses_supporting_evidence_types():
             evidence = client.post(
                 "/api/evidence", headers=headers,
                 json={
+                    "source_id": f"test-source-{claim_id}-{index}",
                     "source_title": f"Source {claim_id}-{index}",
                     "excerpt": f"Passage {claim_id}-{index}",
                     "evidence_type": evidence_type,

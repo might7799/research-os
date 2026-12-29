@@ -389,7 +389,7 @@ def test_pdf_page_mapping_uses_extracted_text_spans_not_page_marker_text(monkeyp
 
     alpha_offset = extracted["text"].index("Alpha passage")
     beta_offset = extracted["text"].index("Beta passage")
-    spoof_offset = extracted["text"].index("spoofed")
+    spoof_offset = extracted["text"].index("[صفحة 99]")
     marker_offset = extracted["text"].index("[صفحة 2]")
 
     assert attachments_module._page_for_offset(extracted["page_spans"], alpha_offset) == 1

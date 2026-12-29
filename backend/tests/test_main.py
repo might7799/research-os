@@ -3514,3 +3514,25 @@ def test_create_evidence_rejects_blank_locator_and_timezone_free_timestamp():
         "source_location_recorded_at": "2026-12-29T10:00:00",
     })
     assert naive_timestamp.status_code == 422
+
+
+def test_human_relevance_review_trace_flags_superseded_quote_verification():
+    record = main_module.evidence_traceability_record(
+        {"id": 41},
+        {41: {"verification_id": 12, "status": "unique_literal_match_recorded"}},
+        {
+            (7, 41): {
+                "status": "human_review_recorded",
+                "review_id": 9,
+                "quote_verification_id": 11,
+                "relation": "supports",
+            }
+        },
+        claim_id=7,
+    )
+
+    review = record["human_relevance_review"]
+    assert review["status"] == "human_review_recorded_for_prior_verification"
+    assert review["quote_verification_matches_latest"] is False
+    assert review["quote_verification_id"] == 11
+    assert record["quote_verification"]["verification_id"] == 12

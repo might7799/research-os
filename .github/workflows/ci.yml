@@ -94,7 +94,7 @@ jobs:
 
       - name: Verify collaboration room in headless Chromium
         working-directory: frontend
-        run: node e2e/collaboration-room.browser.test.mjs
+        run: node e2e/collaboration-room.browser.mjs
 
   postgres-integration:
     runs-on: ubuntu-latest

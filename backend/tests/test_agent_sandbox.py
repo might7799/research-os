@@ -25,7 +25,7 @@ def test_sandbox_requires_absolute_allowlisted_worker_command():
 
 def test_sandbox_rejects_unknown_worker_before_any_execution():
     sandbox = _sandbox()
-    with pytest.raises(SandboxError, match="not registered"):
+    with pytest.raises(SandboxError, match="registered for this task type"):
         sandbox.run("task_supplied_command", {"objective": "no"})
 
 

@@ -26,7 +26,7 @@ def main() -> int:
         cwd=ROOT, text=True, capture_output=True, timeout=180, check=False,
     )
     if build.returncode:
-        raise RuntimeError("sandbox test image build failed")
+        raise RuntimeError(f"sandbox test image build failed: {build.stderr[-3000:]}")
     image = subprocess.check_output(
         ["docker", "image", "inspect", TAG, "--format", "{{.Id}}"], text=True, timeout=10
     ).strip()

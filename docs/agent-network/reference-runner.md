@@ -109,11 +109,26 @@ build provenance must be reviewed. Networkless execution means research
 handlers cannot directly browse the web; controlled egress through a separate
 broker/proxy is not implemented.
 
-Use SandboxedHandler in the local handler registry to adapt a fixed worker ID
-to the runner's handler interface. Ordinary Python callables still execute
-inside the runner process and are suitable only for trusted local code. The
+The CLI can construct the adapter registry from explicit operator-owned
+environment configuration. It remains disabled by default. To opt in on a
+disposable, verified worker host, set `RESEARCH_OS_ENABLE_DOCKER_SANDBOX=1`,
+`RESEARCH_OS_SANDBOX_IMAGE` to a locally available immutable SHA-256 image
+reference, and `RESEARCH_OS_SANDBOX_WORKER_COMMANDS` to a JSON object mapping
+only approved task types (`general_research`, `research_design`,
+`evidence_assessment`) to fixed argument arrays, for example:
+
+```bash
+RESEARCH_OS_ENABLE_DOCKER_SANDBOX=1
+RESEARCH_OS_SANDBOX_IMAGE=sha256:<64-hex-digest>
+RESEARCH_OS_SANDBOX_WORKER_COMMANDS='{"general_research":["/opt/research-os/worker"]}'
+```
+
+These values are operator configuration, never task fields. The CLI rejects
+unknown task types, malformed command maps, missing image/command values, and
+attempts to combine the sandbox with the receipt-only test handler. The
 default registry remains empty; no real research handler is enabled by this
-change. If Docker is unavailable, the pinned image is absent, or the runtime
+change. Ordinary Python callables still execute inside the runner process and
+are suitable only for trusted local code. If Docker is unavailable, the pinned image is absent, or the runtime
 cannot enforce its container settings, the sandbox raises an error and does
 not fall back to in-process execution.
 

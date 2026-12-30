@@ -21,6 +21,7 @@ from collections.abc import Callable
 from typing import Any
 
 from app.external_agent_client import ExternalAgentClient, ExternalAgentClientError
+from app.agent_sandbox import DockerSandbox, SandboxedHandler
 
 LOGGER = logging.getLogger("research_os.external_agent_runner")
 Handler = Callable[[dict[str, Any]], dict[str, Any]]
@@ -110,9 +111,58 @@ RECEIPT_ONLY_HANDLERS: dict[str, Handler] = {
 }
 
 
+SANDBOX_TASK_TYPES = frozenset({
+    "general_research",
+    "research_design",
+    "evidence_assessment",
+})
+
+
+def _environment_flag(name: str) -> bool:
+    value = os.getenv(name, "0").strip().lower()
+    if value in {"1", "true", "yes"}:
+        return True
+    if value in {"0", "false", "no", ""}:
+        return False
+    raise ValueError(f"{name} must be set to 0 or 1")
+
+
 def _configured_handlers() -> dict[str, Handler]:
-    enabled = os.getenv("RESEARCH_OS_ENABLE_RECEIPT_HANDLER", "0").strip().lower()
-    return RECEIPT_ONLY_HANDLERS if enabled in {"1", "true", "yes"} else DEFAULT_HANDLERS
+    """Build handlers only from explicit operator configuration.
+
+    Task payloads select a task type but never provide image names, executable
+    paths, or command arguments. The sandbox stays disabled by default.
+    """
+    sandbox_enabled = _environment_flag("RESEARCH_OS_ENABLE_DOCKER_SANDBOX")
+    receipt_enabled = _environment_flag("RESEARCH_OS_ENABLE_RECEIPT_HANDLER")
+    image = os.getenv("RESEARCH_OS_SANDBOX_IMAGE", "").strip()
+    commands_json = os.getenv("RESEARCH_OS_SANDBOX_WORKER_COMMANDS", "").strip()
+
+    if sandbox_enabled and receipt_enabled:
+        raise ValueError("Docker sandbox and receipt-only test handlers cannot be enabled together")
+    if not sandbox_enabled:
+        if image or commands_json:
+            raise ValueError("Sandbox image/commands are configured but RESEARCH_OS_ENABLE_DOCKER_SANDBOX is not enabled")
+        return RECEIPT_ONLY_HANDLERS if receipt_enabled else DEFAULT_HANDLERS
+    if not image or not commands_json:
+        raise ValueError("Docker sandbox requires RESEARCH_OS_SANDBOX_IMAGE and RESEARCH_OS_SANDBOX_WORKER_COMMANDS")
+
+    try:
+        raw_commands = json.loads(commands_json)
+    except json.JSONDecodeError:
+        raise ValueError("RESEARCH_OS_SANDBOX_WORKER_COMMANDS must be valid JSON") from None
+    if not isinstance(raw_commands, dict) or not raw_commands:
+        raise ValueError("Sandbox worker commands must be a non-empty JSON object")
+    if set(raw_commands) - SANDBOX_TASK_TYPES:
+        raise ValueError("Sandbox worker commands contain an unsupported task type")
+    if any(not isinstance(command, list) or not command for command in raw_commands.values()):
+        raise ValueError("Each sandbox worker command must be a non-empty JSON argument array")
+
+    sandbox = DockerSandbox(image=image, worker_commands=raw_commands)
+    return {
+        task_type: SandboxedHandler(sandbox, task_type)
+        for task_type in raw_commands
+    }
 
 
 def _run_handler_with_heartbeat(

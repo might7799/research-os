@@ -10,6 +10,7 @@ from app.external_agent_runner import (
     deterministic_intake_handler,
     run_loop,
     run_once,
+    _configured_handlers,
 )
 
 
@@ -315,3 +316,64 @@ def test_runner_rejects_ambiguous_token_sources(monkeypatch, tmp_path):
     monkeypatch.setenv("RESEARCH_OS_AGENT_TOKEN", "ros_ext_" + "d" * 43)
     with pytest.raises(ValueError, match="do not also set"):
         _load_agent_token()
+
+
+
+def test_sandboxed_handlers_are_disabled_by_default(monkeypatch):
+    monkeypatch.delenv("RESEARCH_OS_ENABLE_DOCKER_SANDBOX", raising=False)
+    monkeypatch.delenv("RESEARCH_OS_ENABLE_RECEIPT_HANDLER", raising=False)
+    monkeypatch.delenv("RESEARCH_OS_SANDBOX_IMAGE", raising=False)
+    monkeypatch.delenv("RESEARCH_OS_SANDBOX_WORKER_COMMANDS", raising=False)
+    assert _configured_handlers() == {}
+
+
+def test_sandbox_configuration_requires_explicit_enable_flag(monkeypatch):
+    monkeypatch.setenv("RESEARCH_OS_SANDBOX_IMAGE", "sha256:" + "a" * 64)
+    monkeypatch.setenv(
+        "RESEARCH_OS_SANDBOX_WORKER_COMMANDS",
+        '{"general_research":["/worker"]}',
+    )
+    monkeypatch.delenv("RESEARCH_OS_ENABLE_DOCKER_SANDBOX", raising=False)
+    with pytest.raises(ValueError, match="not enabled"):
+        _configured_handlers()
+
+
+def test_sandbox_configuration_builds_only_operator_allowlisted_handlers(monkeypatch):
+    from app.agent_sandbox import SandboxedHandler
+
+    monkeypatch.setenv("RESEARCH_OS_ENABLE_DOCKER_SANDBOX", "1")
+    monkeypatch.delenv("RESEARCH_OS_ENABLE_RECEIPT_HANDLER", raising=False)
+    monkeypatch.setenv("RESEARCH_OS_SANDBOX_IMAGE", "sha256:" + "a" * 64)
+    monkeypatch.setenv(
+        "RESEARCH_OS_SANDBOX_WORKER_COMMANDS",
+        '{"general_research":["/opt/worker"],"research_design":["/opt/design-worker"]}',
+    )
+    handlers = _configured_handlers()
+    assert set(handlers) == {"general_research", "research_design"}
+    assert all(isinstance(handler, SandboxedHandler) for handler in handlers.values())
+    assert handlers["general_research"].worker_id == "general_research"
+
+
+@pytest.mark.parametrize("commands", [
+    '["/worker"]',
+    '{"task_supplied":["/worker"]}',
+    '{"general_research":" /worker "}',
+    '{"general_research":[]}',
+    'not-json',
+])
+def test_sandbox_configuration_rejects_invalid_or_unapproved_commands(monkeypatch, commands):
+    monkeypatch.setenv("RESEARCH_OS_ENABLE_DOCKER_SANDBOX", "1")
+    monkeypatch.delenv("RESEARCH_OS_ENABLE_RECEIPT_HANDLER", raising=False)
+    monkeypatch.setenv("RESEARCH_OS_SANDBOX_IMAGE", "sha256:" + "a" * 64)
+    monkeypatch.setenv("RESEARCH_OS_SANDBOX_WORKER_COMMANDS", commands)
+    with pytest.raises(ValueError):
+        _configured_handlers()
+
+
+def test_sandbox_and_receipt_test_handler_cannot_be_enabled_together(monkeypatch):
+    monkeypatch.setenv("RESEARCH_OS_ENABLE_DOCKER_SANDBOX", "1")
+    monkeypatch.setenv("RESEARCH_OS_ENABLE_RECEIPT_HANDLER", "1")
+    monkeypatch.setenv("RESEARCH_OS_SANDBOX_IMAGE", "sha256:" + "a" * 64)
+    monkeypatch.setenv("RESEARCH_OS_SANDBOX_WORKER_COMMANDS", '{"general_research":["/worker"]}')
+    with pytest.raises(ValueError, match="cannot be enabled together"):
+        _configured_handlers()

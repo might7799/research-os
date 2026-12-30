@@ -102,10 +102,17 @@ def assess_inference_integrity(
 
         review = human_review_by_claim_evidence.get((claim_id, evidence_id), {})
         review_status = review.get("status") or "not_reviewed"
-        current_review = (
-            review_status == "human_review_recorded"
-            and review.get("quote_verification_matches_latest") is True
+        review_matches_quote = (
+            review.get("quote_verification_matches_latest") is True
+            or (
+                review.get("quote_verification_id") is not None
+                and review.get("quote_verification_id") == quote.get("verification_id")
+                and review.get("source_attachment_sha256") == quote.get("source_attachment_sha256")
+                and review.get("extracted_text_sha256") == quote.get("extracted_text_sha256")
+                and review.get("excerpt_sha256") == quote.get("excerpt_sha256")
+            )
         )
+        current_review = review_status == "human_review_recorded" and review_matches_quote
         if not current_review:
             reasons.append(
                 "human_relevance_review_stale"

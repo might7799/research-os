@@ -1,7 +1,7 @@
-"""Owner-managed external agent identities.
+"""Owner-managed external agent identities and bearer authentication.
 
-Phase B deliberately stops at identity and authentication. It does not expose
-task claiming, result submission, provider execution, code execution, or deploys.
+External task execution is implemented in external_agent_tasks.py and uses
+separate server-controlled task scopes.
 """
 from __future__ import annotations
 

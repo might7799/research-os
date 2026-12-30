@@ -187,17 +187,15 @@ class DockerSandbox:
                 bufsize=0, start_new_session=True,
             )
             assert process.stdin is not None and process.stdout is not None and process.stderr is not None
-            try:
-                process.stdin.write(encoded)
-                process.stdin.close()
-            except (BrokenPipeError, OSError):
-                try:
-                    process.stdin.close()
-                except OSError:
-                    pass
-            for stream, label in ((process.stdout, "stdout"), (process.stderr, "stderr")):
+            # Supervise stdin writes in the same deadline/cancellation loop as
+            # output reads. A worker that never consumes a large input must not
+            # block the runner before its wall-clock deadline is enforced.
+            for stream in (process.stdin, process.stdout, process.stderr):
                 os.set_blocking(stream.fileno(), False)
-                selector.register(stream, selectors.EVENT_READ, label)
+            pending_input = memoryview(encoded)
+            selector.register(process.stdin, selectors.EVENT_WRITE, "stdin")
+            selector.register(process.stdout, selectors.EVENT_READ, "stdout")
+            selector.register(process.stderr, selectors.EVENT_READ, "stderr")
             while selector.get_map():
                 if cancelled is not None and cancelled():
                     self._terminate_or_raise(name, process)
@@ -207,6 +205,18 @@ class DockerSandbox:
                     self._terminate_or_raise(name, process)
                     raise SandboxTimeout("Sandbox worker exceeded its execution deadline")
                 for key, _ in selector.select(timeout=min(0.1, remaining)):
+                    if key.data == "stdin":
+                        try:
+                            written = os.write(key.fileobj.fileno(), pending_input[:8192])
+                        except (BrokenPipeError, OSError):
+                            written = 0
+                            pending_input = memoryview(b"")
+                        else:
+                            pending_input = pending_input[written:]
+                        if not pending_input:
+                            selector.unregister(key.fileobj)
+                            key.fileobj.close()
+                        continue
                     chunk = os.read(key.fileobj.fileno(), 8192)
                     if not chunk:
                         selector.unregister(key.fileobj)

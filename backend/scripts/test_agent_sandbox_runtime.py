@@ -75,6 +75,19 @@ def main() -> int:
     else:
         raise AssertionError("sandbox did not enforce its wall-clock deadline")
 
+    blocked_input = DockerSandbox(
+        image=image,
+        worker_commands={"blocked": (*WORKER, "no-read")},
+        timeout_seconds=1,
+        max_input_bytes=64 * 1024,
+    )
+    try:
+        blocked_input.run("blocked", {"objective": "x" * (64 * 1024 - 32)})
+    except SandboxTimeout:
+        pass
+    else:
+        raise AssertionError("a worker that does not consume stdin bypassed the deadline")
+
     bounded = DockerSandbox(
         image=image, worker_commands={"fixture": WORKER},
         timeout_seconds=10, max_output_bytes=1024,

@@ -5,6 +5,11 @@ import socket
 import sys
 import time
 
+if len(sys.argv) > 1 and sys.argv[1] == "no-read":
+    # Deliberately do not consume stdin: the parent must still enforce timeout.
+    time.sleep(30)
+    raise SystemExit(0)
+
 task = json.load(sys.stdin)
 mode = task.get("mode", "probe")
 

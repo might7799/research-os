@@ -102,6 +102,8 @@ def _event(conn, agent_id: str, owner_id: int, actor_id: int,
 
 def create_agent(owner_id: int, actor_id: int, payload: ExternalAgentCreate) -> tuple[dict, str]:
     _require_enabled()
+    if not payload.display_name.strip() or not payload.provider_name.strip() or not payload.agent_version.strip():
+        raise HTTPException(status_code=422, detail="Display name, provider name, and agent version must not be blank")
     if payload.provider_kind == "hosted" and os.getenv("AGENT_NETWORK_ALLOW_HOSTED", "0").lower() not in {"1", "true", "yes"}:
         raise HTTPException(status_code=403, detail="Hosted agents are not enabled")
     unknown = sorted(set(payload.capabilities) - ALLOWED_CAPABILITIES)

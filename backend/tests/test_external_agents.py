@@ -236,3 +236,14 @@ def test_external_agent_cannot_request_privileged_scopes(monkeypatch):
         json=create_payload(scopes=["tasks:claim", "admin:all"]),
     )
     assert response.status_code == 422
+
+
+def test_external_agent_rejects_blank_identity_metadata(monkeypatch):
+    headers, owner_id = register_user("external_blank")
+    enable_registry(monkeypatch, owner_id)
+    response = client.post(
+        "/api/agent-network/v1/agents",
+        headers=headers,
+        json=create_payload(display_name="   "),
+    )
+    assert response.status_code == 422

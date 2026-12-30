@@ -228,16 +228,20 @@ def change_agent_status(
         if action == "activate" and str(row["expires_at"]) <= _utc_now().strftime("%Y-%m-%d %H:%M:%S"):
             raise HTTPException(status_code=409, detail="Expired identity must receive a new token")
         if action == "revoke":
-            conn.execute(
+            cursor = conn.execute(
                 """UPDATE external_agents SET status = 'revoked', token_digest = NULL,
-                   revoked_at = CURRENT_TIMESTAMP WHERE id = ? AND owner_user_id = ?""",
-                (agent_id, owner_id),
+                   revoked_at = CURRENT_TIMESTAMP
+                   WHERE id = ? AND owner_user_id = ? AND status = ?""",
+                (agent_id, owner_id, row["status"]),
             )
         else:
-            conn.execute(
-                "UPDATE external_agents SET status = ? WHERE id = ? AND owner_user_id = ?",
-                (new_status, agent_id, owner_id),
+            cursor = conn.execute(
+                """UPDATE external_agents SET status = ?
+                   WHERE id = ? AND owner_user_id = ? AND status = ?""",
+                (new_status, agent_id, owner_id, row["status"]),
             )
+        if cursor.rowcount != 1:
+            raise HTTPException(status_code=409, detail="External agent state changed; retry the operation")
         _event(conn, agent_id, owner_id, actor_id, action, {"from": row["status"], "to": new_status})
         updated = conn.execute(
             """SELECT id, owner_user_id, display_name, provider_kind, provider_name,
@@ -265,11 +269,14 @@ def rotate_agent_token(
             raise HTTPException(status_code=404, detail="External agent not found")
         if row["status"] != "active":
             raise HTTPException(status_code=409, detail="Only active identities can rotate credentials")
-        conn.execute(
+        cursor = conn.execute(
             """UPDATE external_agents SET token_digest = ?, token_prefix = ?,
-               expires_at = ?, last_used_at = NULL WHERE id = ? AND owner_user_id = ?""",
+               expires_at = ?, last_used_at = NULL
+               WHERE id = ? AND owner_user_id = ? AND status = 'active'""",
             (_token_digest(token), token[:16], expires, agent_id, owner_id),
         )
+        if cursor.rowcount != 1:
+            raise HTTPException(status_code=409, detail="External agent state changed; retry token rotation")
         _event(conn, agent_id, owner_id, actor_id, "token_rotated", {
             "previous_token_invalidated_immediately": True,
             "expires_at": expires.isoformat() + "Z",
@@ -304,10 +311,14 @@ def authenticate_external_agent(authorization: str | None) -> dict:
         ).fetchone()
         if not row:
             raise HTTPException(status_code=401, detail="Invalid external agent credentials")
-        conn.execute(
-            "UPDATE external_agents SET last_used_at = ? WHERE id = ? AND token_digest = ?",
-            (now, row["id"], digest),
-        )
+        refreshed = conn.execute(
+            """UPDATE external_agents SET last_used_at = ?
+               WHERE id = ? AND token_digest = ? AND status = 'active' AND expires_at > ?
+               RETURNING id""",
+            (now, row["id"], digest, now),
+        ).fetchone()
+        if not refreshed:
+            raise HTTPException(status_code=401, detail="Invalid external agent credentials")
     agent = _public_agent(row)
     if "identity:read" not in agent["scopes"]:
         raise HTTPException(status_code=403, detail="External agent scope is insufficient")

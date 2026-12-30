@@ -164,7 +164,7 @@ def create_agent(
         _event(conn, agent_id, owner_id, actor_id, "created_and_activated", {
             "provider_kind": payload.provider_kind,
             "capabilities": sorted(payload.capabilities),
-            "granted_scopes": sorted(GRANTED_SCOPES),
+            "granted_scopes": sorted(granted_scopes),
         })
         row = conn.execute(
             """SELECT id, owner_user_id, display_name, provider_kind, provider_name,

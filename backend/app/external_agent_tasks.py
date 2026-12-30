@@ -6,6 +6,7 @@ to one owner-managed external identity. No model/provider execution occurs here.
 from __future__ import annotations
 
 import json
+import secrets
 import uuid
 from typing import Any, Literal
 
@@ -77,6 +78,21 @@ def _event(conn, task_id: str, owner_id: int, agent_id: str,
            VALUES (?, ?, ?, ?, ?)""",
         (task_id, owner_id, agent_id, event_type, _json(metadata or {})),
     )
+
+
+def _lock_active_credential(conn, agent: dict) -> None:
+    query = """SELECT status, token_digest FROM external_agents
+               WHERE id = ? AND owner_user_id = ?"""
+    if getattr(conn, "is_postgresql", False):
+        query += " FOR UPDATE"
+    row = conn.execute(
+        query, (agent["id"], agent["owner_user_id"])
+    ).fetchone()
+    expected = agent.get("_credential_digest") or ""
+    actual = (row["token_digest"] or "") if row else ""
+    if (not row or row["status"] != "active" or not actual
+            or not expected or not secrets.compare_digest(actual, expected)):
+        raise HTTPException(status_code=401, detail="External agent credential is no longer active")
 
 
 def _allowed_task_types(agent: dict) -> tuple[str, ...]:
@@ -188,6 +204,7 @@ def claim_external_task(agent: dict, lease_seconds: int = LEASE_SECONDS) -> dict
     owner_id = int(agent["owner_user_id"])
     with get_connection() as conn:
         is_postgresql = getattr(conn, "is_postgresql", False)
+        _lock_active_credential(conn, agent)
         lease_clock = "clock_timestamp()" if is_postgresql else "CURRENT_TIMESTAMP"
         exhausted = conn.execute(
             f"""UPDATE external_agent_tasks
@@ -253,6 +270,7 @@ def heartbeat_external_task(agent: dict, task_id: str,
                             lease_seconds: int = LEASE_SECONDS) -> bool:
     lease_seconds = max(15, min(int(lease_seconds), MAX_LEASE_SECONDS))
     with get_connection() as conn:
+        _lock_active_credential(conn, agent)
         if getattr(conn, "is_postgresql", False):
             cursor = conn.execute(
                 """UPDATE external_agent_tasks
@@ -289,6 +307,7 @@ def submit_external_task_result(agent: dict, task_id: str,
         raise HTTPException(status_code=422, detail="A successful result cannot include an error_code")
 
     with get_connection() as conn:
+        _lock_active_credential(conn, agent)
         lease_clock = "clock_timestamp()" if getattr(conn, "is_postgresql", False) else "CURRENT_TIMESTAMP"
         row = conn.execute(
             f"""UPDATE external_agent_tasks

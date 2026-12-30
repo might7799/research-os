@@ -1,4 +1,5 @@
 import pytest
+from subprocess import CompletedProcess
 
 from app.agent_sandbox import DockerSandbox, SandboxError, SandboxTerminationUnconfirmed, SandboxedHandler
 from app.external_agent_client import ExternalAgentClientError
@@ -72,3 +73,26 @@ def test_sandboxed_handler_propagates_cooperative_cancellation():
 
 def test_unconfirmed_container_termination_requires_owner_reconciliation():
     assert issubclass(SandboxTerminationUnconfirmed, ExternalAgentClientError)
+
+
+def test_unconfirmed_container_termination_fails_closed(monkeypatch):
+    sandbox = _sandbox()
+
+    def unavailable(*args, **kwargs):
+        return CompletedProcess(args=args, returncode=1, stdout="", stderr="daemon unavailable")
+
+    monkeypatch.setattr(sandbox, "_docker", unavailable)
+    assert sandbox._stop_container("research-os-agent-test", None) is False
+    with pytest.raises(SandboxTerminationUnconfirmed):
+        sandbox._terminate_or_raise("research-os-agent-test", None)
+
+
+def test_sandbox_fails_closed_without_docker(monkeypatch):
+    monkeypatch.setattr("app.agent_sandbox.shutil.which", lambda _name: None)
+    sandbox = DockerSandbox(
+        image="sha256:" + "b" * 64,
+        worker_commands={"research": ("/usr/local/bin/python", "/worker.py")},
+    )
+    from app.agent_sandbox import SandboxUnavailable
+    with pytest.raises(SandboxUnavailable, match="unavailable"):
+        sandbox.run("research", {"objective": "test"})

@@ -270,7 +270,7 @@ def rotate_agent_token(
     expires = now + timedelta(days=_token_ttl_days())
     with get_connection() as conn:
         row = conn.execute(
-            "SELECT status FROM external_agents WHERE id = ? AND owner_user_id = ?",
+            "SELECT status, token_digest FROM external_agents WHERE id = ? AND owner_user_id = ?",
             (agent_id, owner_id),
         ).fetchone()
         if not row:
@@ -280,8 +280,9 @@ def rotate_agent_token(
         cursor = conn.execute(
             """UPDATE external_agents SET token_digest = ?, token_prefix = ?,
                expires_at = ?, last_used_at = NULL
-               WHERE id = ? AND owner_user_id = ? AND status = 'active'""",
-            (_token_digest(token), token[:16], expires, agent_id, owner_id),
+               WHERE id = ? AND owner_user_id = ? AND status = 'active'
+                 AND token_digest = ?""",
+            (_token_digest(token), token[:16], expires, agent_id, owner_id, row["token_digest"]),
         )
         if cursor.rowcount != 1:
             raise HTTPException(status_code=409, detail="External agent state changed; retry token rotation")

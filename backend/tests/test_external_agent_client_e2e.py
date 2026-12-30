@@ -196,6 +196,66 @@ def test_reference_client_completes_real_http_task_cycle(monkeypatch):
             event_types = [event["event_type"] for event in events.json()["events"]]
             assert event_types == ["created", "claimed", "heartbeat", "succeeded"]
 
+        # Simulate an abrupt OS-process crash immediately after a successful
+        # claim. The owner expires the abandoned lease in the disposable test
+        # database; a fresh runner process must reclaim and finish the task.
+        crash_queued = owner.post(
+            f"/api/agent-network/v1/agents/{agent_id}/tasks",
+            headers={"Authorization": f"Bearer {owner_token}"},
+            json={
+                "task_type": "general_research",
+                "objective": "Verify recovery after an external runner process crash.",
+                "context": {"fixture": "crash-reclaim"},
+                "idempotency_key": f"http-e2e-crash-{suffix}",
+            },
+        )
+        assert crash_queued.status_code == 201, crash_queued.text
+        crash_task_id = crash_queued.json()["id"]
+        crash_script = (
+            "import os; "
+            "from app.external_agent_client import ExternalAgentClient; "
+            "client = ExternalAgentClient(os.environ['RESEARCH_OS_AGENT_BASE_URL'], "
+            "os.environ['RESEARCH_OS_AGENT_TOKEN']); "
+            "task = client.claim_task(); "
+            "print(task['id'] if task else 'NO_TASK', flush=True); "
+            "os._exit(73)"
+        )
+        crashed = subprocess.run(
+            [sys.executable, "-c", crash_script],
+            env=runner_env, capture_output=True, text=True, timeout=10, check=False,
+        )
+        assert crashed.returncode == 73
+        assert crashed.stdout.strip() == crash_task_id
+
+        with get_connection() as conn:
+            conn.execute(
+                "UPDATE external_agent_tasks SET lease_expires_at = '2000-01-01 00:00:00' WHERE id = ?",
+                (crash_task_id,),
+            )
+
+        recovered = subprocess.run(
+            command, env=runner_env, capture_output=True, text=True,
+            timeout=15, check=False,
+        )
+        assert recovered.returncode == 0, recovered.stderr
+        assert bearer not in recovered.stdout + recovered.stderr
+
+        with httpx.Client(base_url=base_url, timeout=5.0) as owner:
+            headers = {"Authorization": f"Bearer {owner_token}"}
+            recovered_task = owner.get(
+                f"/api/agent-network/v1/tasks/{crash_task_id}", headers=headers
+            )
+            assert recovered_task.status_code == 200
+            assert recovered_task.json()["status"] == "succeeded"
+            assert recovered_task.json()["attempt_count"] == 2
+            recovered_events = owner.get(
+                f"/api/agent-network/v1/tasks/{crash_task_id}/events", headers=headers
+            )
+            assert recovered_events.status_code == 200
+            assert [event["event_type"] for event in recovered_events.json()["events"]] == [
+                "created", "claimed", "claimed", "heartbeat", "succeeded"
+            ]
+
         invalid_agent = ExternalAgentClient(base_url, "ros_ext_" + "a" * 43, timeout=5)
         with pytest.raises(ExternalAgentClientError) as error:
             invalid_agent.get_identity()

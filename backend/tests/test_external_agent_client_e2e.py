@@ -91,6 +91,23 @@ def test_reference_client_completes_real_http_task_cycle(monkeypatch):
             bearer = identity_payload["token"]
             agent_id = identity_payload["agent"]["id"]
 
+            created_second = owner.post(
+                "/api/agent-network/v1/agents",
+                headers={"Authorization": f"Bearer {owner_token}"},
+                json={
+                    "display_name": "Loopback Reference Agent Two",
+                    "provider_kind": "local_open_source",
+                    "provider_name": "deterministic-e2e",
+                    "model_name": "none",
+                    "agent_version": "0.1.0",
+                    "capabilities": ["research.literature_review"],
+                },
+            )
+            assert created_second.status_code == 201, created_second.text
+            second_bearer = created_second.json()["token"]
+            second_agent_id = created_second.json()["agent"]["id"]
+            assert second_agent_id != agent_id
+
             queued = owner.post(
                 f"/api/agent-network/v1/agents/{agent_id}/tasks",
                 headers={"Authorization": f"Bearer {owner_token}"},
@@ -105,6 +122,19 @@ def test_reference_client_completes_real_http_task_cycle(monkeypatch):
             task_id = queued.json()["id"]
             assert queued.json()["status"] == "queued"
 
+            second_queued = owner.post(
+                f"/api/agent-network/v1/agents/{second_agent_id}/tasks",
+                headers={"Authorization": f"Bearer {owner_token}"},
+                json={
+                    "task_type": "general_research",
+                    "objective": "Second identity isolation fixture.",
+                    "context": {"fixture": "second-agent", "expected": "isolated"},
+                    "idempotency_key": f"http-e2e-second-{suffix}",
+                },
+            )
+            assert second_queued.status_code == 201, second_queued.text
+            second_task_id = second_queued.json()["id"]
+
         agent = ExternalAgentClient(base_url, bearer, timeout=5)
         assert bearer not in repr(agent)
         identity = agent.get_identity()
@@ -115,6 +145,10 @@ def test_reference_client_completes_real_http_task_cycle(monkeypatch):
         # live Uvicorn socket, not by calling the protocol methods manually.
         assert run_once(agent) == "succeeded"
 
+        second_agent = ExternalAgentClient(base_url, second_bearer, timeout=5)
+        assert second_agent.get_identity()["id"] == second_agent_id
+        assert run_once(second_agent) == "succeeded"
+
         with httpx.Client(base_url=base_url, timeout=5.0) as owner:
             headers = {"Authorization": f"Bearer {owner_token}"}
             final_task = owner.get(f"/api/agent-network/v1/tasks/{task_id}", headers=headers)
@@ -123,6 +157,13 @@ def test_reference_client_completes_real_http_task_cycle(monkeypatch):
             assert final_task.json()["result"]["provider_calls"] == 0
             assert final_task.json()["result"]["mode"] == "deterministic_intake_only"
             assert final_task.json()["result"]["scientific_assessment"] == "not_performed"
+
+            second_final = owner.get(
+                f"/api/agent-network/v1/tasks/{second_task_id}", headers=headers
+            )
+            assert second_final.status_code == 200
+            assert second_final.json()["status"] == "succeeded"
+            assert second_final.json()["external_agent_id"] == second_agent_id
 
             events = owner.get(
                 f"/api/agent-network/v1/tasks/{task_id}/events", headers=headers

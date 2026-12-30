@@ -512,3 +512,32 @@ def test_external_identity_without_research_capability_cannot_claim_tasks(monkey
     assert created["agent"]["scopes"] == ["identity:read"]
     denied = client.post("/api/agent-network/v1/tasks/claim", headers=auth_headers)
     assert denied.status_code == 403
+
+
+def test_external_agent_task_owner_can_cancel_and_prevent_late_result(monkeypatch):
+    headers, owner_id = register_user("external_task_cancel")
+    enable_registry(monkeypatch, owner_id)
+    created = client.post(
+        "/api/agent-network/v1/agents", headers=headers, json=create_payload()
+    ).json()
+    agent_id = created["agent"]["id"]
+    agent_headers = {"Authorization": f"Bearer {created['token']}"}
+    task = client.post(
+        f"/api/agent-network/v1/agents/{agent_id}/tasks",
+        headers=headers,
+        json={"task_type": "general_research", "objective": "Owner cancellation test"},
+    ).json()
+    client.post("/api/agent-network/v1/tasks/claim", headers=agent_headers)
+
+    cancelled = client.post(
+        f"/api/agent-network/v1/tasks/{task['id']}/cancel", headers=headers
+    )
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "cancelled"
+
+    late_result = client.post(
+        f"/api/agent-network/v1/tasks/{task['id']}/result",
+        headers=agent_headers,
+        json={"status": "succeeded", "result": {"text": "too late"}},
+    )
+    assert late_result.status_code == 409

@@ -8,9 +8,9 @@ const CAPABILITIES = [
   ['research.evidence_audit', 'تدقيق الأدلة'],
 ];
 const TASK_TYPES = [
-  ['general_research', 'مراجعة بحثية عامة'],
-  ['research_design', 'مراجعة تصميم البحث'],
-  ['evidence_assessment', 'تقييم الأدلة'],
+  ['general_research', 'مراجعة بحثية عامة', 'research.literature_review'],
+  ['research_design', 'مراجعة تصميم البحث', 'research.methodology_review'],
+  ['evidence_assessment', 'تقييم الأدلة', 'research.evidence_audit'],
 ];
 
 async function apiRequest(path, token, options = {}) {
@@ -173,7 +173,8 @@ export default function ExternalAgents({ token }) {
       <div className="result-item">
         <div className="result-actions"><h3>الوكلاء المسجلون</h3><button type="button" className="secondary" onClick={loadAgents}>تحديث</button></div>
         {loading ? <p>جارٍ التحميل...</p> : agents.length ? agents.map((agent) => {
-          const draft = taskForms[agent.id] || { task_type: 'research_design', objective: '' };
+          const permittedTasks = TASK_TYPES.filter(([, , capability]) => (agent.capabilities || []).includes(capability));
+          const draft = taskForms[agent.id] || { task_type: permittedTasks[0]?.[0] || '', objective: '' };
           return <article className="result-item" key={agent.id}>
             <h4>{agent.display_name}</h4>
             <p>{agent.provider_name} · {agent.model_name || 'نموذج غير محدد'} · {agent.agent_version}</p>
@@ -182,9 +183,9 @@ export default function ExternalAgents({ token }) {
               {agent.status === 'active' ? <button type="button" className="secondary" onClick={() => changeStatus(agent, 'suspend')}>تعليق</button> : agent.status === 'suspended' ? <button type="button" className="secondary" onClick={() => changeStatus(agent, 'activate')}>تفعيل</button> : null}
               {agent.status !== 'revoked' && <><button type="button" className="secondary" onClick={() => rotateToken(agent)}>تدوير الرمز</button><button type="button" className="text-button" onClick={() => changeStatus(agent, 'revoke')}>إبطال نهائي</button></>}
             </div>
-            {agent.status === 'active' && <div className="evidence-form">
+            {agent.status === 'active' && permittedTasks.length > 0 && <div className="evidence-form">
               <h4>إسناد مهمة بحثية</h4>
-              <label>نوع المهمة<select value={draft.task_type} onChange={(event) => setTaskForms((current) => ({ ...current, [agent.id]: { ...draft, task_type: event.target.value } }))}>{TASK_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+              <label>نوع المهمة<select value={draft.task_type} onChange={(event) => setTaskForms((current) => ({ ...current, [agent.id]: { ...draft, task_type: event.target.value } }))}>{permittedTasks.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
               <label>المطلوب<textarea rows={3} maxLength={4000} value={draft.objective} onChange={(event) => setTaskForms((current) => ({ ...current, [agent.id]: { ...draft, objective: event.target.value } }))} placeholder="اكتب المهمة بوضوح، ولا تضع أسراراً أو بيانات حساسة." /></label>
               <button type="button" className="primary" disabled={!draft.objective.trim()} onClick={() => createTask(agent)}>إسناد المهمة</button>
             </div>}

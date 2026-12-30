@@ -1,0 +1,69 @@
+import pytest
+
+from app.agent_sandbox import DockerSandbox, SandboxError, SandboxedHandler
+
+
+def _sandbox(**kwargs):
+    defaults = {
+        "image": "sha256:" + "a" * 64,
+        "worker_commands": {"research": ("/usr/local/bin/python", "-I", "/opt/worker.py")},
+        "docker_binary": "/usr/bin/docker",
+    }
+    defaults.update(kwargs)
+    return DockerSandbox(**defaults)
+
+
+def test_sandbox_requires_immutable_image_reference():
+    with pytest.raises(ValueError, match="immutable SHA-256"):
+        _sandbox(image="python:3.12-slim")
+
+
+def test_sandbox_requires_absolute_allowlisted_worker_command():
+    with pytest.raises(ValueError, match="absolute path"):
+        _sandbox(worker_commands={"research": ("python", "-c", "print(1)")})
+
+
+def test_sandbox_rejects_unknown_worker_before_any_execution():
+    sandbox = _sandbox()
+    with pytest.raises(SandboxError, match="not registered"):
+        sandbox.run("task_supplied_command", {"objective": "no"})
+
+
+def test_sandbox_rejects_out_of_range_resource_limits():
+    with pytest.raises(ValueError, match="memory_bytes"):
+        _sandbox(memory_bytes=1024)
+    with pytest.raises(ValueError, match="pids_limit"):
+        _sandbox(pids_limit=1000)
+    with pytest.raises(ValueError, match="timeout_seconds"):
+        _sandbox(timeout_seconds=301)
+
+
+def test_sandboxed_handler_only_passes_task_data_and_cancellation():
+    class FakeSandbox:
+        worker_commands = {"research": ("/worker",)}
+
+        def run(self, worker_id, payload, *, cancelled=None):
+            assert worker_id == "research"
+            assert payload == {"objective": "test"}
+            assert cancelled is None
+            return {"ok": True}
+
+    handler = SandboxedHandler(FakeSandbox(), "research")
+    assert handler({"objective": "test"}) == {"ok": True}
+
+
+def test_sandboxed_handler_propagates_cooperative_cancellation():
+    class FakeTask(dict):
+        @property
+        def cancellation_requested(self):
+            return True
+
+    class FakeSandbox:
+        worker_commands = {"research": ("/worker",)}
+
+        def run(self, worker_id, payload, *, cancelled=None):
+            assert cancelled is not None and cancelled()
+            return {"ok": True}
+
+    handler = SandboxedHandler(FakeSandbox(), "research")
+    assert handler(FakeTask(objective="test")) == {"ok": True}

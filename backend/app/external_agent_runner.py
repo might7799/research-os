@@ -82,13 +82,13 @@ def run_once(
             raise TypeError("Local handler must return a dictionary")
         client.submit_result(task_id, result, status="succeeded")
         return "succeeded"
-    except ExternalAgentClientError:
+    except ExternalAgentClientError as exc:
         # Transport/auth failures are intentionally not converted into task
         # failures: the server may have accepted a prior request already.
-        LOGGER.error("External-agent API operation failed; task state requires reconciliation (error_type=%s)", type(__import__("sys").exc_info()[1]).__name__)
+        LOGGER.error("External-agent API operation failed; task state requires reconciliation (error_type=%s)", type(exc).__name__)
         raise
-    except Exception:
-        LOGGER.error("Local task handler failed; submitting a sanitized failure (error_type=%s)", type(__import__("sys").exc_info()[1]).__name__)
+    except Exception as exc:
+        LOGGER.error("Local task handler failed; submitting a sanitized failure (error_type=%s)", type(exc).__name__)
         client.submit_result(
             task_id, {"provider_calls": 0}, status="failed",
             error_code="local_handler_error",
@@ -160,8 +160,8 @@ def main(argv: list[str] | None = None) -> int:
             outcome = run_once(client)
             LOGGER.info("Single poll finished with status=%s", outcome)
             return 0
-        except ExternalAgentClientError:
-            LOGGER.error("Single poll failed (error_type=%s)", type(__import__("sys").exc_info()[1]).__name__)
+        except ExternalAgentClientError as exc:
+            LOGGER.error("Single poll failed (error_type=%s)", type(exc).__name__)
             return 2
 
     try:

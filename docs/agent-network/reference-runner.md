@@ -48,10 +48,13 @@ configuration. Run one process per external identity.
 - Handlers execute in the runner process and must be trusted local code.
 - The included handler is a receipt-only fixture, not a research agent.
 - The runner heartbeats immediately before handler execution and renews the
-  lease on a background thread while a handler runs. If renewal fails, it
-  refuses to submit a success result and leaves task-state reconciliation to
-  the owner. A synchronous arbitrary handler cannot be forcibly interrupted;
-  handlers must be trusted and bounded. Cooperative cancellation is a future
-  hardening requirement.
+  lease on a background thread while a handler runs. Handlers receive an
+  `AgentTaskContext`, a dictionary-compatible task payload exposing
+  `cancellation_requested`, `wait_for_cancellation(timeout)`, and
+  `raise_if_cancelled()`. Cooperative handlers should check this signal in
+  bounded loops and stop promptly when lease renewal fails. The runner refuses
+  to submit a success result after renewal failure and leaves task-state
+  reconciliation to the owner. Arbitrary synchronous handlers that ignore the
+  signal still cannot be forcibly interrupted; handlers must remain trusted.
 - No production worker, Railway service, provider key, AI call, webhook,
   repository write, or automatic approval/deployment is involved.

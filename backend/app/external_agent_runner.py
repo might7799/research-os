@@ -67,11 +67,19 @@ def deterministic_intake_handler(task: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-DEFAULT_HANDLERS: dict[str, Handler] = {
+# No research task is considered complete until a real local handler is
+# explicitly registered. The receipt-only fixture is opt-in for protocol tests.
+DEFAULT_HANDLERS: dict[str, Handler] = {}
+RECEIPT_ONLY_HANDLERS: dict[str, Handler] = {
     "general_research": deterministic_intake_handler,
     "research_design": deterministic_intake_handler,
     "evidence_assessment": deterministic_intake_handler,
 }
+
+
+def _configured_handlers() -> dict[str, Handler]:
+    enabled = os.getenv("RESEARCH_OS_ENABLE_RECEIPT_HANDLER", "0").strip().lower()
+    return RECEIPT_ONLY_HANDLERS if enabled in {"1", "true", "yes"} else DEFAULT_HANDLERS
 
 
 def _run_handler_with_heartbeat(
@@ -265,7 +273,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.once:
         try:
-            outcome = run_once(client)
+            outcome = run_once(client, handlers=_configured_handlers())
             LOGGER.info("Single poll finished with status=%s", outcome)
             return 0
         except ExternalAgentClientError as exc:
@@ -279,6 +287,7 @@ def main(argv: list[str] | None = None) -> int:
             max_tasks=args.max_tasks,
             max_runtime_seconds=args.max_runtime_seconds,
             stop_requested=lambda: stopping,
+            handlers=_configured_handlers(),
         )
     except KeyboardInterrupt:
         request_stop(signal.SIGINT, None)

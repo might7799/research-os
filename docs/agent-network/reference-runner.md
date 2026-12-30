@@ -12,11 +12,17 @@ polling is bounded by both a mandatory task-count limit (default 1, maximum
 120 seconds and the runner renews it every 30 seconds. SIGINT/SIGTERM request a graceful stop; the
 runner stops claiming new tasks.
 
-The built-in handler is deliberately a deterministic intake receipt. It
-hashes the task input and reports `scientific_assessment=not_performed`.
-It does not answer the research objective, execute task-supplied code, access
-the filesystem/network on behalf of a task, or call an AI provider. Unknown
-task types without a registered handler are failed with a fixed error code.
+The default handler registry is empty: a research task without an
+explicitly registered implementation is failed with a fixed
+`unsupported_local_handler` code. This prevents a placeholder from being
+reported as completed research.
+
+A deterministic intake receipt is retained only as an opt-in protocol-test
+fixture. It hashes the task input and reports
+`scientific_assessment=not_performed`; it does not answer the research
+objective. Enable it only in disposable tests with
+`RESEARCH_OS_ENABLE_RECEIPT_HANDLER=1`. Never use this fixture as a research
+agent or as evidence that a research task was completed.
 
 Transport/authentication errors are not blindly converted into task failures:
 the server may have accepted a preceding request, so the runner logs a
@@ -41,7 +47,7 @@ PYTHONPATH=backend python -m app.external_agent_runner --once
 PYTHONPATH=backend python -m app.external_agent_runner --max-tasks 5 --max-runtime-seconds 900 --poll-seconds 1
 ```
 
-The token is read from the environment and is never printed by the runner.
+The token is read from the environment and is never printed by the runner. The receipt-only fixture is disabled unless explicitly enabled as described above.
 The process does not create identities, assign tasks, or modify server
 configuration. Run one process per external identity.
 

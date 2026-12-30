@@ -105,8 +105,10 @@ def probe_process_group_kill() -> bool:
 
 def main() -> int:
     bwrap = shutil.which("bwrap")
+    unshare = shutil.which("unshare")
     report: dict[str, object] = {
         "probe_kind": "capability_only_not_production_sandbox",
+        "unshare": unshare,
         "platform": sys.platform,
         "kernel": os.uname().release,
         "bubblewrap": bwrap,
@@ -132,6 +134,7 @@ def main() -> int:
     host_marker = Path(tempfile.gettempdir()) / f"research-os-host-marker-{uuid.uuid4().hex}"
     host_marker.write_text("host-only")
     sandbox_marker_name = f"research-os-sandbox-marker-{uuid.uuid4().hex}"
+    sandbox_marker = Path(tempfile.gettempdir()) / sandbox_marker_name
 
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
@@ -171,12 +174,12 @@ print(json.dumps({
 }, sort_keys=True))
 """
     command = [
+        unshare or "unshare",
+        "--user", "--map-root-user", "--net", "--fork",
         bwrap,
         "--die-with-parent",
         "--new-session",
-        "--unshare-user",
         "--unshare-pid",
-        "--unshare-net",
         "--unshare-ipc",
         "--unshare-uts",
         "--ro-bind", "/", "/",
@@ -210,11 +213,13 @@ print(json.dumps({
     else:
         isolated = {"sandbox_start_failed": True, "stderr": completed.stderr[-2000:]}
     report["isolated_probe"] = isolated
+    isolated_namespaces = isolated.get("namespaces", {})
     report["namespace_isolation"] = {
-        name: isolated.get("namespaces", {}).get(name) != host_id
+        name: bool(isolated_namespaces.get(name)) and isolated_namespaces.get(name) != host_id
         for name, host_id in host_namespaces.items()
     }
-    report["host_marker_absent_after_exit"] = not host_marker.exists()
+    report["host_marker_preserved_on_host"] = host_marker.exists()
+    report["sandbox_marker_absent_after_exit"] = not sandbox_marker.exists()
     host_marker.unlink(missing_ok=True)
 
     mandatory = (
@@ -224,7 +229,8 @@ print(json.dumps({
         and isolated.get("tmp_write_allowed") is True
         and isolated.get("root_write_allowed") is False
         and isolated.get("host_network_reachable") is False
-        and report["host_marker_absent_after_exit"] is True
+        and report["host_marker_preserved_on_host"] is True
+        and report["sandbox_marker_absent_after_exit"] is True
         and report["rlimits"]["rlimit_as_enforced"] is True
         and report["rlimits"]["rlimit_cpu_enforced"] is True
         and report["process_group_kill"] is True

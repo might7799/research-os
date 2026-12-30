@@ -185,18 +185,26 @@ def run_loop(
     client: ExternalAgentClient,
     *,
     poll_seconds: float = 2.0,
-    max_tasks: int = 0,
+    max_tasks: int = 1,
+    max_runtime_seconds: float = 3600.0,
     stop_requested: Callable[[], bool] = lambda: False,
     handlers: dict[str, Handler] | None = None,
 ) -> int:
-    """Poll until stopped; max_tasks=0 means no task-count limit."""
+    """Poll within mandatory finite task-count and wall-clock limits."""
     if not 0.25 <= poll_seconds <= 60:
         raise ValueError("poll_seconds must be between 0.25 and 60")
-    if max_tasks < 0:
-        raise ValueError("max_tasks must not be negative")
+    if not 1 <= max_tasks <= 10_000:
+        raise ValueError("max_tasks must be between 1 and 10000")
+    if not 1 <= float(max_runtime_seconds) <= 86_400:
+        raise ValueError("max_runtime_seconds must be between 1 and 86400")
 
+    deadline = time.monotonic() + float(max_runtime_seconds)
     completed = 0
-    while not stop_requested() and (max_tasks == 0 or completed < max_tasks):
+    while (
+        not stop_requested()
+        and completed < max_tasks
+        and time.monotonic() < deadline
+    ):
         try:
             outcome = run_once(client, handlers)
         except ExternalAgentClientError:
@@ -216,7 +224,8 @@ def run_loop(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run a bounded Research OS external agent")
     parser.add_argument("--once", action="store_true", help="claim at most one task and exit")
-    parser.add_argument("--max-tasks", type=int, default=0, help="stop after N tasks; 0 means unlimited")
+    parser.add_argument("--max-tasks", type=int, default=1, help="stop after N tasks (1..10000)")
+    parser.add_argument("--max-runtime-seconds", type=float, default=3600.0, help="mandatory wall-clock limit (1..86400)")
     parser.add_argument("--poll-seconds", type=float, default=2.0)
     args = parser.parse_args(argv)
 
@@ -256,6 +265,7 @@ def main(argv: list[str] | None = None) -> int:
             client,
             poll_seconds=args.poll_seconds,
             max_tasks=args.max_tasks,
+            max_runtime_seconds=args.max_runtime_seconds,
             stop_requested=lambda: stopping,
         )
     except KeyboardInterrupt:

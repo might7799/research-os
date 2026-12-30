@@ -3448,6 +3448,7 @@ def test_workspace_scoped_evidence_cannot_be_linked_to_global_claim():
         "/api/evidence",
         headers=headers,
         json={
+            "source_id": "private-project-source",
             "source_title": "Private project source",
             "authors": [],
             "excerpt": "Evidence belonging only to the private project.",

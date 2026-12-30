@@ -145,6 +145,8 @@ def main(argv: list[str] | None = None) -> int:
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
     client = ExternalAgentClient(base_url, token)
+    identity = client.get_identity()
+    LOGGER.info("Authenticated external agent id=%s", identity.get("id", "unknown"))
     stopping = False
 
     def request_stop(signum, frame):

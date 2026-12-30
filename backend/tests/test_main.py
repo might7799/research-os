@@ -3586,15 +3586,16 @@ def test_evidence_linking_preserves_global_scope_and_rejects_workspace_to_global
     workspace_evidence = client.post(
         "/api/evidence", headers=headers,
         json={
-            "source_title": "Workspace-only source", "excerpt": "Private excerpt",
-            "evidence_type": "abstract", "workspace_id": workspace_id,
+            "source_id": "workspace-only-source", "source_title": "Workspace-only source",
+            "excerpt": "Private excerpt", "evidence_type": "abstract",
+            "workspace_id": workspace_id,
         },
     )
     global_evidence = client.post(
         "/api/evidence", headers=headers,
         json={
-            "source_title": "Global source", "excerpt": "Shared excerpt",
-            "evidence_type": "abstract",
+            "source_id": "global-source", "source_title": "Global source",
+            "excerpt": "Shared excerpt", "evidence_type": "abstract",
         },
     )
     assert workspace_evidence.status_code == 201

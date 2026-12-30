@@ -4,8 +4,9 @@
 
 `backend/app/external_agent_runner.py` is a separate-process runner that uses
 `ExternalAgentClient` to claim at most one task per polling iteration, renew
-its lease immediately before local handling, submit a terminal result, and
-poll with a bounded interval. SIGINT/SIGTERM request a graceful stop; the
+its lease immediately before local handling and periodically while a handler
+runs, submit a terminal result, and poll with a bounded interval. The default
+lease is 120 seconds and the runner renews it every 30 seconds. SIGINT/SIGTERM request a graceful stop; the
 runner stops claiming new tasks.
 
 The built-in handler is deliberately a deterministic intake receipt. It
@@ -46,9 +47,11 @@ configuration. Run one process per external identity.
 - This is a reference runner, not a hardened multi-tenant execution sandbox.
 - Handlers execute in the runner process and must be trusted local code.
 - The included handler is a receipt-only fixture, not a research agent.
-- The runner heartbeats immediately before handler execution; it does not
-  provide background lease renewal during long-running handlers. Handlers
-  must remain shorter than the lease or implement a future cancellable
-  heartbeat-aware execution contract.
+- The runner heartbeats immediately before handler execution and renews the
+  lease on a background thread while a handler runs. If renewal fails, it
+  refuses to submit a success result and leaves task-state reconciliation to
+  the owner. A synchronous arbitrary handler cannot be forcibly interrupted;
+  handlers must be trusted and bounded. Cooperative cancellation is a future
+  hardening requirement.
 - No production worker, Railway service, provider key, AI call, webhook,
   repository write, or automatic approval/deployment is involved.

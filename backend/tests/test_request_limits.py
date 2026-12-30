@@ -1,6 +1,6 @@
 import asyncio
 
-from app.request_limits import SensitiveRouteRateLimitMiddleware, SlidingWindowLimiter
+from app.request_limits import AgentNetworkRateLimitMiddleware, SensitiveRouteRateLimitMiddleware, SlidingWindowLimiter
 
 
 class FakeClock:
@@ -199,5 +199,141 @@ def test_middleware_limits_search_get_and_agent_task_post_separately():
         assert await invoke("/api/search", "GET") == 429
         assert await invoke("/api/agent-tasks", "POST") == 204
         assert await invoke("/api/agent-tasks", "POST") == 429
+
+    asyncio.run(scenario())
+
+
+def test_agent_network_body_limit_rejects_oversized_content_length_before_read():
+    from app.request_limits import AgentNetworkBodyLimitMiddleware
+
+    class Downstream:
+        async def __call__(self, scope, receive, send):
+            raise AssertionError("oversized request reached downstream")
+
+    async def scenario():
+        middleware = AgentNetworkBodyLimitMiddleware(Downstream())
+        sent = []
+        received = False
+
+        async def receive():
+            nonlocal received
+            received = True
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            sent.append(message)
+
+        await middleware(
+            {
+                "type": "http",
+                "method": "POST",
+                "path": "/api/agent-network/v1/tasks/claim",
+                "headers": [(b"content-length", b"65537")],
+            },
+            receive,
+            send,
+        )
+        assert sent[0]["status"] == 413
+        assert received is False
+
+    asyncio.run(scenario())
+
+
+def test_agent_network_body_limit_counts_chunked_body_and_replays_valid_body():
+    from app.request_limits import AgentNetworkBodyLimitMiddleware
+
+    class Downstream:
+        async def __call__(self, scope, receive, send):
+            message = await receive()
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": message["body"]})
+
+    async def scenario():
+        middleware = AgentNetworkBodyLimitMiddleware(Downstream())
+        sent = []
+        messages = [
+            {"type": "http.request", "body": b"a" * 40_000, "more_body": True},
+            {"type": "http.request", "body": b"b" * 30_000, "more_body": False},
+        ]
+
+        async def receive():
+            return messages.pop(0)
+
+        async def send(message):
+            sent.append(message)
+
+        await middleware(
+            {
+                "type": "http",
+                "method": "POST",
+                "path": "/api/agent-network/v1/tasks/claim",
+                "headers": [],
+            },
+            receive,
+            send,
+        )
+        assert sent[0]["status"] == 413
+
+        sent.clear()
+        messages = [
+            {"type": "http.request", "body": b"valid", "more_body": True},
+            {"type": "http.request", "body": b"-body", "more_body": False},
+        ]
+        await middleware(
+            {
+                "type": "http",
+                "method": "POST",
+                "path": "/api/agent-network/v1/tasks/claim",
+                "headers": [],
+            },
+            receive,
+            send,
+        )
+        assert sent[0]["status"] == 200
+        assert sent[1]["body"] == b"valid-body"
+
+    asyncio.run(scenario())
+
+
+def test_external_agent_endpoints_have_ip_rate_limits():
+    async def scenario():
+        middleware = AgentNetworkRateLimitMiddleware(None)
+        claim_rule = next(
+            item for item in middleware._RULES
+            if item[0].pattern.endswith("/tasks/claim$")
+        )
+        middleware._RULES = ((claim_rule[0], 1, 60),)
+
+        class Downstream:
+            async def __call__(self, scope, receive, send):
+                await send({"type": "http.response.start", "status": 204, "headers": []})
+                await send({"type": "http.response.body", "body": b""})
+
+        middleware.app = Downstream()
+
+        async def invoke():
+            sent = []
+
+            async def receive():
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+            async def send(message):
+                sent.append(message)
+
+            await middleware(
+                {
+                    "type": "http",
+                    "method": "POST",
+                    "path": "/api/agent-network/v1/tasks/claim",
+                    "client": ("192.0.2.55", 1234),
+                    "headers": [],
+                },
+                receive,
+                send,
+            )
+            return sent[0]["status"]
+
+        assert await invoke() == 204
+        assert await invoke() == 429
 
     asyncio.run(scenario())

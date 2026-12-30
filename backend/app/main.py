@@ -48,7 +48,7 @@ from app.research_intelligence import (
     add_cumulative_context,
     build_research_system_instruction,
 )
-from app.request_limits import SensitiveRouteRateLimitMiddleware
+from app.request_limits import AgentNetworkBodyLimitMiddleware, AgentNetworkRateLimitMiddleware, SensitiveRouteRateLimitMiddleware
 from app.security import (
     create_password_reset_token,
     decode_password_reset_token,
@@ -74,6 +74,17 @@ rate_limit_enabled = os.getenv(
     "RESEARCH_OS_RATE_LIMIT_ENABLED",
     "1" if APP_ENV in PRODUCTION_ENVS or DATABASE_URL.startswith("postgresql://") else "0",
 ).strip().lower() in {"1", "true", "yes"}
+agent_network_rate_limit_default = (
+    "0" if APP_ENV in {"test", "testing"}
+    else "1" if APP_ENV in PRODUCTION_ENVS or DATABASE_URL.startswith(("postgresql://", "postgres://"))
+    else "0"
+)
+agent_network_rate_limit_enabled = os.getenv(
+    "AGENT_NETWORK_RATE_LIMIT_ENABLED", agent_network_rate_limit_default
+).strip().lower() in {"1", "true", "yes"}
+app.add_middleware(AgentNetworkBodyLimitMiddleware)
+if agent_network_rate_limit_enabled:
+    app.add_middleware(AgentNetworkRateLimitMiddleware)
 if rate_limit_enabled:
     app.add_middleware(SensitiveRouteRateLimitMiddleware)
 app.add_middleware(

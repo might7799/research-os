@@ -149,6 +149,8 @@ def test_reference_client_completes_real_http_task_cycle(monkeypatch):
         runner_env = os.environ.copy()
         runner_env["RESEARCH_OS_AGENT_BASE_URL"] = base_url
         runner_env["RESEARCH_OS_AGENT_TOKEN"] = bearer
+        # Explicitly enable the receipt-only fixture; it is not a research handler.
+        runner_env["RESEARCH_OS_ENABLE_RECEIPT_HANDLER"] = "1"
         runner_env["PYTHONPATH"] = os.pathsep.join(
             item for item in ("backend", runner_env.get("PYTHONPATH", "")) if item
         )

@@ -41,13 +41,23 @@ def test_deterministic_handler_is_receipt_not_scientific_assessment():
 def test_runner_claims_heartbeats_and_submits_result():
     client = Mock()
     client.claim_task.return_value = _task()
-    outcome = run_once(client)
+    outcome = run_once(client, handlers={"general_research": deterministic_intake_handler})
     assert outcome == "succeeded"
     client.heartbeat.assert_called_once_with("task-123", lease_seconds=120)
     submitted = client.submit_result.call_args
     assert submitted.args[0] == "task-123"
     assert submitted.kwargs["status"] == "succeeded"
     assert submitted.args[1]["provider_calls"] == 0
+
+
+def test_runner_fails_closed_when_no_real_handler_is_registered():
+    client = Mock()
+    client.claim_task.return_value = _task()
+    assert run_once(client) == "failed"
+    client.submit_result.assert_called_once_with(
+        "task-123", {"provider_calls": 0}, status="failed",
+        error_code="unsupported_local_handler",
+    )
 
 
 def test_runner_reports_unsupported_handler_without_executing_task():

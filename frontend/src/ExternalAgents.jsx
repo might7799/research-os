@@ -96,6 +96,7 @@ export default function ExternalAgents({ token }) {
   };
 
   const changeStatus = async (agent, action) => {
+    if (action === 'revoke' && !window.confirm('سيُبطل هذا الإجراء هوية الوكيل نهائياً. هل تريد المتابعة؟')) return;
     setError('');
     try {
       const updated = await apiRequest(`/agents/${agent.id}/${action}`, token, { method: 'POST' });
@@ -121,7 +122,8 @@ export default function ExternalAgents({ token }) {
   };
 
   const createTask = async (agent) => {
-    const draft = taskForms[agent.id] || { task_type: 'research_design', objective: '' };
+    const permittedTasks = TASK_TYPES.filter(([, , capability]) => (agent.capabilities || []).includes(capability));
+    const draft = taskForms[agent.id] || { task_type: permittedTasks[0]?.[0] || '', objective: '' };
     if (!draft.objective.trim()) return;
     setError('');
     try {

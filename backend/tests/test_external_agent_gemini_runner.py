@@ -74,3 +74,43 @@ def test_gemini_handler_does_not_log_or_return_api_key(monkeypatch):
         "context": {},
     })
     assert "never-expose-this" not in repr(result)
+
+def test_run_one_task_claims_and_submits_one_result():
+    from unittest.mock import Mock
+
+    client = Mock()
+    client.claim_task.return_value = {"id": "task-1", "task_type": "general_research"}
+    result = {"answer": "نتيجة", "provider_calls": 1}
+    outcome = runner.run_one_task(client, lambda task: result)
+    assert outcome == "succeeded"
+    client.heartbeat.assert_called_once_with("task-1", lease_seconds=120)
+    client.submit_result.assert_called_once_with("task-1", result, status="succeeded")
+
+
+def test_run_one_task_does_not_call_provider_when_idle():
+    from unittest.mock import Mock
+
+    client = Mock()
+    client.claim_task.return_value = None
+    called = []
+    assert runner.run_one_task(client, lambda task: called.append(task)) == "idle"
+    assert called == []
+    client.submit_result.assert_not_called()
+
+
+def test_run_one_task_sends_sanitized_failure():
+    from unittest.mock import Mock
+
+    client = Mock()
+    client.claim_task.return_value = {"id": "task-2", "task_type": "general_research"}
+
+    def fail(_task):
+        raise RuntimeError("private task text")
+
+    assert runner.run_one_task(client, fail) == "failed"
+    client.submit_result.assert_called_once_with(
+        "task-2", {"provider_calls": 1}, status="failed",
+        error_code="provider_generation_failed",
+    )
+    assert "private task text" not in repr(client.submit_result.call_args)
+

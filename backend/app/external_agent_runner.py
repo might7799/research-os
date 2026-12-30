@@ -148,7 +148,7 @@ def run_once(
     lease_seconds: int = 120,
     heartbeat_interval: float = 30.0,
 ) -> str:
-    """Claim and finish at most one task; return idle/succeeded/failed."""
+    """Claim and process at most one task; return idle/succeeded/failed."""
     task = client.claim_task()
     if task is None:
         return "idle"
@@ -199,7 +199,7 @@ def run_loop(
     stop_requested: Callable[[], bool] = lambda: False,
     handlers: dict[str, Handler] | None = None,
 ) -> int:
-    """Poll within mandatory finite task-count and wall-clock limits."""
+    """Poll within mandatory limits; ambiguous API errors stop further claims."""
     try:
         poll_seconds = float(poll_seconds)
         runtime_limit = float(max_runtime_seconds)
@@ -228,11 +228,11 @@ def run_loop(
         try:
             outcome = run_once(client, handlers)
         except ExternalAgentClientError:
-            # Bounded backoff avoids a hot loop during API outages.
-            if stop_requested():
-                break
-            sleep_within_deadline(min(max(poll_seconds, 1.0), 10.0))
-            continue
+            # A claim/heartbeat/result request may have reached the server even
+            # when its response was lost. Stop instead of risking another claim.
+            raise ExternalAgentClientError(
+                "Runner stopped after an ambiguous API failure; task state may require reconciliation"
+            ) from None
         if outcome == "idle":
             sleep_within_deadline(poll_seconds)
         else:
@@ -244,7 +244,7 @@ def run_loop(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run a bounded Research OS external agent")
     parser.add_argument("--once", action="store_true", help="claim at most one task and exit")
-    parser.add_argument("--max-tasks", type=int, default=1, help="stop after N tasks (1..10000)")
+    parser.add_argument("--max-tasks", type=int, default=1, help="stop after N claimed tasks (1..10000)")
     parser.add_argument("--max-runtime-seconds", type=float, default=3600.0, help="mandatory wall-clock limit (1..86400)")
     parser.add_argument("--poll-seconds", type=float, default=2.0)
     args = parser.parse_args(argv)

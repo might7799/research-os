@@ -24,10 +24,11 @@ objective. Enable it only in disposable tests with
 `RESEARCH_OS_ENABLE_RECEIPT_HANDLER=1`. Never use this fixture as a research
 agent or as evidence that a research task was completed.
 
-Transport/authentication errors are not blindly converted into task failures:
-the server may have accepted a preceding request, so the runner logs a
-sanitized error and retries polling after bounded backoff. Operators should
-reconcile task state through the owner API before manually replaying work.
+Transport/authentication errors are not blindly converted into task failures.
+Because a claim, heartbeat, or result request may have reached the server even
+when its response was lost, the runner stops on an ambiguous API failure
+instead of claiming more work. Operators should reconcile task state through
+the owner API before manually replaying work.
 
 ## Run locally
 
@@ -59,6 +60,14 @@ the same identity, and verifies bounded reclaim and the final audit sequence.
 ## Scope and limitations
 
 - This is a reference runner, not a hardened multi-tenant execution sandbox.
+  The CI capability probe in
+  `.github/workflows/agent-sandbox-probe.yml` tests whether a disposable
+  Ubuntu runner can create user, mount, PID, network, IPC, and UTS namespaces;
+  hide host temporary files; keep the root mount read-only; block loopback
+  access to a host listener; enforce CPU/address-space rlimits; and kill a
+  process group. Passing that probe establishes only that those primitives
+  work in that CI job. It does not prove a production sandbox, cgroup
+  enforcement, a minimal filesystem allowlist, or safe handler integration.
 - The task-count limit is preserved across transport failures: the runner stops instead of retrying after a claim, heartbeat, or result request fails ambiguously. The wall-clock limit is checked between polling iterations; it does not forcibly interrupt an in-flight HTTP request or an individual handler. HTTP requests have a client timeout, but handlers execute in the runner process and must be trusted local code; an uncooperative handler can still run beyond the polling deadline.
 - The included handler is a receipt-only fixture, not a research agent.
 - The runner heartbeats immediately before handler execution and renews the

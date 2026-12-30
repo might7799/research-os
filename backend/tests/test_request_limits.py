@@ -201,3 +201,40 @@ def test_middleware_limits_search_get_and_agent_task_post_separately():
         assert await invoke("/api/agent-tasks", "POST") == 429
 
     asyncio.run(scenario())
+
+    
+def test_attachment_quote_verification_endpoint_is_rate_limited():
+    class Downstream:
+        async def __call__(self, scope, receive, send):
+            await send({"type": "http.response.start", "status": 204, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+    async def scenario():
+        middleware = SensitiveRouteRateLimitMiddleware(Downstream())
+
+        async def invoke():
+            sent = []
+
+            async def receive():
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+            async def send(message):
+                sent.append(message)
+
+            await middleware(
+                {
+                    "type": "http",
+                    "method": "POST",
+                    "path": "/api/attachments/123/verify-excerpt",
+                    "client": ("192.0.2.77", 1234),
+                    "headers": [],
+                },
+                receive,
+                send,
+            )
+            return sent[0]["status"]
+
+        assert [await invoke() for _ in range(5)] == [204] * 5
+        assert await invoke() == 429
+
+    asyncio.run(scenario())

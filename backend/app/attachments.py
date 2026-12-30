@@ -18,7 +18,7 @@ from fastapi.responses import Response
 from pypdf import PdfReader
 
 from app.database import get_connection, insert_and_get_id
-from app.quote_verification import verify_excerpt_against_source
+from app.evidence_verification import verify_quotation
 
 MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024
 MAX_ACCOUNT_STORAGE_BYTES = 20 * 1024 * 1024
@@ -98,6 +98,7 @@ EXTRACTION_CHUNK_CHARS = 4_500
 
 
 def _extract_text(mime_type: str, data: bytes) -> dict:
+    page_spans = []
     if mime_type == "text/plain":
         extracted = data.decode("utf-8-sig")
         method = "utf8"
@@ -126,11 +127,19 @@ def _extract_text(mime_type: str, data: bytes) -> dict:
             if len(reader.pages) > MAX_PDF_PAGES:
                 raise HTTPException(status_code=413, detail="PDF exceeds the 100-page extraction limit")
             page_text = []
+            cursor = 0
             for page_number, page in enumerate(reader.pages, start=1):
                 text = (page.extract_text() or "").strip()
                 if text:
-                    page_text.append(f"[صفحة {page_number}]\n{text}")
-            extracted = "\n\n".join(page_text)
+                    separator = "\n\n" if page_text else ""
+                    start = cursor + len(separator)
+                    end = start + len(text)
+                    page_text.append(separator + text)
+                    page_spans.append({"page": page_number, "start": start, "end": end})
+                    cursor = end
+            # Page labels are metadata, not source content: never inject synthetic
+            # markers into the text that the quotation verifier scans.
+            extracted = "".join(page_text)
         except HTTPException:
             raise
         except Exception as exc:
@@ -144,10 +153,22 @@ def _extract_text(mime_type: str, data: bytes) -> dict:
         raise HTTPException(status_code=422, detail="No selectable text was found; scanned PDFs and image OCR are not supported")
     if len(extracted) > MAX_EXTRACTED_CHARS:
         extracted = extracted[:MAX_EXTRACTED_CHARS]
+        page_spans = [
+            {**span, "end": min(span["end"], MAX_EXTRACTED_CHARS)}
+            for span in page_spans if span["start"] < MAX_EXTRACTED_CHARS
+        ]
         truncated = True
     else:
         truncated = False
-    return {"text": extracted, "method": method, "characters": len(extracted), "truncated": truncated}
+    return {"text": extracted, "method": method, "characters": len(extracted), "truncated": truncated, "page_spans": page_spans}
+
+
+def _page_for_offset(page_spans: list[dict], offset: int) -> int | None:
+    """Map a text offset to the PDF page whose extracted content contains it."""
+    for span in page_spans:
+        if span["start"] <= offset < span["end"]:
+            return int(span["page"])
+    return None
 
 
 def ensure_sqlite_attachment_schema() -> None:
@@ -186,6 +207,35 @@ def ensure_sqlite_attachment_schema() -> None:
             )
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_quote_verification_user_evidence ON quote_verification_audit(user_id, evidence_id, id DESC)")
+
+
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS evidence_relevance_reviews (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL REFERENCES users(id),
+                reviewer_user_id INTEGER NOT NULL REFERENCES users(id),
+                claim_id INTEGER NOT NULL,
+                evidence_id INTEGER NOT NULL,
+                attachment_id INTEGER NOT NULL,
+                quote_verification_id INTEGER NOT NULL,
+                claim_sha256 TEXT NOT NULL,
+                excerpt_sha256 TEXT NOT NULL,
+                reviewer_identity TEXT NOT NULL CHECK (reviewer_identity = 'authenticated_user_request'),
+                source_attachment_sha256 TEXT NOT NULL,
+                extracted_text_sha256 TEXT NOT NULL,
+                verification_status TEXT NOT NULL CHECK (verification_status = 'exact_match'),
+                verification_method TEXT NOT NULL CHECK (verification_method = 'literal_substring'),
+                occurrence_count INTEGER NOT NULL CHECK (occurrence_count = 1),
+                exact_offsets_json TEXT NOT NULL,
+                page INTEGER,
+                source_text_truncated BOOLEAN NOT NULL DEFAULT FALSE CHECK (source_text_truncated = FALSE),
+                relation TEXT NOT NULL CHECK (relation IN ('supports', 'partially_supports', 'contradicts', 'neutral', 'out_of_scope')),
+                rationale TEXT NOT NULL,
+                reviewer_auth_method TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_evidence_relevance_review_owner ON evidence_relevance_reviews(user_id, claim_id, evidence_id, id DESC)")
 
 
 def create_attachments_router(get_current_user):
@@ -343,19 +393,15 @@ def create_attachments_router(get_current_user):
             raise HTTPException(status_code=404, detail="Linked evidence not found")
 
         extracted = _extract_text(attachment["mime_type"], bytes(attachment["content"]))
-        result = verify_excerpt_against_source(evidence["excerpt"], extracted["text"])
-        if extracted["truncated"] and result["status"] == "not_found":
-            result.update({
-                "status": "not_verifiable",
-                "reason": "source_text_truncated",
-            })
+        result = verify_quotation(
+            evidence["excerpt"],
+            extracted["text"],
+            source_truncated=extracted["truncated"],
+        )
 
         page = None
         if attachment["mime_type"] == "application/pdf" and result["status"] == "exact_match" and result["exact_offsets"]:
-            offset = result["exact_offsets"][0]
-            markers = list(re.finditer(r"\[صفحة (\d+)\]", extracted["text"][:offset]))
-            if markers:
-                page = int(markers[-1].group(1))
+            page = _page_for_offset(extracted.get("page_spans", []), result["exact_offsets"][0])
 
         with get_connection() as conn:
             audit_id = insert_and_get_id(
@@ -387,7 +433,7 @@ def create_attachments_router(get_current_user):
             "source_attachment_sha256": attachment["sha256"],
             "source_text_truncated": extracted["truncated"],
             "page": page,
-            "page_status": "derived_from_pdf_text_marker" if page is not None else "not_verified",
+            "page_status": "derived_from_pdf_text_span" if page is not None else "not_verified",
             "verification_id": audit_id,
             "verified_at": str(audit["created_at"]) if audit else None,
             "persisted": True,
@@ -420,8 +466,9 @@ def create_attachments_router(get_current_user):
                     "id", "evidence_id", "attachment_id", "source_attachment_sha256",
                     "extracted_text_sha256", "excerpt_sha256", "verification_status",
                     "verification_method", "occurrence_count", "page",
-                    "source_text_truncated", "created_at"
+                    "created_at"
                 )},
+                "source_text_truncated": bool(row["source_text_truncated"]),
                 "exact_offsets": json.loads(row["exact_offsets_json"] or "[]"),
             }
             for row in rows

@@ -2328,6 +2328,17 @@ def test_synthesis_is_deterministic_conservative_traceable_and_isolated():
         return response.json()
 
     support = create_evidence("supporting", "synthesis-support", 0.01)
+    support_attachment = client.post(
+        f"/api/attachments?scope_type=evidence&scope_id={support['id']}",
+        headers={**owner_headers, "x-file-name": "synthesis-support.txt"},
+        content=b"synthesis-support excerpt",
+    )
+    assert support_attachment.status_code == 201
+    support_verification = client.post(
+        f"/api/attachments/{support_attachment.json()['id']}/verify-excerpt",
+        headers=owner_headers,
+    )
+    assert support_verification.status_code == 200
     uncertain = create_evidence("uncertain", "synthesis-uncertain", 0.99)
     conflict_support = create_evidence("supporting", "synthesis-conflict-support", 0.99)
     conflict_contradict = create_evidence("contradicting", "synthesis-conflict-contradict", 0.01)
@@ -2345,6 +2356,17 @@ def test_synthesis_is_deterministic_conservative_traceable_and_isolated():
             headers=owner_headers,
             json={"evidence_id": evidence_id},
         ).status_code == 200
+
+    relevance_review = client.post(
+        f"/api/claims/{support_id}/evidence/{support['id']}/relevance-reviews",
+        headers=owner_headers,
+        json={
+            "attachment_id": support_attachment.json()["id"],
+            "relation": "supports",
+            "rationale": "The exact passage directly addresses the stated claim scope.",
+        },
+    )
+    assert relevance_review.status_code == 201
     relation = client.post(
         f"/api/claims/{relation_source_id}/relations",
         headers=owner_headers,
@@ -2381,10 +2403,19 @@ def test_synthesis_is_deterministic_conservative_traceable_and_isolated():
     }
 
     assert syntheses[empty_id]["synthesis_status"] == "insufficient_evidence"
+    assert syntheses[empty_id]["inference_integrity"]["integrity_status"] == "blocked"
+    assert syntheses[empty_id]["inference_integrity"]["scientific_conclusion_permitted"] is False
     assert "no_evidence" in syntheses[empty_id]["limitations"]
     assert "structural_assessment_only" in syntheses[empty_id]["limitations"]
     assert "لا تتوفر أدلة مرتبطة" in syntheses[empty_id]["synthesis_statement"]
     assert syntheses[support_id]["synthesis_status"] == "supporting_relation_recorded"
+    support_integrity = syntheses[support_id]["inference_integrity"]
+    assert support_integrity["integrity_status"] == "traceability_incomplete"
+    assert support_integrity["scientific_conclusion_permitted"] is False
+    assert support_integrity["claim_support_established"] is False
+    assert "source_passage_locator_missing" in support_integrity["blockers"][0]
+    assert support_integrity["evidence_checks"][0]["quote_match_current_unique"] is True
+    assert support_integrity["evidence_checks"][0]["human_review_current"] is True
     assert "لا يثبت صحة الادعاء أو جودة الأدلة" in syntheses[support_id]["synthesis_statement"]
     assert syntheses[uncertain_id]["synthesis_status"] == "unsupported"
     assert "uncertain_evidence_present" in syntheses[uncertain_id]["limitations"]
@@ -2399,14 +2430,32 @@ def test_synthesis_is_deterministic_conservative_traceable_and_isolated():
     assert syntheses[relation_target_id]["conflict_ids"] == [
         syntheses[relation_source_id]["conflict_ids"][0]
     ]
-    assert syntheses[support_id]["traceability"] == {
-        "claim_ids": [support_id],
-        "decision_ids": [f"decision:workspace:{workspace_id}:claim:{support_id}"],
-        "evidence_ids": [support["id"]],
-        "conflict_ids": [],
-        "relation_ids": [],
-        "source_ids": ["synthesis-support"],
-    }
+    support_trace = syntheses[support_id]["traceability"]
+    assert support_trace["claim_ids"] == [support_id]
+    assert support_trace["evidence_ids"] == [support["id"]]
+    assert support_trace["source_ids"] == ["synthesis-support"]
+    support_location = support_trace["evidence_locations"][0]
+    assert support_location["status"] == "locator_missing"
+    quote_trace = support_location["quote_verification"]
+    assert quote_trace["status"] == "unique_literal_match_recorded"
+    assert quote_trace["verification_status"] == "exact_match"
+    assert quote_trace["method"] == "literal_substring"
+    assert quote_trace["occurrence_count"] == 1
+    assert quote_trace["verification_id"] == support_verification.json()["verification_id"]
+    assert quote_trace["attachment_id"] == support_attachment.json()["id"]
+    assert quote_trace["page"] is None
+    assert quote_trace["source_authenticity"] == "not_assessed"
+    assert quote_trace["contextual_fidelity"] == "not_assessed"
+    assert quote_trace["claim_support"] == "not_inferred_from_quote_match"
+    human_review_trace = support_location["human_relevance_review"]
+    assert human_review_trace["status"] == "human_review_recorded"
+    assert human_review_trace["review_id"] == relevance_review.json()["id"]
+    assert human_review_trace["relation"] == "supports"
+    assert human_review_trace["quote_verification_id"] == support_verification.json()["verification_id"]
+    assert human_review_trace["quote_verification_matches_latest"] is True
+    assert human_review_trace["scientific_validity"] == "not_determined"
+    assert human_review_trace["claim_truth"] == "not_determined"
+    assert human_review_trace["automatic_relation_inference"] is False
     assert syntheses[conflict_id]["traceability"]["conflict_ids"]
     assert syntheses[conflict_id]["traceability"]["evidence_ids"] == sorted([
         conflict_support["id"], conflict_contradict["id"],
@@ -3410,7 +3459,7 @@ def test_evidence_source_locator_is_validated_persisted_and_visible_in_assessmen
     locator = next(f for f in item["findings"] if f["dimension"] == "source_locator")
     assert locator["status"] == "passed"
     assert locator["value"]["page_start"] == 4
-    assert "does not independently verify" in locator["message"]
+    assert "excerpt-to-source content matching has not been performed" in locator["message"]
 
     legacy = client.post("/api/evidence", headers=headers, json={
         "source_title": "Legacy-compatible", "doi": "10.1000/legacy", "excerpt": "Old style payload",
@@ -3418,3 +3467,82 @@ def test_evidence_source_locator_is_validated_persisted_and_visible_in_assessmen
     })
     assert legacy.status_code == 201
     assert legacy.json()["source_location_status"] == "missing"
+
+    
+def test_source_location_trace_uses_canonical_status_and_never_infers_from_doi_or_url():
+    assert main_module.source_location_trace({
+        "id": 901,
+        "doi": "10.1000/example",
+        "url": "https://example.org/paper",
+        "source_location_status": "missing",
+    })["status"] == "locator_missing"
+    assert main_module.source_location_trace({
+        "id": 902,
+        "source_location_status": "not_applicable",
+    })["status"] == "locator_not_applicable"
+    assert main_module.source_location_trace({
+        "id": 903,
+        "source_location_status": "available",
+        "source_section": "Methods",
+        "source_location_method": "manual",
+        "source_location_recorded_at": "2026-12-29T10:00:00+00:00",
+    })["status"] == "locator_present"
+    assert main_module.source_location_trace({
+        "id": 904,
+        "source_location_status": "available",
+        "source_section": "   ",
+    })["status"] == "locator_missing"
+
+
+def test_create_evidence_rejects_blank_locator_and_timezone_free_timestamp():
+    username, email = unique_identity("locator_validation")
+    registered = client.post(
+        "/api/auth/register",
+        json={"username": username, "email": email, "password": "StrongPass123!"},
+    )
+    assert registered.status_code == 201
+    headers = {"Authorization": f"Bearer {registered.json()['token']}"}
+
+    blank = client.post("/api/evidence", headers=headers, json={
+        "source_title": "Blank locator",
+        "source_id": "blank-locator",
+        "excerpt": "A test excerpt",
+        "evidence_type": "full_text",
+        "source_section": "   ",
+        "source_location_status": "available",
+    })
+    assert blank.status_code == 422
+
+    naive_timestamp = client.post("/api/evidence", headers=headers, json={
+        "source_title": "Naive timestamp",
+        "source_id": "naive-timestamp",
+        "excerpt": "A test excerpt",
+        "evidence_type": "full_text",
+        "source_page_start": 2,
+        "source_location_status": "available",
+        "source_location_method": "manual",
+        "source_location_recorded_at": "2026-12-29T10:00:00",
+    })
+    assert naive_timestamp.status_code == 422
+
+
+def test_human_relevance_review_trace_flags_superseded_quote_verification():
+    record = main_module.evidence_traceability_record(
+        {"id": 41},
+        {41: {"verification_id": 12, "status": "unique_literal_match_recorded"}},
+        {
+            (7, 41): {
+                "status": "human_review_recorded",
+                "review_id": 9,
+                "quote_verification_id": 11,
+                "relation": "supports",
+            }
+        },
+        claim_id=7,
+    )
+
+    review = record["human_relevance_review"]
+    assert review["status"] == "human_review_recorded_for_prior_verification"
+    assert review["quote_verification_matches_latest"] is False
+    assert review["quote_verification_id"] == 11
+    assert record["quote_verification"]["verification_id"] == 12

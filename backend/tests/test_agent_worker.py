@@ -151,6 +151,7 @@ def test_orchestrator_runs_bounded_role_reviews_then_synthesizes_without_claimin
     assert "مراجع منهجي مستقل" in provider.calls[0]["instruction"]
     assert "مراجع نقدي مضاد" in provider.calls[1]["instruction"]
     assert "تقريرا المراجعة" in provider.calls[2]["prompt"]
+    assert "أنت الآن المنسق" in provider.calls[2]["instruction"]
     assert result["answer"].startswith("التركيب")
     assert result["usage"] == {
         "input_tokens": 300, "output_tokens": 150, "total_tokens": 450,

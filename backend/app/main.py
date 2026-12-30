@@ -24,9 +24,16 @@ from pydantic import BaseModel, Field
 from fastapi.staticfiles import StaticFiles
 
 from app.attachments import create_attachments_router, ensure_sqlite_attachment_schema
+from app.collaboration_room import build_collaboration_room
+from app.evidence_reviews import (
+    list_authenticated_relevance_reviews,
+    record_authenticated_relevance_review,
+)
+from app.inference_integrity import assess_inference_integrity
 from app.agent_reviews import create_review_decision, list_review_runs
 from app.agent_platform import (
     AgentTaskError, IdempotencyConflict, cancel_task, create_task, get_task,
+    append_collaboration_message, append_external_agent_response, record_collaboration_handoff,
     list_agents, list_task_events, list_tasks, seed_default_agents,
 )
 from app.auth import generate_api_token, hash_password, verify_password
@@ -239,6 +246,33 @@ class EvidenceLink(BaseModel):
     evidence_id: int
 
 
+class EvidenceRelevanceReviewCreate(BaseModel):
+    attachment_id: int = Field(..., gt=0)
+    relation: Literal["supports", "partially_supports", "contradicts", "neutral", "out_of_scope"]
+    rationale: str = Field(..., min_length=20, max_length=4000)
+
+
+class CollaborationMessageCreate(BaseModel):
+    content: str = Field(..., min_length=1, max_length=6000)
+
+
+class CollaborationHandoffCreate(BaseModel):
+    objective: str = Field(..., min_length=1, max_length=4000)
+    idempotency_key: str = Field(..., min_length=1, max_length=128)
+
+
+class ExternalAgentResponseCreate(BaseModel):
+    provider: str = Field(..., min_length=1, max_length=80)
+    agent_name: str = Field(..., min_length=1, max_length=120)
+    model: Optional[str] = Field(default=None, max_length=120)
+    role: Literal[
+        "research", "methodological_review", "adversarial_review",
+        "literature_search", "other",
+    ] = "research"
+    content: str = Field(..., min_length=1, max_length=12000)
+    sources: List[str] = Field(default_factory=list, max_length=20)
+
+
 class ClaimRelationCreate(BaseModel):
     target_claim_id: int
     relation: Literal["supports", "contradicts", "qualifies", "depends_on"]
@@ -330,9 +364,26 @@ class SynthesisTraceability(BaseModel):
     claim_ids: List[int] = Field(default_factory=list)
     decision_ids: List[str] = Field(default_factory=list)
     evidence_ids: List[int] = Field(default_factory=list)
+    evidence_locations: List[Dict[str, Any]] = Field(default_factory=list)
     conflict_ids: List[str] = Field(default_factory=list)
     relation_ids: List[int] = Field(default_factory=list)
     source_ids: List[str] = Field(default_factory=list)
+
+
+class InferenceIntegrityAssessment(BaseModel):
+    integrity_status: Literal[
+        "blocked",
+        "traceability_incomplete",
+        "quotation_unverified",
+        "human_review_pending",
+        "reviewed_scientific_assessment_still_required",
+    ]
+    decision_scope: Literal["recorded_relations_and_traceability_only"]
+    scientific_conclusion_permitted: bool
+    claim_support_established: bool
+    blockers: List[str] = Field(default_factory=list)
+    evidence_checks: List[Dict[str, Any]] = Field(default_factory=list)
+    limitations: List[str] = Field(default_factory=list)
 
 
 class ClaimSynthesis(BaseModel):
@@ -361,6 +412,7 @@ class ClaimSynthesis(BaseModel):
     ]
     synthesis_statement: str
     limitations: List[str] = Field(default_factory=list)
+    inference_integrity: InferenceIntegrityAssessment
     traceability: SynthesisTraceability
 
 
@@ -990,12 +1042,288 @@ def get_owned_workspace(user_id: int, workspace_id: int) -> Dict[str, Any]:
     return dict(row)
 
 
+def source_location_trace(evidence: Dict[str, Any]) -> Dict[str, Any]:
+    """Return canonical passage-locator metadata without inferring a location."""
+    legacy_status = evidence.get("source_location_status") or "missing"
+    locator_values = (
+        evidence.get("source_page_start"),
+        evidence.get("source_page_end"),
+        evidence.get("source_section"),
+        evidence.get("source_paragraph"),
+        evidence.get("source_locator"),
+    )
+    has_locator = any(
+        value is not None and (not isinstance(value, str) or bool(value.strip()))
+        for value in locator_values
+    )
+    if legacy_status == "not_applicable":
+        locator_status = "locator_not_applicable"
+    elif legacy_status == "available" and has_locator:
+        locator_status = "locator_present"
+    else:
+        locator_status = "locator_missing"
+    return {
+        "evidence_id": evidence.get("id"),
+        "status": locator_status,
+        "page_start": evidence.get("source_page_start"),
+        "page_end": evidence.get("source_page_end"),
+        "section": evidence.get("source_section"),
+        "paragraph": evidence.get("source_paragraph"),
+        "locator": evidence.get("source_locator"),
+        "method": evidence.get("source_location_method"),
+        "recorded_at": evidence.get("source_location_recorded_at"),
+    }
+
+
+def quote_verification_trace_by_evidence(
+    user_id: int, evidence_ids: List[int],
+) -> Dict[int, Dict[str, Any]]:
+    """Return the latest owner-scoped quote audit for each evidence record."""
+    ids = sorted({int(value) for value in evidence_ids})
+    if not ids:
+        return {}
+    placeholders = ",".join("?" for _ in ids)
+    with get_connection() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT id, evidence_id, attachment_id, source_attachment_sha256, extracted_text_sha256,
+                   excerpt_sha256, verification_status, verification_method,
+                   occurrence_count, exact_offsets_json, page, source_text_truncated, created_at
+            FROM quote_verification_audit
+            WHERE user_id = ? AND evidence_id IN ({placeholders})
+            ORDER BY id DESC
+            """,
+            (user_id, *ids),
+        ).fetchall()
+    latest: Dict[int, Dict[str, Any]] = {}
+    for row in rows:
+        evidence_id = int(row["evidence_id"])
+        if evidence_id in latest:
+            continue
+        verification_status = row["verification_status"]
+        try:
+            exact_offsets = json.loads(row["exact_offsets_json"] or "[]")
+        except (TypeError, json.JSONDecodeError):
+            exact_offsets = []
+        unique_literal_match = (
+            verification_status == "exact_match"
+            and row["verification_method"] == "literal_substring"
+            and int(row["occurrence_count"] or 0) == 1
+            and not bool(row["source_text_truncated"])
+            and isinstance(exact_offsets, list)
+            and len(exact_offsets) == 1
+            and isinstance(exact_offsets[0], int)
+            and not isinstance(exact_offsets[0], bool)
+            and exact_offsets[0] >= 0
+        )
+        latest[evidence_id] = {
+            "status": "unique_literal_match_recorded" if unique_literal_match else verification_status,
+            "verification_id": int(row["id"]),
+            "attachment_id": row["attachment_id"],
+            "verification_status": verification_status,
+            "method": row["verification_method"],
+            "occurrence_count": int(row["occurrence_count"] or 0),
+            "exact_offsets": exact_offsets,
+            "page": row["page"],
+            "source_text_truncated": bool(row["source_text_truncated"]),
+            "source_attachment_sha256": row["source_attachment_sha256"],
+            "extracted_text_sha256": row["extracted_text_sha256"],
+            "excerpt_sha256": row["excerpt_sha256"],
+            "verified_at": row["created_at"],
+            "source_authenticity": "not_assessed",
+            "contextual_fidelity": "not_assessed",
+            "claim_support": "not_inferred_from_quote_match",
+        }
+    return latest
+
+
+def human_relevance_review_trace_by_claim_evidence(
+    user_id: int, decisions: List[DecisionAnalysis],
+) -> Dict[tuple[int, int], Dict[str, Any]]:
+    """Return latest reviews with their current claim, excerpt, attachment and quote snapshot checked."""
+    pairs = {
+        (int(decision.claim_id), int(evidence_id))
+        for decision in decisions
+        for evidence_id in decision.evidence_ids
+    }
+    evidence_ids = sorted({evidence_id for _, evidence_id in pairs})
+    if not evidence_ids:
+        return {}
+    latest_quotes = quote_verification_trace_by_evidence(user_id, evidence_ids)
+    placeholders = ",".join("?" for _ in evidence_ids)
+    with get_connection() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT r.id, r.claim_id, r.evidence_id, r.attachment_id, r.quote_verification_id,
+                   r.relation, r.reviewer_user_id, r.reviewer_auth_method, r.claim_sha256,
+                   r.source_attachment_sha256, r.extracted_text_sha256, r.excerpt_sha256,
+                   r.verification_status, r.verification_method, r.occurrence_count,
+                   r.exact_offsets_json, r.page, r.source_text_truncated, r.created_at,
+                   c.claim_text AS current_claim_text,
+                   e.excerpt AS current_excerpt,
+                   a.sha256 AS current_attachment_sha256,
+                   q.id AS current_verification_id,
+                   q.source_attachment_sha256 AS current_verified_attachment_sha256,
+                   q.extracted_text_sha256 AS current_extracted_text_sha256,
+                   q.excerpt_sha256 AS current_verified_excerpt_sha256,
+                   q.verification_status AS current_verification_status,
+                   q.verification_method AS current_verification_method,
+                   q.occurrence_count AS current_occurrence_count,
+                   q.exact_offsets_json AS current_exact_offsets_json,
+                   q.page AS current_page,
+                   q.source_text_truncated AS current_source_text_truncated
+            FROM evidence_relevance_reviews r
+            LEFT JOIN claims c ON c.id = r.claim_id AND c.user_id = r.user_id
+            LEFT JOIN evidence e ON e.id = r.evidence_id AND e.user_id = r.user_id
+            LEFT JOIN attachments a ON a.id = r.attachment_id
+                 AND a.user_id = r.user_id
+                 AND a.scope_type = 'evidence'
+                 AND a.scope_id = r.evidence_id
+            LEFT JOIN quote_verification_audit q ON q.id = r.quote_verification_id
+                 AND q.user_id = r.user_id
+                 AND q.evidence_id = r.evidence_id
+                 AND q.attachment_id = r.attachment_id
+            WHERE r.user_id = ? AND r.evidence_id IN ({placeholders})
+            ORDER BY r.id DESC
+            """,
+            (user_id, *evidence_ids),
+        ).fetchall()
+    latest: Dict[tuple[int, int], Dict[str, Any]] = {}
+    for row in rows:
+        key = (int(row["claim_id"]), int(row["evidence_id"]))
+        if key not in pairs or key in latest:
+            continue
+        stale_reasons = []
+        if row["current_claim_text"] is None:
+            stale_reasons.append("claim_unavailable")
+        elif hashlib.sha256(row["current_claim_text"].encode("utf-8")).hexdigest() != row["claim_sha256"]:
+            stale_reasons.append("claim_changed")
+        if row["current_excerpt"] is None:
+            stale_reasons.append("evidence_excerpt_unavailable")
+        elif hashlib.sha256(row["current_excerpt"].encode("utf-8")).hexdigest() != row["excerpt_sha256"]:
+            stale_reasons.append("evidence_excerpt_changed")
+        if row["current_attachment_sha256"] is None:
+            stale_reasons.append("source_attachment_unavailable")
+        elif row["current_attachment_sha256"] != row["source_attachment_sha256"]:
+            stale_reasons.append("source_attachment_changed")
+        if row["current_verification_id"] is None:
+            stale_reasons.append("quotation_verification_unavailable")
+        else:
+            comparisons = (
+                (row["current_verified_attachment_sha256"], row["source_attachment_sha256"], "verified_attachment_digest_mismatch"),
+                (row["current_extracted_text_sha256"], row["extracted_text_sha256"], "extracted_source_digest_mismatch"),
+                (row["current_verified_excerpt_sha256"], row["excerpt_sha256"], "verified_excerpt_digest_mismatch"),
+                (row["current_verification_status"], row["verification_status"], "verification_status_changed"),
+                (row["current_verification_method"], row["verification_method"], "verification_method_changed"),
+                (int(row["current_occurrence_count"] or 0), int(row["occurrence_count"] or 0), "quotation_occurrence_count_changed"),
+                (row["current_exact_offsets_json"], row["exact_offsets_json"], "quotation_offsets_changed"),
+                (row["current_page"], row["page"], "quotation_page_changed"),
+                (bool(row["current_source_text_truncated"]), bool(row["source_text_truncated"]), "source_truncation_status_changed"),
+            )
+            stale_reasons.extend(reason for current, recorded, reason in comparisons if current != recorded)
+        latest_quote = latest_quotes.get(key[1], {})
+        quote_matches_latest = (
+            latest_quote.get("verification_id") == int(row["quote_verification_id"])
+            and latest_quote.get("status") == "unique_literal_match_recorded"
+        )
+        if not quote_matches_latest:
+            stale_reasons.append("review_not_bound_to_latest_quote_verification")
+        latest[key] = {
+            "status": "stale" if stale_reasons else "human_review_recorded",
+            "snapshot_status": "stale" if stale_reasons else "current",
+            "snapshot_stale_reasons": stale_reasons,
+            "quote_verification_matches_latest": quote_matches_latest,
+            "review_id": int(row["id"]),
+            "claim_id": key[0],
+            "evidence_id": key[1],
+            "attachment_id": row["attachment_id"],
+            "quote_verification_id": int(row["quote_verification_id"]),
+            "relation": row["relation"],
+            "reviewer_user_id": int(row["reviewer_user_id"]),
+            "reviewer_auth_method": row["reviewer_auth_method"],
+            "claim_sha256": row["claim_sha256"],
+            "source_attachment_sha256": row["source_attachment_sha256"],
+            "extracted_text_sha256": row["extracted_text_sha256"],
+            "excerpt_sha256": row["excerpt_sha256"],
+            "reviewed_at": row["created_at"],
+            "scientific_validity": "not_determined",
+            "claim_truth": "not_determined",
+            "automatic_relation_inference": False,
+        }
+    return latest
+
+def evidence_traceability_record(
+    evidence: Dict[str, Any],
+    quote_verification_by_evidence: Dict[int, Dict[str, Any]] | None = None,
+    human_review_by_claim_evidence: Dict[tuple[int, int], Dict[str, Any]] | None = None,
+    claim_id: int | None = None,
+) -> Dict[str, Any]:
+    record = source_location_trace(evidence)
+    quote_verification_by_evidence = quote_verification_by_evidence or {}
+    evidence_id = evidence.get("id")
+    evidence_key = int(evidence_id) if evidence_id is not None else -1
+    record["quote_verification"] = quote_verification_by_evidence.get(
+        evidence_key,
+        {
+            "status": "not_checked",
+            "verification_id": None,
+            "attachment_id": None,
+            "verification_status": None,
+            "method": None,
+            "occurrence_count": 0,
+            "page": None,
+            "source_text_truncated": None,
+            "source_attachment_sha256": None,
+            "extracted_text_sha256": None,
+            "excerpt_sha256": None,
+            "verified_at": None,
+            "source_authenticity": "not_assessed",
+            "contextual_fidelity": "not_assessed",
+            "claim_support": "not_inferred_from_quote_match",
+        },
+    )
+    human_review_by_claim_evidence = human_review_by_claim_evidence or {}
+    def align_human_review(review: Dict[str, Any]) -> Dict[str, Any]:
+        aligned = dict(review)
+        if aligned.get("status") == "human_review_recorded":
+            latest_verification_id = record["quote_verification"].get("verification_id")
+            matches_latest = (
+                latest_verification_id is not None
+                and aligned.get("quote_verification_id") == latest_verification_id
+            )
+            aligned["quote_verification_matches_latest"] = matches_latest
+            if not matches_latest:
+                aligned["status"] = "human_review_recorded_for_prior_verification"
+        else:
+            aligned["quote_verification_matches_latest"] = None
+        return aligned
+
+    if claim_id is not None:
+        record["human_relevance_review"] = align_human_review(
+            human_review_by_claim_evidence.get(
+                (int(claim_id), evidence_key),
+                {"status": "not_reviewed", "review_id": None, "relation": None,
+                 "quote_verification_id": None, "reviewed_at": None,
+                 "scientific_validity": "not_determined", "claim_truth": "not_determined",
+                 "automatic_relation_inference": False},
+            )
+        )
+    else:
+        record["human_relevance_reviews"] = [
+            align_human_review(review)
+            for (review_claim_id, review_evidence_id), review in human_review_by_claim_evidence.items()
+            if review_evidence_id == evidence_key
+        ]
+    return record
+
+
 def evidence_from_row(row: Any) -> Dict[str, Any]:
     item = dict(row)
     try:
         item["authors"] = json.loads(item["authors"])
     except (TypeError, json.JSONDecodeError):
         item["authors"] = []
+    item["locator_status"] = source_location_trace(item)["status"]
     return item
 
 
@@ -1482,6 +1810,21 @@ def source_verification_from_group(
         ],
         reference={"providers": sorted({candidate["source"] for candidate in matching_candidates if candidate["source"]})},
     ))
+    source_locations = [source_location_trace(item) for item in evidence_items]
+    checks.append(VerificationCheck(
+        name="passage_locator",
+        status=(
+            "passed" if any(item["status"] == "locator_present" for item in source_locations)
+            else "not_available"
+        ),
+        evidence=(
+            "A passage locator is recorded; excerpt-to-source content matching has not been performed."
+            if any(item["status"] == "locator_present" for item in source_locations)
+            else "No passage locator is recorded. DOI and URL identify a source, not a passage."
+        ),
+        provenance=[f"evidence:{item['evidence_id']}:source_location" for item in source_locations],
+        reference={"evidence_locations": source_locations},
+    ))
     checks.extend([
         VerificationCheck(
             name="retraction_status",
@@ -1620,6 +1963,8 @@ def source_verification_from_group(
             "evidence_ids": evidence_ids,
             "claim_ids": sorted(set(claim_ids)),
             "source_ids": source_ids,
+            "evidence_locations": source_locations,
+            "passage_content_verification": "not_performed",
             "search_provenance": [
                 f"search:{candidate['search_id']}:{candidate['source']}"
                 for candidate in matching_candidates
@@ -1784,18 +2129,13 @@ def evidence_quality_from_input(
             ),
             EvidenceQualityFinding(
                 dimension="source_locator",
-                status="passed" if evidence.get("source_location_status") == "available" and any(evidence.get(key) is not None for key in ("source_page_start", "source_section", "source_paragraph", "source_locator")) else "not_available",
-                value={
-                    "page_start": evidence.get("source_page_start"),
-                    "page_end": evidence.get("source_page_end"),
-                    "section": evidence.get("source_section"),
-                    "paragraph": evidence.get("source_paragraph"),
-                    "locator": evidence.get("source_locator"),
-                    "status": evidence.get("source_location_status") or "missing",
-                    "method": evidence.get("source_location_method"),
-                    "recorded_at": evidence.get("source_location_recorded_at"),
-                },
-                message="A source passage locator is recorded; this does not independently verify the excerpt against the source." if evidence.get("source_location_status") == "available" else "No source passage locator is recorded; bibliographic identifiers are not passage locators.",
+                status="passed" if source_location_trace(evidence)["status"] == "locator_present" else "not_available",
+                value=source_location_trace(evidence),
+                message=(
+                    "A source passage locator is recorded; excerpt-to-source content matching has not been performed."
+                    if source_location_trace(evidence)["status"] == "locator_present"
+                    else "No source passage locator is recorded; DOI and URL are bibliographic references, not passage locators."
+                ),
                 provenance=[f"evidence:{evidence['id']}:source_location"],
             ),
             EvidenceQualityFinding(
@@ -2338,9 +2678,27 @@ def claim_synthesis_from_decision(
     decision: DecisionAnalysis,
     conflicts_by_id: Dict[str, ConflictAnalysis],
     unlinked_evidence_ids: List[int],
+    evidence_by_id: Dict[int, Dict[str, Any]] | None = None,
+    quote_verification_by_evidence: Dict[int, Dict[str, Any]] | None = None,
+    human_review_by_claim_evidence: Dict[tuple[int, int], Dict[str, Any]] | None = None,
 ) -> ClaimSynthesis:
+    evidence_by_id = evidence_by_id or {}
+    evidence_locations = [
+        evidence_traceability_record(
+            evidence_by_id[evidence_id], quote_verification_by_evidence,
+            human_review_by_claim_evidence, decision.claim_id,
+        )
+        for evidence_id in decision.evidence_ids
+        if evidence_id in evidence_by_id
+    ]
     synthesis_status, synthesis_statement = synthesis_status_for_decision(decision)
-    limitations = ["structural_assessment_only"]
+    inference_integrity = assess_inference_integrity(
+        decision.model_dump(),
+        evidence_by_id,
+        quote_verification_by_evidence,
+        human_review_by_claim_evidence,
+    )
+    limitations = ["structural_assessment_only", *inference_integrity["limitations"]]
     if not decision.evidence_ids:
         limitations.append("no_evidence")
     if decision.uncertain_evidence_ids:
@@ -2372,10 +2730,12 @@ def claim_synthesis_from_decision(
         synthesis_status=synthesis_status,
         synthesis_statement=synthesis_statement,
         limitations=limitations,
+        inference_integrity=InferenceIntegrityAssessment.model_validate(inference_integrity),
         traceability=SynthesisTraceability(
             claim_ids=[decision.claim_id],
             decision_ids=[decision.decision_id],
             evidence_ids=decision.evidence_ids,
+            evidence_locations=evidence_locations,
             conflict_ids=decision.conflict_ids,
             relation_ids=decision.relation_ids,
             source_ids=decision.source_ids,
@@ -2385,18 +2745,32 @@ def claim_synthesis_from_decision(
 
 def synthesis_analysis_from_input(
     council_input: CouncilInputContract,
+    user_id: int | None = None,
 ) -> SynthesisAnalysis:
     decisions = decision_analysis_from_input(council_input)
     conflicts = conflict_analysis_from_input(council_input)
     conflicts_by_id = {conflict.conflict_id: conflict for conflict in conflicts}
     assessments = evidence_assessments_from_input(council_input)
+    evidence_by_id = {int(item["id"]): item for item in council_input.evidence}
+    quote_verification_by_evidence = (
+        quote_verification_trace_by_evidence(user_id, list(evidence_by_id))
+        if user_id is not None else {}
+    )
+    human_review_by_claim_evidence = (
+        human_relevance_review_trace_by_claim_evidence(user_id, decisions)
+        if user_id is not None else {}
+    )
     unlinked_evidence_ids = sorted(
         assessment.evidence_id
         for assessment in assessments
         if not assessment.claim_ids
     )
     claim_syntheses = [
-        claim_synthesis_from_decision(decision, conflicts_by_id, unlinked_evidence_ids)
+        claim_synthesis_from_decision(
+            decision, conflicts_by_id, unlinked_evidence_ids,
+            evidence_by_id, quote_verification_by_evidence,
+            human_review_by_claim_evidence,
+        )
         for decision in decisions
     ]
     statuses = [item.synthesis_status for item in claim_syntheses]
@@ -2460,6 +2834,14 @@ def synthesis_analysis_from_input(
             claim_ids=claim_ids,
             decision_ids=decision_ids,
             evidence_ids=evidence_ids,
+            evidence_locations=[
+                evidence_traceability_record(
+                    evidence_by_id[evidence_id], quote_verification_by_evidence,
+                    human_review_by_claim_evidence,
+                )
+                for evidence_id in evidence_ids
+                if evidence_id in evidence_by_id
+            ],
             conflict_ids=conflict_ids,
             relation_ids=relation_ids,
             source_ids=source_ids,
@@ -2471,7 +2853,7 @@ def synthesis_analysis_response(
     user_id: int, workspace_id: int,
 ) -> SynthesisAnalysis:
     council_input = council_input_from_memory(research_memory_response(user_id, workspace_id))
-    return synthesis_analysis_from_input(council_input)
+    return synthesis_analysis_from_input(council_input, user_id)
 
 
 def council_foundation_response(user_id: int, workspace_id: int) -> CouncilFoundationResponse:
@@ -3089,6 +3471,97 @@ def submit_agent_review_decision(
     return decision
 
 
+@app.get("/api/agent-tasks/{task_id}/collaboration")
+def get_agent_task_collaboration_room(
+    task_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    task = get_task(current_user["id"], task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    events = list_task_events(current_user["id"], task_id)
+    reviews = list_review_runs(current_user["id"], task_id)
+    if events is None or reviews is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return build_collaboration_room(task, events, reviews)
+
+
+@app.post("/api/agent-tasks/{task_id}/messages", status_code=201)
+def add_agent_task_collaboration_message(
+    task_id: str,
+    payload: CollaborationMessageCreate,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    try:
+        message = append_collaboration_message(current_user["id"], task_id, payload.content)
+    except AgentTaskError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if message is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return message
+
+
+@app.post("/api/agent-tasks/{task_id}/handoff", status_code=202)
+def handoff_agent_task_collaboration(
+    task_id: str,
+    payload: CollaborationHandoffCreate,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    parent = get_task(current_user["id"], task_id)
+    if not parent:
+        raise HTTPException(status_code=404, detail="Task not found")
+    try:
+        child = create_task(
+            user_id=current_user["id"],
+            agent_id=parent["agent_id"],
+            task_type=parent["task_type"],
+            objective=payload.objective,
+            context={
+                "parent_task_id": task_id,
+                "handoff_from": "collaboration_room",
+                "parent_task_type": parent["task_type"],
+            },
+            idempotency_key=payload.idempotency_key,
+        )
+    except IdempotencyConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except AgentTaskError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not record_collaboration_handoff(
+        current_user["id"], task_id, child["id"], payload.objective
+    ):
+        raise HTTPException(status_code=409, detail="Could not record task handoff")
+    return {
+        "parent_task_id": task_id,
+        "task": child,
+        "handoff_status": "queued_not_executed",
+        "worker_execution": "not_confirmed",
+    }
+
+
+@app.post("/api/agent-tasks/{task_id}/external-responses", status_code=201)
+def import_external_agent_response(
+    task_id: str,
+    payload: ExternalAgentResponseCreate,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    try:
+        result = append_external_agent_response(
+            current_user["id"], task_id, payload.provider, payload.agent_name,
+            payload.model, payload.role, payload.content, payload.sources,
+        )
+    except AgentTaskError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return {
+        "status": "saved",
+        "event": result,
+        "provider_api_called": False,
+        "identity_status": "user_declared_unverified",
+    }
+
+
 @app.post("/api/auth/register", status_code=201)
 def register(payload: RegisterRequest) -> Dict[str, Any]:
     if get_user_by_username(payload.username) or get_user_by_email(payload.email):
@@ -3420,6 +3893,10 @@ def create_evidence(payload: EvidenceCreate, user: Dict[str, Any] = Depends(get_
         raise HTTPException(status_code=422, detail="Evidence requires a source reference")
     if not payload.excerpt:
         raise HTTPException(status_code=422, detail="Evidence requires an excerpt or abstract")
+    if payload.source_section is not None:
+        payload.source_section = payload.source_section.strip() or None
+    if payload.source_locator is not None:
+        payload.source_locator = payload.source_locator.strip() or None
     if payload.source_page_start is not None and payload.source_page_end is not None and payload.source_page_end < payload.source_page_start:
         raise HTTPException(status_code=422, detail="Source page end cannot precede source page start")
     locator_values = (payload.source_page_start, payload.source_page_end, payload.source_section, payload.source_paragraph, payload.source_locator)
@@ -3435,6 +3912,16 @@ def create_evidence(payload: EvidenceCreate, user: Dict[str, Any] = Depends(get_
         raise HTTPException(status_code=422, detail="Location method requires an available source location")
     if payload.source_location_recorded_at and payload.source_location_status != "available":
         raise HTTPException(status_code=422, detail="Location timestamp requires an available source location")
+    if payload.source_location_recorded_at:
+        try:
+            parsed_location_time = datetime.fromisoformat(
+                payload.source_location_recorded_at.replace("Z", "+00:00")
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="Source location timestamp must be ISO 8601") from exc
+        if parsed_location_time.tzinfo is None:
+            raise HTTPException(status_code=422, detail="Source location timestamp must include a timezone")
+        payload.source_location_recorded_at = parsed_location_time.astimezone(timezone.utc).isoformat()
 
     with get_connection() as conn:
         evidence_id = insert_and_get_id(
@@ -3510,6 +3997,32 @@ def link_evidence(claim_id: int, payload: EvidenceLink, user: Dict[str, Any] = D
 @app.get("/api/claims/{claim_id}")
 def get_claim(claim_id: int, user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
     return claim_response(user["id"], claim_id)
+
+
+@app.post("/api/claims/{claim_id}/evidence/{evidence_id}/relevance-reviews", status_code=201)
+def create_evidence_relevance_review(
+    claim_id: int,
+    evidence_id: int,
+    payload: EvidenceRelevanceReviewCreate,
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    return record_authenticated_relevance_review(
+        int(user["id"]),
+        claim_id,
+        evidence_id,
+        payload.attachment_id,
+        payload.relation,
+        payload.rationale,
+    )
+
+
+@app.get("/api/claims/{claim_id}/evidence/{evidence_id}/relevance-reviews")
+def get_evidence_relevance_reviews(
+    claim_id: int,
+    evidence_id: int,
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> List[Dict[str, Any]]:
+    return list_authenticated_relevance_reviews(int(user["id"]), claim_id, evidence_id)
 
 
 @app.get("/api/claims/{claim_id}/critic")

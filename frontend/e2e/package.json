@@ -1,0 +1,8 @@
+{
+  "name": "research-os-evidence-review-browser-tests",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}

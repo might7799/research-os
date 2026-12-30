@@ -95,9 +95,10 @@ async def execute_task(task: dict, provider: ModelProvider, review_run_id: str |
     agent_id = task.get("agent_id", "research_orchestrator")
 
     async def generate_checkpoint(sequence: int, role_agent_id: str,
-                                  prompt: str, max_tokens: int) -> GenerationResult:
+                                  prompt: str, max_tokens: int,
+                                  system_instruction: str | None = None) -> GenerationResult:
         role_task = {**task, "agent_id": role_agent_id}
-        instruction = build_task_instruction(role_task)
+        instruction = system_instruction or build_task_instruction(role_task)
         generated = await provider.generate(
             prompt=prompt, system_instruction=instruction,
             max_output_tokens=max_tokens,
@@ -167,7 +168,10 @@ async def execute_task(task: dict, provider: ModelProvider, review_run_id: str |
         + "\nأنت الآن المنسق الذي يدمج تقريرين من جولتي مراجعة منفصلتين. "
         "لا تستخدم التصويت أو الاتفاق بوصفه دليلاً، واحتفظ بالخلافات غير المحسومة."
     )
-    synthesis = await generate_checkpoint(3, "research_orchestrator", synthesis_prompt, 1600)
+    synthesis = await generate_checkpoint(
+        3, "research_orchestrator", synthesis_prompt, 1600,
+        system_instruction=synthesis_instruction,
+    )
     results = [methodological, adversarial, synthesis]
     return {
         "answer": synthesis.text,
@@ -300,14 +304,24 @@ async def process_task(task: dict, worker_id: str, provider: ModelProvider) -> b
         return False
 
 
-async def run_worker(stop_event: asyncio.Event | None = None) -> None:
-    api_key = os.getenv("GEMINI_API_KEY", "").strip()
-    if not api_key:
-        raise RuntimeError("GEMINI_API_KEY is required by the agent worker")
-    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+async def run_worker(
+    stop_event: asyncio.Event | None = None,
+    provider: ModelProvider | None = None,
+    worker_id: str | None = None,
+) -> None:
+    # Production uses Gemini only when no provider is injected. Dependency
+    # injection allows the exact polling/claim/lease/execute loop to be tested
+    # with a deterministic fake provider and zero network or model spend.
+    if provider is None:
+        api_key = os.getenv("GEMINI_API_KEY", "").strip()
+        if not api_key:
+            raise RuntimeError("GEMINI_API_KEY is required by the agent worker")
+        model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+        provider = GeminiProvider(api_key, model, timeout_seconds=60)
     poll_seconds = max(2, min(int(os.getenv("AGENT_WORKER_POLL_SECONDS", "5")), 60))
-    worker_id = os.getenv("AGENT_WORKER_ID", f"{socket.gethostname()}-{os.getpid()}")[:120]
-    provider = GeminiProvider(api_key, model, timeout_seconds=60)
+    worker_id = (worker_id or os.getenv(
+        "AGENT_WORKER_ID", f"{socket.gethostname()}-{os.getpid()}"
+    ))[:120]
     stop_event = stop_event or asyncio.Event()
 
     logger.info("Agent worker started; id=%s poll_seconds=%s", worker_id, poll_seconds)

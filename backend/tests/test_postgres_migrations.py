@@ -50,14 +50,14 @@ class FakeCursor:
         return self.rows
 
 
-def test_migration_creates_all_seventeen_missing_tables_without_altering_existing(monkeypatch):
+def test_migration_creates_all_eighteen_missing_tables_without_altering_existing(monkeypatch):
     connection = FakeConnection()
     monkeypatch.setattr(migrations, "get_connection", lambda: connection)
     monkeypatch.setattr(migrations, "verify_database_connection", lambda: None)
 
     result = migrations.migrate_postgres_schema()
 
-    assert len([statement for statement in connection.created if statement.startswith("CREATE TABLE")]) == 17
+    assert len([statement for statement in connection.created if statement.startswith("CREATE TABLE")]) == 18
     assert result == {
         "database": "research",
         "schema": "public",
@@ -79,6 +79,7 @@ def test_migration_creates_all_seventeen_missing_tables_without_altering_existin
             "agent_review_decisions",
             "attachments",
             "quote_verification_audit",
+            "evidence_relevance_reviews",
         ],
         "existing_tables": [],
     }
@@ -191,3 +192,26 @@ def test_migration_adds_task_budget_usage_counter_to_legacy_table(monkeypatch):
         and "DEFAULT 0" in statement
         for statement in connection.created
     )
+
+
+
+def test_authenticated_evidence_review_table_is_part_of_postgres_bootstrap_contract():
+    from app.postgres_migrations import CREATE_TABLES, REQUIRED_COLUMNS
+
+    assert "evidence_relevance_reviews" in REQUIRED_COLUMNS
+    required = REQUIRED_COLUMNS["evidence_relevance_reviews"]
+    assert {
+        "reviewer_user_id",
+        "claim_id",
+        "evidence_id",
+        "attachment_id",
+        "quote_verification_id",
+        "reviewer_identity",
+        "claim_sha256",
+        "excerpt_sha256",
+        "source_attachment_sha256",
+        "extracted_text_sha256",
+        "relation",
+        "rationale",
+    }.issubset(required)
+    assert any("CREATE TABLE evidence_relevance_reviews" in statement for statement in CREATE_TABLES)

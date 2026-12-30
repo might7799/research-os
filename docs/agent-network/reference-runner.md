@@ -122,3 +122,13 @@ filesystem, network, capability, cgroup, timeout, output, and cancellation
 boundaries. It does not certify Railway or another production host. The
 production host must independently pass the same capability and acceptance
 checks before any untrusted handler is enabled.
+
+
+## Runner credential storage
+
+Prefer RESEARCH_OS_AGENT_TOKEN_FILE pointing to an absolute regular file owned by
+the runner user with permissions 0600 or stricter. The runner opens it without
+following symlinks and reads at most 256 bytes. Do not set the token-file and
+token environment variables together. RESEARCH_OS_AGENT_TOKEN remains a legacy
+fallback for compatibility, but environment values may be visible to other
+processes running under the same OS identity; avoid it on shared hosts.

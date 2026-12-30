@@ -13,6 +13,7 @@ import logging
 import math
 import os
 import signal
+import stat
 import sys
 import threading
 import time
@@ -43,6 +44,38 @@ class AgentTaskContext(dict):
     def raise_if_cancelled(self) -> None:
         if self.cancellation_requested:
             raise ExternalAgentClientError("Task processing cancelled after lease renewal failure")
+
+
+
+
+def _load_agent_token() -> str:
+    """Prefer a private credential file; retain env support for legacy clients."""
+    token_path = os.environ.get("RESEARCH_OS_AGENT_TOKEN_FILE", "").strip()
+    env_token = os.environ.get("RESEARCH_OS_AGENT_TOKEN", "")
+    if token_path:
+        if env_token or not os.path.isabs(token_path):
+            raise ValueError("Configure one absolute token-file path and do not also set the token environment variable")
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+        try:
+            descriptor = os.open(token_path, flags)
+            try:
+                metadata = os.fstat(descriptor)
+                if (not stat.S_ISREG(metadata.st_mode)
+                        or metadata.st_uid != os.geteuid()
+                        or metadata.st_mode & 0o077):
+                    raise ValueError("Token file must be a regular file owned by the runner user with mode 0600 or stricter")
+                raw = os.read(descriptor, 257)
+                if len(raw) > 256:
+                    raise ValueError("Token file exceeds the allowed size")
+                token = raw.decode("ascii").strip()
+            finally:
+                os.close(descriptor)
+        except (OSError, UnicodeError):
+            raise ValueError("Token file is unavailable or not securely permissioned") from None
+        if not token:
+            raise ValueError("Token file is empty")
+        return token
+    return env_token
 
 
 def deterministic_intake_handler(task: dict[str, Any]) -> dict[str, Any]:
@@ -250,7 +283,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     base_url = os.environ.get("RESEARCH_OS_AGENT_BASE_URL", "").strip()
-    token = os.environ.get("RESEARCH_OS_AGENT_TOKEN", "")
+    try:
+        token = _load_agent_token()
+    except ValueError as exc:
+        parser.error(str(exc))
     if not base_url or not token:
         parser.error("RESEARCH_OS_AGENT_BASE_URL and RESEARCH_OS_AGENT_TOKEN are required")
 

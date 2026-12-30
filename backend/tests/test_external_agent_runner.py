@@ -265,3 +265,53 @@ def test_runner_does_not_submit_success_after_heartbeat_failure():
             heartbeat_interval=0.1,
         )
     client.submit_result.assert_not_called()
+
+
+def test_runner_prefers_private_token_file(monkeypatch, tmp_path):
+    from app.external_agent_runner import _load_agent_token
+
+    token = "ros_ext_" + "c" * 43
+    token_file = tmp_path / "external-agent.token"
+    token_file.write_text(token + "\\n", encoding="ascii")
+    token_file.chmod(0o600)
+    monkeypatch.setenv("RESEARCH_OS_AGENT_TOKEN_FILE", str(token_file))
+    monkeypatch.delenv("RESEARCH_OS_AGENT_TOKEN", raising=False)
+    assert _load_agent_token() == token
+
+
+def test_runner_rejects_group_or_world_readable_token_file(monkeypatch, tmp_path):
+    from app.external_agent_runner import _load_agent_token
+
+    token_file = tmp_path / "external-agent.token"
+    token_file.write_text("ros_ext_" + "c" * 43, encoding="ascii")
+    token_file.chmod(0o644)
+    monkeypatch.setenv("RESEARCH_OS_AGENT_TOKEN_FILE", str(token_file))
+    monkeypatch.delenv("RESEARCH_OS_AGENT_TOKEN", raising=False)
+    with pytest.raises(ValueError, match="mode 0600"):
+        _load_agent_token()
+
+
+def test_runner_rejects_symlinked_token_file(monkeypatch, tmp_path):
+    from app.external_agent_runner import _load_agent_token
+
+    real = tmp_path / "real.token"
+    real.write_text("ros_ext_" + "c" * 43, encoding="ascii")
+    real.chmod(0o600)
+    link = tmp_path / "linked.token"
+    link.symlink_to(real)
+    monkeypatch.setenv("RESEARCH_OS_AGENT_TOKEN_FILE", str(link))
+    monkeypatch.delenv("RESEARCH_OS_AGENT_TOKEN", raising=False)
+    with pytest.raises(ValueError, match="securely permissioned"):
+        _load_agent_token()
+
+
+def test_runner_rejects_ambiguous_token_sources(monkeypatch, tmp_path):
+    from app.external_agent_runner import _load_agent_token
+
+    token_file = tmp_path / "external-agent.token"
+    token_file.write_text("ros_ext_" + "c" * 43, encoding="ascii")
+    token_file.chmod(0o600)
+    monkeypatch.setenv("RESEARCH_OS_AGENT_TOKEN_FILE", str(token_file))
+    monkeypatch.setenv("RESEARCH_OS_AGENT_TOKEN", "ros_ext_" + "d" * 43)
+    with pytest.raises(ValueError, match="do not also set"):
+        _load_agent_token()

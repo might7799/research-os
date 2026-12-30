@@ -3479,3 +3479,44 @@ def test_workspace_scoped_evidence_cannot_be_linked_to_global_claim():
         json={"evidence_id": scoped_evidence.json()["id"]},
     )
     assert linked.status_code == 409
+
+
+def test_claim_relations_cannot_cross_workspace_boundary():
+    username, email = unique_identity("claim_relation_workspace_boundary")
+    registered = client.post(
+        "/api/auth/register",
+        json={"username": username, "email": email, "password": "StrongPass123!"},
+    )
+    assert registered.status_code == 201
+    headers = {"Authorization": f"Bearer {registered.json()['token']}"}
+
+    workspace = client.post(
+        "/api/workspaces",
+        headers=headers,
+        json={"title": "Scoped workspace", "research_question": "Boundary test"},
+    )
+    assert workspace.status_code == 201
+
+    global_claim = client.post(
+        "/api/claims",
+        headers=headers,
+        json={"claim_text": "A global claim.", "status": "draft"},
+    )
+    scoped_claim = client.post(
+        "/api/claims",
+        headers=headers,
+        json={
+            "claim_text": "A claim in a private workspace.",
+            "status": "draft",
+            "workspace_id": workspace.json()["id"],
+        },
+    )
+    assert global_claim.status_code == 201
+    assert scoped_claim.status_code == 201
+
+    cross_scope_relation = client.post(
+        f"/api/claims/{global_claim.json()['id']}/relations",
+        headers=headers,
+        json={"target_claim_id": scoped_claim.json()["id"], "relation": "supports"},
+    )
+    assert cross_scope_relation.status_code == 409

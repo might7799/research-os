@@ -1013,13 +1013,10 @@ def claim_response(user_id: int, claim_id: int, conn=None) -> Dict[str, Any]:
             SELECT e.* FROM evidence e
             JOIN claim_evidence ce ON ce.evidence_id = e.id
             WHERE ce.claim_id = ? AND e.user_id = ?
-              AND (
-                  e.workspace_id = ?
-                  OR (? IS NOT NULL AND e.workspace_id IS NULL)
-              )
+              AND (e.workspace_id IS NULL OR e.workspace_id = ?)
             ORDER BY e.id
             """,
-            (claim_id, user_id, claim["workspace_id"], claim["workspace_id"]),
+            (claim_id, user_id, claim["workspace_id"]),
         ).fetchall()
 
     evidence = [evidence_from_row(row) for row in evidence_rows]
@@ -3542,12 +3539,19 @@ def create_claim_relation(claim_id: int, payload: ClaimRelationCreate, user: Dic
         ).fetchone()
         if not source_claim or not target_claim:
             raise HTTPException(status_code=404, detail="Claim not found or not owned by user")
-        workspace_id = payload.workspace_id or source_claim["workspace_id"]
-        if workspace_id and (
-            source_claim["workspace_id"] != workspace_id
-            or target_claim["workspace_id"] != workspace_id
-        ):
-            raise HTTPException(status_code=409, detail="Both claims must belong to the relation workspace")
+        source_workspace_id = source_claim["workspace_id"]
+        target_workspace_id = target_claim["workspace_id"]
+        if source_workspace_id != target_workspace_id:
+            raise HTTPException(
+                status_code=409,
+                detail="Claims from different workspace scopes cannot be related",
+            )
+        if payload.workspace_id is not None and payload.workspace_id != source_workspace_id:
+            raise HTTPException(
+                status_code=409,
+                detail="Both claims must belong to the relation workspace",
+            )
+        workspace_id = source_workspace_id
 
         duplicate = conn.execute(
             "SELECT id FROM claim_relations WHERE user_id = ? AND source_claim_id = ? AND target_claim_id = ? AND relation = ?",
@@ -3573,7 +3577,7 @@ def create_claim_relation(claim_id: int, payload: ClaimRelationCreate, user: Dic
 def get_claim_relations(claim_id: int, user: Dict[str, Any] = Depends(get_current_user)) -> List[Dict[str, Any]]:
     with get_connection() as conn:
         claim = conn.execute(
-            "SELECT id FROM claims WHERE id = ? AND user_id = ?",
+            "SELECT id, workspace_id FROM claims WHERE id = ? AND user_id = ?",
             (claim_id, user["id"]),
         ).fetchone()
         if not claim:
@@ -3582,9 +3586,10 @@ def get_claim_relations(claim_id: int, user: Dict[str, Any] = Depends(get_curren
             """
             SELECT * FROM claim_relations
             WHERE user_id = ? AND (source_claim_id = ? OR target_claim_id = ?)
+              AND (workspace_id = ? OR (workspace_id IS NULL AND ? IS NULL))
             ORDER BY created_at DESC
             """,
-            (user["id"], claim_id, claim_id),
+            (user["id"], claim_id, claim_id, claim["workspace_id"], claim["workspace_id"]),
         ).fetchall()
 
     return [claim_relation_response(row) for row in rows]

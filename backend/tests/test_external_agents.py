@@ -109,6 +109,41 @@ def test_external_agent_token_is_opaque_scoped_and_shown_once(monkeypatch):
     assert token not in audit.text
 
 
+def test_concurrent_token_rotation_uses_compare_and_swap(monkeypatch):
+    from contextlib import contextmanager
+
+    monkeypatch.setenv("AGENT_NETWORK_SCHEMA_ENABLED", "1")
+    calls = []
+
+    class FakeCursor:
+        rowcount = 0
+
+        def fetchone(self):
+            return {"status": "active", "token_digest": "previous-digest"}
+
+    class FakeConnection:
+        def execute(self, query, params):
+            calls.append((query, params))
+            if query.startswith("SELECT status, token_digest"):
+                return FakeCursor()
+            if query.startswith("UPDATE external_agents SET token_digest"):
+                return FakeCursor()
+            raise AssertionError(f"Unexpected query in rotation CAS test: {query}")
+
+    @contextmanager
+    def fake_connection():
+        yield FakeConnection()
+
+    monkeypatch.setattr(external_agents, "get_connection", fake_connection)
+    with pytest.raises(HTTPException) as error:
+        external_agents.rotate_agent_token(1, 1, "agent-cas-race")
+
+    assert error.value.status_code == 409
+    update_query, update_params = calls[1]
+    assert "AND token_digest = ?" in update_query
+    assert update_params[-1] == "previous-digest"
+
+
 def test_task_mutation_rechecks_identity_expiry_inside_transaction(monkeypatch):
     headers, owner_id = register_user("external_identity_expiry_race")
     enable_registry(monkeypatch, owner_id)

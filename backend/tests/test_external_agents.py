@@ -67,7 +67,7 @@ def test_external_agent_token_is_opaque_scoped_and_shown_once(monkeypatch):
     assert len(token) > 40
     assert body["token_display"] == "shown_once"
     assert agent["status"] == "active"
-    assert agent["scopes"] == ["identity:read"]
+    assert set(agent["scopes"]) == {"identity:read", "tasks:claim", "tasks:heartbeat", "tasks:submit"}
     assert "token_digest" not in agent
     assert "token" not in agent
 
@@ -259,3 +259,205 @@ def test_external_agent_token_lifetime_is_server_bounded(monkeypatch):
     assert external_agents._token_ttl_days() == 30
     monkeypatch.setenv("AGENT_NETWORK_TOKEN_TTL_DAYS", "invalid")
     assert external_agents._token_ttl_days() == 30
+
+
+def test_external_agent_task_full_pull_heartbeat_and_result_cycle(monkeypatch):
+    headers, owner_id = register_user("external_task_cycle")
+    enable_registry(monkeypatch, owner_id)
+    created = client.post(
+        "/api/agent-network/v1/agents",
+        headers=headers,
+        json=create_payload(),
+    ).json()
+    agent_id = created["agent"]["id"]
+    agent_headers = {"Authorization": f"Bearer {created['token']}"}
+
+    task_response = client.post(
+        f"/api/agent-network/v1/agents/{agent_id}/tasks",
+        headers=headers,
+        json={
+            "task_type": "general_research",
+            "objective": "Review the supplied research question and identify evidence gaps.",
+            "context": {"research_question": "Does spaced learning reduce cognitive load?"},
+            "idempotency_key": "task-cycle-001",
+        },
+    )
+    assert task_response.status_code == 201
+    task = task_response.json()
+    assert task["status"] == "queued"
+
+    duplicate = client.post(
+        f"/api/agent-network/v1/agents/{agent_id}/tasks",
+        headers=headers,
+        json={
+            "task_type": "general_research",
+            "objective": "Review the supplied research question and identify evidence gaps.",
+            "context": {"research_question": "Does spaced learning reduce cognitive load?"},
+            "idempotency_key": "task-cycle-001",
+        },
+    )
+    assert duplicate.status_code == 201
+    assert duplicate.json()["id"] == task["id"]
+
+    conflict = client.post(
+        f"/api/agent-network/v1/agents/{agent_id}/tasks",
+        headers=headers,
+        json={
+            "task_type": "general_research",
+            "objective": "Different task under the same idempotency key",
+            "context": {},
+            "idempotency_key": "task-cycle-001",
+        },
+    )
+    assert conflict.status_code == 409
+
+    claimed = client.post("/api/agent-network/v1/tasks/claim", headers=agent_headers)
+    assert claimed.status_code == 200
+    claimed_task = claimed.json()["task"]
+    assert claimed_task["id"] == task["id"]
+    assert claimed_task["status"] == "running"
+    assert claimed_task["context"]["research_question"].startswith("Does spaced")
+
+    heartbeat = client.post(
+        f"/api/agent-network/v1/tasks/{task['id']}/heartbeat",
+        headers=agent_headers,
+        json={"lease_seconds": 90},
+    )
+    assert heartbeat.status_code == 200
+
+    submitted = client.post(
+        f"/api/agent-network/v1/tasks/{task['id']}/result",
+        headers=agent_headers,
+        json={
+            "status": "succeeded",
+            "result": {
+                "summary": "The task was completed.",
+                "limitations": ["No external source retrieval was performed."],
+            },
+        },
+    )
+    assert submitted.status_code == 200
+    assert submitted.json()["status"] == "succeeded"
+
+    final_task = client.get(
+        f"/api/agent-network/v1/tasks/{task['id']}", headers=headers
+    )
+    assert final_task.status_code == 200
+    assert final_task.json()["status"] == "succeeded"
+    assert final_task.json()["result"]["summary"] == "The task was completed."
+
+    events = client.get(
+        f"/api/agent-network/v1/tasks/{task['id']}/events", headers=headers
+    )
+    assert events.status_code == 200
+    assert [event["event_type"] for event in events.json()["events"]] == [
+        "created", "claimed", "heartbeat", "succeeded"
+    ]
+
+
+def test_external_agent_tasks_are_scoped_to_identity_and_capability(monkeypatch):
+    headers, owner_id = register_user("external_task_scope")
+    enable_registry(monkeypatch, owner_id)
+    first = client.post(
+        "/api/agent-network/v1/agents", headers=headers, json=create_payload()
+    ).json()
+    second = client.post(
+        "/api/agent-network/v1/agents",
+        headers=headers,
+        json=create_payload(
+            display_name="Methodology Only",
+            capabilities=["research.methodology_review"],
+        ),
+    ).json()
+    first_headers = {"Authorization": f"Bearer {first['token']}"}
+    second_headers = {"Authorization": f"Bearer {second['token']}"}
+
+    denied = client.post(
+        f"/api/agent-network/v1/agents/{second['agent']['id']}/tasks",
+        headers=headers,
+        json={"task_type": "general_research", "objective": "Not allowed"},
+    )
+    assert denied.status_code == 403
+
+    task = client.post(
+        f"/api/agent-network/v1/agents/{first['agent']['id']}/tasks",
+        headers=headers,
+        json={"task_type": "general_research", "objective": "Assigned only to first identity"},
+    ).json()
+    assert client.post(
+        "/api/agent-network/v1/tasks/claim", headers=second_headers
+    ).json()["task"] is None
+    claimed = client.post(
+        "/api/agent-network/v1/tasks/claim", headers=first_headers
+    ).json()["task"]
+    assert claimed["id"] == task["id"]
+
+    wrong_agent_result = client.post(
+        f"/api/agent-network/v1/tasks/{task['id']}/result",
+        headers=second_headers,
+        json={"status": "succeeded", "result": {"text": "forged"}},
+    )
+    assert wrong_agent_result.status_code == 409
+
+
+def test_external_agent_task_rejects_oversized_context_and_result(monkeypatch):
+    headers, owner_id = register_user("external_task_limits")
+    enable_registry(monkeypatch, owner_id)
+    created = client.post(
+        "/api/agent-network/v1/agents", headers=headers, json=create_payload()
+    ).json()
+    agent_id = created["agent"]["id"]
+    agent_headers = {"Authorization": f"Bearer {created['token']}"}
+
+    oversized = client.post(
+        f"/api/agent-network/v1/agents/{agent_id}/tasks",
+        headers=headers,
+        json={
+            "task_type": "general_research",
+            "objective": "Check size enforcement",
+            "context": {"large": "x" * 13000},
+        },
+    )
+    assert oversized.status_code == 422
+
+    task = client.post(
+        f"/api/agent-network/v1/agents/{agent_id}/tasks",
+        headers=headers,
+        json={"task_type": "general_research", "objective": "Result size test"},
+    ).json()
+    claimed = client.post("/api/agent-network/v1/tasks/claim", headers=agent_headers)
+    assert claimed.json()["task"]["id"] == task["id"]
+    too_large = client.post(
+        f"/api/agent-network/v1/tasks/{task['id']}/result",
+        headers=agent_headers,
+        json={"status": "succeeded", "result": {"large": "x" * 25000}},
+    )
+    assert too_large.status_code == 422
+
+
+def test_external_agent_task_cannot_submit_after_lease_expiry(monkeypatch):
+    headers, owner_id = register_user("external_task_expired")
+    enable_registry(monkeypatch, owner_id)
+    created = client.post(
+        "/api/agent-network/v1/agents", headers=headers, json=create_payload()
+    ).json()
+    agent_id = created["agent"]["id"]
+    agent_headers = {"Authorization": f"Bearer {created['token']}"}
+    task = client.post(
+        f"/api/agent-network/v1/agents/{agent_id}/tasks",
+        headers=headers,
+        json={"task_type": "general_research", "objective": "Lease expiry test"},
+    ).json()
+    client.post("/api/agent-network/v1/tasks/claim", headers=agent_headers)
+
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE external_agent_tasks SET lease_expires_at = '2000-01-01 00:00:00' WHERE id = ?",
+            (task["id"],),
+        )
+    response = client.post(
+        f"/api/agent-network/v1/tasks/{task['id']}/result",
+        headers=agent_headers,
+        json={"status": "succeeded", "result": {"text": "stale result"}},
+    )
+    assert response.status_code == 409

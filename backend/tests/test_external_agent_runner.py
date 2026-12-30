@@ -121,6 +121,39 @@ def test_runner_renews_lease_while_handler_is_running():
     assert all(call.kwargs["lease_seconds"] == 15 for call in client.heartbeat.call_args_list)
 
 
+def test_cooperative_handler_stops_when_lease_renewal_fails():
+    client = Mock()
+    client.claim_task.return_value = _task()
+    handler_observed_cancellation = threading.Event()
+    heartbeat_calls = 0
+
+    def fail_after_initial_heartbeat(task_id, lease_seconds):
+        nonlocal heartbeat_calls
+        heartbeat_calls += 1
+        if heartbeat_calls > 1:
+            raise ExternalAgentClientError("lease expired")
+
+    client.heartbeat.side_effect = fail_after_initial_heartbeat
+
+    def cooperative_handler(task):
+        assert not task.cancellation_requested
+        while not task.wait_for_cancellation(0.01):
+            pass
+        handler_observed_cancellation.set()
+        return {"should_not_be_submitted": True}
+
+    with pytest.raises(ExternalAgentClientError):
+        run_once(
+            client,
+            handlers={"general_research": cooperative_handler},
+            lease_seconds=15,
+            heartbeat_interval=0.1,
+        )
+
+    assert handler_observed_cancellation.is_set()
+    client.submit_result.assert_not_called()
+
+
 def test_runner_does_not_submit_success_after_heartbeat_failure():
     client = Mock()
     client.claim_task.return_value = _task()

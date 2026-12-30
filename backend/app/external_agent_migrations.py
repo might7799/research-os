@@ -12,6 +12,7 @@ def migrate_external_agent_schema() -> dict:
     with get_connection() as conn:
         is_postgresql = getattr(conn, "is_postgresql", False)
         if is_postgresql:
+            conn.execute("SELECT pg_advisory_xact_lock(734921680215)")
             statements = (
                 """CREATE TABLE IF NOT EXISTS external_agents (
                     id TEXT PRIMARY KEY,

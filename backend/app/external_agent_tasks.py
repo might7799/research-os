@@ -171,6 +171,21 @@ def claim_external_task(agent: dict, lease_seconds: int = LEASE_SECONDS) -> dict
     owner_id = int(agent["owner_user_id"])
     with get_connection() as conn:
         is_postgresql = getattr(conn, "is_postgresql", False)
+        lease_clock = "clock_timestamp()" if is_postgresql else "CURRENT_TIMESTAMP"
+        exhausted = conn.execute(
+            f"""UPDATE external_agent_tasks
+                SET status = 'failed', error_code = 'lease_expired_max_attempts',
+                    lease_expires_at = NULL, updated_at = CURRENT_TIMESTAMP,
+                    completed_at = CURRENT_TIMESTAMP
+                WHERE external_agent_id = ? AND owner_user_id = ?
+                  AND status = 'running' AND attempt_count >= max_attempts
+                  AND lease_expires_at < {lease_clock}
+                RETURNING id""",
+            (agent_id, owner_id),
+        ).fetchall()
+        for expired in exhausted:
+            _event(conn, expired["id"], owner_id, agent_id, "failed",
+                   {"error_code": "lease_expired_max_attempts"})
         if is_postgresql:
             placeholders = ", ".join("?" for _ in allowed_types)
             row = conn.execute(

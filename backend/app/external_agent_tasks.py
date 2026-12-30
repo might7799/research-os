@@ -69,6 +69,14 @@ def _task_dict(row: Any) -> dict:
     return item
 
 
+def _agent_task_dict(row: Any) -> dict:
+    """Minimize owner metadata returned to an external agent."""
+    item = _task_dict(row)
+    item.pop("owner_user_id", None)
+    item.pop("external_agent_id", None)
+    return item
+
+
 def _event(conn, task_id: str, owner_id: int, agent_id: str,
            event_type: str, metadata: dict | None = None) -> None:
     conn.execute(
@@ -262,7 +270,7 @@ def claim_external_task(agent: dict, lease_seconds: int = LEASE_SECONDS) -> dict
             return None
         _event(conn, row["id"], owner_id, agent_id, "claimed",
                {"attempt": row["attempt_count"], "lease_seconds": lease_seconds})
-    return _task_dict(row)
+    return _agent_task_dict(row)
 
 
 def heartbeat_external_task(agent: dict, task_id: str,

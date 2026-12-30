@@ -40,6 +40,9 @@ from app.database import (
     verify_database_connection,
 )
 from app.postgres_migrations import migrate_postgres_schema
+from app.external_agent_migrations import migrate_external_agent_schema
+from app.external_agents import create_external_agent_router
+from app.external_agent_tasks import create_external_agent_tasks_router
 from app.evaluation_lab import SCORING_RUBRIC, dataset_fingerprint, load_cases
 from app.research_intelligence import (
     add_cumulative_context,
@@ -106,6 +109,10 @@ if APP_ENV in PRODUCTION_ENVS or DATABASE_URL.startswith("postgresql://"):
 else:
     init_db()
     ensure_sqlite_attachment_schema()
+
+if os.getenv("AGENT_NETWORK_SCHEMA_ENABLED", "0").strip().lower() in {"1", "true", "yes"}:
+    external_agent_migration = migrate_external_agent_schema()
+    logger.info("External agent identity schema enabled: %s", external_agent_migration["created_tables"])
 
 seed_default_agents()
 
@@ -977,6 +984,8 @@ def get_current_user(user_token: str = Depends(decode_token)) -> Dict[str, Any]:
 
 
 app.include_router(create_attachments_router(get_current_user))
+app.include_router(create_external_agent_router(get_current_user))
+app.include_router(create_external_agent_tasks_router(get_current_user))
 
 
 def get_owned_workspace(user_id: int, workspace_id: int) -> Dict[str, Any]:

@@ -1,9 +1,11 @@
 import uuid
 
+import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app.database import get_connection
-from app import external_agents
+from app import external_agents, external_agent_tasks
 from app.external_agent_migrations import migrate_external_agent_schema
 from app.main import app
 
@@ -105,6 +107,26 @@ def test_external_agent_token_is_opaque_scoped_and_shown_once(monkeypatch):
     assert audit.status_code == 200
     assert [event["event_type"] for event in audit.json()["events"]] == ["created_and_activated"]
     assert token not in audit.text
+
+
+def test_task_mutation_rechecks_identity_expiry_inside_transaction(monkeypatch):
+    headers, owner_id = register_user("external_identity_expiry_race")
+    enable_registry(monkeypatch, owner_id)
+    created = client.post(
+        "/api/agent-network/v1/agents", headers=headers, json=create_payload()
+    ).json()
+    agent = external_agents.authenticate_external_agent(
+        f"Bearer {created['token']}", required_scope="tasks:claim"
+    )
+
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE external_agents SET expires_at = '2000-01-01 00:00:00' WHERE id = ?",
+            (created["agent"]["id"],),
+        )
+        with pytest.raises(HTTPException) as error:
+            external_agent_tasks._lock_active_credential(conn, agent)
+    assert error.value.status_code == 401
 
 
 def test_external_agent_rotation_invalidates_previous_token(monkeypatch):

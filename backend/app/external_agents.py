@@ -33,6 +33,12 @@ def _token_ttl_days() -> int:
 
 
 GRANTED_SCOPES = frozenset({"identity:read"})
+TASK_CAPABILITIES = frozenset({
+    "research.literature_review",
+    "research.methodology_review",
+    "research.evidence_audit",
+})
+TASK_SCOPES = frozenset({"tasks:claim", "tasks:heartbeat", "tasks:submit"})
 ALLOWED_CAPABILITIES = frozenset({
     "research.literature_review",
     "research.methodology_review",
@@ -133,6 +139,9 @@ def create_agent(
         raise HTTPException(status_code=422, detail="Unsupported capability")
     if len(set(payload.capabilities)) != len(payload.capabilities):
         raise HTTPException(status_code=422, detail="Duplicate capabilities are not allowed")
+    granted_scopes = set(GRANTED_SCOPES)
+    if set(payload.capabilities) & TASK_CAPABILITIES:
+        granted_scopes.update(TASK_SCOPES)
 
     agent_id = str(uuid.uuid4())
     token = TOKEN_PREFIX + secrets.token_urlsafe(TOKEN_BYTES)
@@ -149,7 +158,7 @@ def create_agent(
                 agent_id, owner_id, payload.display_name.strip(), payload.provider_kind,
                 payload.provider_name.strip(), (payload.model_name or "").strip() or None,
                 payload.agent_version.strip(), _json(payload.capabilities),
-                _json(sorted(GRANTED_SCOPES)), _token_digest(token), token[:16],
+                _json(sorted(granted_scopes)), _token_digest(token), token[:16],
                 now, expires,
             ),
         )
@@ -291,7 +300,9 @@ def rotate_agent_token(
     return _public_agent(updated), token
 
 
-def authenticate_external_agent(authorization: str | None) -> dict:
+def authenticate_external_agent(
+    authorization: str | None, required_scope: str = "identity:read"
+) -> dict:
     _require_enabled()
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Invalid external agent credentials")
@@ -320,7 +331,7 @@ def authenticate_external_agent(authorization: str | None) -> dict:
         if not refreshed:
             raise HTTPException(status_code=401, detail="Invalid external agent credentials")
     agent = _public_agent(row)
-    if "identity:read" not in agent["scopes"]:
+    if required_scope not in agent["scopes"]:
         raise HTTPException(status_code=403, detail="External agent scope is insufficient")
     return agent
 

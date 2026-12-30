@@ -10,6 +10,7 @@ import argparse
 import hashlib
 import json
 import logging
+import math
 import os
 import signal
 import sys
@@ -191,14 +192,25 @@ def run_loop(
     handlers: dict[str, Handler] | None = None,
 ) -> int:
     """Poll within mandatory finite task-count and wall-clock limits."""
-    if not 0.25 <= poll_seconds <= 60:
-        raise ValueError("poll_seconds must be between 0.25 and 60")
-    if not 1 <= max_tasks <= 10_000:
-        raise ValueError("max_tasks must be between 1 and 10000")
-    if not 1 <= float(max_runtime_seconds) <= 86_400:
-        raise ValueError("max_runtime_seconds must be between 1 and 86400")
+    try:
+        poll_seconds = float(poll_seconds)
+        runtime_limit = float(max_runtime_seconds)
+    except (TypeError, ValueError):
+        raise ValueError("poll and runtime limits must be numeric") from None
+    if not math.isfinite(poll_seconds) or not 0.25 <= poll_seconds <= 60:
+        raise ValueError("poll_seconds must be finite and between 0.25 and 60")
+    if isinstance(max_tasks, bool) or not isinstance(max_tasks, int) or not 1 <= max_tasks <= 10_000:
+        raise ValueError("max_tasks must be an integer between 1 and 10000")
+    if not math.isfinite(runtime_limit) or not 1 <= runtime_limit <= 86_400:
+        raise ValueError("max_runtime_seconds must be finite and between 1 and 86400")
 
-    deadline = time.monotonic() + float(max_runtime_seconds)
+    deadline = time.monotonic() + runtime_limit
+
+    def sleep_within_deadline(seconds: float) -> None:
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            time.sleep(min(seconds, remaining))
+
     completed = 0
     while (
         not stop_requested()
@@ -211,10 +223,10 @@ def run_loop(
             # Bounded backoff avoids a hot loop during API outages.
             if stop_requested():
                 break
-            time.sleep(min(max(poll_seconds, 1.0), 10.0))
+            sleep_within_deadline(min(max(poll_seconds, 1.0), 10.0))
             continue
         if outcome == "idle":
-            time.sleep(poll_seconds)
+            sleep_within_deadline(poll_seconds)
         else:
             completed += 1
             LOGGER.info("Task finished with status=%s (completed=%d)", outcome, completed)

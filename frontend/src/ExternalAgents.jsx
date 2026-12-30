@@ -37,6 +37,7 @@ export default function ExternalAgents({ token }) {
   const [form, setForm] = useState({
     display_name: '',
     provider_name: '',
+    provider_kind: 'local_open_source',
     model_name: '',
     agent_version: '1.0.0',
     capabilities: ['research.methodology_review', 'research.evidence_audit'],
@@ -79,7 +80,7 @@ export default function ExternalAgents({ token }) {
         method: 'POST',
         body: JSON.stringify({
           ...form,
-          provider_kind: 'hosted',
+          provider_kind: form.provider_kind,
           model_name: form.model_name || null,
         }),
       });
@@ -159,7 +160,8 @@ export default function ExternalAgents({ token }) {
       <form className="evidence-form" onSubmit={createAgent}>
         <h3>تسجيل وكيل خارجي</h3>
         <label>اسم الوكيل<input required minLength={2} maxLength={100} value={form.display_name} onChange={(event) => setForm({ ...form, display_name: event.target.value })} /></label>
-        <label>المزوّد<input required minLength={2} maxLength={100} value={form.provider_name} onChange={(event) => setForm({ ...form, provider_name: event.target.value })} placeholder="Gemini / OpenAI / Local runtime" /></label>
+        <label>نوع المزوّد<select value={form.provider_kind} onChange={(event) => setForm({ ...form, provider_kind: event.target.value })}><option value="local_open_source">محلي / مفتوح المصدر</option><option value="hosted">مستضاف خارجياً (يتطلب تفعيلاً إدارياً)</option></select></label>
+        <label>اسم المزوّد<input required minLength={2} maxLength={100} value={form.provider_name} onChange={(event) => setForm({ ...form, provider_name: event.target.value })} placeholder="Gemini / OpenAI / Ollama" /></label>
         <label>النموذج<input maxLength={120} value={form.model_name} onChange={(event) => setForm({ ...form, model_name: event.target.value })} placeholder="اسم النموذج وإصداره" /></label>
         <label>إصدار الوكيل<input required maxLength={40} value={form.agent_version} onChange={(event) => setForm({ ...form, agent_version: event.target.value })} /></label>
         <fieldset><legend>الصلاحيات البحثية</legend>

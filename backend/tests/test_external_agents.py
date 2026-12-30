@@ -190,3 +190,41 @@ def test_external_agent_registry_fails_closed_when_disabled(monkeypatch):
     monkeypatch.setenv("AGENT_NETWORK_SCHEMA_ENABLED", "0")
     response = client.get("/api/agent-network/v1/agents", headers=headers)
     assert response.status_code == 503
+
+
+def test_external_agent_expired_token_and_invalid_authorization_are_rejected(monkeypatch):
+    headers, owner_id = register_user("external_expiry")
+    enable_registry(monkeypatch, owner_id)
+    created = client.post(
+        "/api/agent-network/v1/agents", headers=headers, json=create_payload()
+    ).json()
+    token = created["token"]
+    auth_headers = {"Authorization": f"Bearer {token}"}
+
+    assert client.get("/api/agent-network/v1/agents/me").status_code == 401
+    assert client.get(
+        "/api/agent-network/v1/agents/me",
+        headers={"Authorization": "Basic invalid"},
+    ).status_code == 401
+    assert client.get(
+        "/api/agent-network/v1/agents/me",
+        headers={"Authorization": "Bearer ros_ext_invalid"},
+    ).status_code == 401
+
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE external_agents SET expires_at = '2000-01-01 00:00:00' WHERE id = ?",
+            (created["agent"]["id"],),
+        )
+    assert client.get("/api/agent-network/v1/agents/me", headers=auth_headers).status_code == 401
+
+
+def test_external_agent_cannot_request_privileged_scopes(monkeypatch):
+    headers, owner_id = register_user("external_scopes")
+    enable_registry(monkeypatch, owner_id)
+    response = client.post(
+        "/api/agent-network/v1/agents",
+        headers=headers,
+        json=create_payload(scopes=["tasks:claim", "admin:all"]),
+    )
+    assert response.status_code == 422

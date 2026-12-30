@@ -29,6 +29,9 @@ class _RejectRedirects(urllib.request.HTTPRedirectHandler):
 class ExternalAgentClient:
     """Synchronous client for the v1 pull-based external-agent API."""
 
+    MAX_REQUEST_BYTES = 64 * 1024
+    MAX_RESPONSE_BYTES = 32_768
+
     def __init__(self, base_url: str, token: str, *, timeout: float = 10.0):
         normalized_url = base_url.strip()
         parsed = urllib.parse.urlsplit(normalized_url)
@@ -47,15 +50,23 @@ class ExternalAgentClient:
         self._base_url = normalized_url.rstrip("/")
         self._token = token
         self._timeout = float(timeout)
-        self._opener = urllib.request.build_opener(_RejectRedirects())
+        # Do not silently route bearer credentials through proxy environment variables.
+        self._opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}), _RejectRedirects()
+        )
 
     def __repr__(self) -> str:
-        return f"{type(self).__name__}(base_url={self._base_url!r}, token=<redacted>)"
+        parsed = urllib.parse.urlsplit(self._base_url)
+        origin = f"{parsed.scheme}://{parsed.netloc}"
+        safe_url = origin + ("/<path-redacted>" if parsed.path else "")
+        return f"{type(self).__name__}(base_url={safe_url!r}, token=<redacted>)"
 
     def _request(self, method: str, path: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
         body = None if payload is None else json.dumps(
             payload, ensure_ascii=False, separators=(",", ":")
         ).encode("utf-8")
+        if body is not None and len(body) > self.MAX_REQUEST_BYTES:
+            raise ExternalAgentClientError("API request body exceeded the client limit")
         request = urllib.request.Request(
             f"{self._base_url}/api/agent-network/v1{path}",
             data=body,
@@ -68,8 +79,8 @@ class ExternalAgentClient:
         )
         try:
             with self._opener.open(request, timeout=self._timeout) as response:
-                raw = response.read(32_768)
-                if len(raw) >= 32_768:
+                raw = response.read(self.MAX_RESPONSE_BYTES)
+                if len(raw) >= self.MAX_RESPONSE_BYTES:
                     raise ExternalAgentClientError("API response exceeded the client limit")
         except urllib.error.HTTPError as exc:
             # Do not include request headers, URL query strings, or credentials.

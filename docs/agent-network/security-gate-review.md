@@ -22,12 +22,12 @@ production host provides the same Docker daemon and kernel controls.
 | Capability escalation | Non-root UID/GID, all capabilities dropped, no-new-privileges, Docker default seccomp profile | Docker runtime workflow |
 | CPU / memory / process exhaustion | cgroup CPU, memory and PID limits; ulimits for core, file size and open descriptors | Docker runtime workflow |
 | Output / input exhaustion | Bounded JSON input, stdout and stderr | Docker runtime workflow |
-| Hung worker / child processes | Hard deadline; kill and remove container; verify container stopped/removed; uncertain termination raises an owner-reconciliation error and is not submitted as a normal task failure | Docker runtime workflow; runner transport-failure tests |
+| Hung worker / child processes | Hard deadline and cancellation are enforced while multiplexing stdin writes and stdout/stderr reads; kill and remove container; verify removal (not merely stopped state); uncertain termination raises an owner-reconciliation error and is not submitted as a normal task failure | Docker runtime workflow; runner transport-failure tests |
 
 ## Important implementation boundary
 
 The Docker runtime test uses a disposable test-only worker image. It verifies
-the actual container controls on GitHub-hosted Ubuntu 24.04. Rootless
+the actual container controls on GitHub-hosted Ubuntu 24.04, including a non-reading worker with a near-limit input payload to verify that blocked stdin cannot bypass the deadline. Rootless
 bubblewrap/unshare was also probed and was blocked by that runner's kernel
 permissions; it is not used as a fallback.
 

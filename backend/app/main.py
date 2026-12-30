@@ -1130,7 +1130,7 @@ def quote_verification_trace_by_evidence(
 def human_relevance_review_trace_by_claim_evidence(
     user_id: int, decisions: List[DecisionAnalysis],
 ) -> Dict[tuple[int, int], Dict[str, Any]]:
-    """Return the latest owner-scoped human relevance review for each claim/evidence pair."""
+    """Return latest reviews with their current claim, excerpt, attachment and quote snapshot checked."""
     pairs = {
         (int(decision.claim_id), int(evidence_id))
         for decision in decisions
@@ -1139,16 +1139,42 @@ def human_relevance_review_trace_by_claim_evidence(
     evidence_ids = sorted({evidence_id for _, evidence_id in pairs})
     if not evidence_ids:
         return {}
+    latest_quotes = quote_verification_trace_by_evidence(user_id, evidence_ids)
     placeholders = ",".join("?" for _ in evidence_ids)
     with get_connection() as conn:
         rows = conn.execute(
             f"""
-            SELECT id, claim_id, evidence_id, attachment_id, quote_verification_id, relation,
-                   reviewer_user_id, reviewer_auth_method, source_attachment_sha256,
-                   extracted_text_sha256, excerpt_sha256, created_at
-            FROM evidence_relevance_reviews
-            WHERE user_id = ? AND evidence_id IN ({placeholders})
-            ORDER BY id DESC
+            SELECT r.id, r.claim_id, r.evidence_id, r.attachment_id, r.quote_verification_id,
+                   r.relation, r.reviewer_user_id, r.reviewer_auth_method, r.claim_sha256,
+                   r.source_attachment_sha256, r.extracted_text_sha256, r.excerpt_sha256,
+                   r.verification_status, r.verification_method, r.occurrence_count,
+                   r.exact_offsets_json, r.page, r.source_text_truncated, r.created_at,
+                   c.claim_text AS current_claim_text,
+                   e.excerpt AS current_excerpt,
+                   a.sha256 AS current_attachment_sha256,
+                   q.id AS current_verification_id,
+                   q.source_attachment_sha256 AS current_verified_attachment_sha256,
+                   q.extracted_text_sha256 AS current_extracted_text_sha256,
+                   q.excerpt_sha256 AS current_verified_excerpt_sha256,
+                   q.verification_status AS current_verification_status,
+                   q.verification_method AS current_verification_method,
+                   q.occurrence_count AS current_occurrence_count,
+                   q.exact_offsets_json AS current_exact_offsets_json,
+                   q.page AS current_page,
+                   q.source_text_truncated AS current_source_text_truncated
+            FROM evidence_relevance_reviews r
+            LEFT JOIN claims c ON c.id = r.claim_id AND c.user_id = r.user_id
+            LEFT JOIN evidence e ON e.id = r.evidence_id AND e.user_id = r.user_id
+            LEFT JOIN attachments a ON a.id = r.attachment_id
+                 AND a.user_id = r.user_id
+                 AND a.scope_type = 'evidence'
+                 AND a.scope_id = r.evidence_id
+            LEFT JOIN quote_verification_audit q ON q.id = r.quote_verification_id
+                 AND q.user_id = r.user_id
+                 AND q.evidence_id = r.evidence_id
+                 AND q.attachment_id = r.attachment_id
+            WHERE r.user_id = ? AND r.evidence_id IN ({placeholders})
+            ORDER BY r.id DESC
             """,
             (user_id, *evidence_ids),
         ).fetchall()
@@ -1157,8 +1183,46 @@ def human_relevance_review_trace_by_claim_evidence(
         key = (int(row["claim_id"]), int(row["evidence_id"]))
         if key not in pairs or key in latest:
             continue
+        stale_reasons = []
+        if row["current_claim_text"] is None:
+            stale_reasons.append("claim_unavailable")
+        elif hashlib.sha256(row["current_claim_text"].encode("utf-8")).hexdigest() != row["claim_sha256"]:
+            stale_reasons.append("claim_changed")
+        if row["current_excerpt"] is None:
+            stale_reasons.append("evidence_excerpt_unavailable")
+        elif hashlib.sha256(row["current_excerpt"].encode("utf-8")).hexdigest() != row["excerpt_sha256"]:
+            stale_reasons.append("evidence_excerpt_changed")
+        if row["current_attachment_sha256"] is None:
+            stale_reasons.append("source_attachment_unavailable")
+        elif row["current_attachment_sha256"] != row["source_attachment_sha256"]:
+            stale_reasons.append("source_attachment_changed")
+        if row["current_verification_id"] is None:
+            stale_reasons.append("quotation_verification_unavailable")
+        else:
+            comparisons = (
+                (row["current_verified_attachment_sha256"], row["source_attachment_sha256"], "verified_attachment_digest_mismatch"),
+                (row["current_extracted_text_sha256"], row["extracted_text_sha256"], "extracted_source_digest_mismatch"),
+                (row["current_verified_excerpt_sha256"], row["excerpt_sha256"], "verified_excerpt_digest_mismatch"),
+                (row["current_verification_status"], row["verification_status"], "verification_status_changed"),
+                (row["current_verification_method"], row["verification_method"], "verification_method_changed"),
+                (int(row["current_occurrence_count"] or 0), int(row["occurrence_count"] or 0), "quotation_occurrence_count_changed"),
+                (row["current_exact_offsets_json"], row["exact_offsets_json"], "quotation_offsets_changed"),
+                (row["current_page"], row["page"], "quotation_page_changed"),
+                (bool(row["current_source_text_truncated"]), bool(row["source_text_truncated"]), "source_truncation_status_changed"),
+            )
+            stale_reasons.extend(reason for current, recorded, reason in comparisons if current != recorded)
+        latest_quote = latest_quotes.get(key[1], {})
+        quote_matches_latest = (
+            latest_quote.get("verification_id") == int(row["quote_verification_id"])
+            and latest_quote.get("status") == "unique_literal_match_recorded"
+        )
+        if not quote_matches_latest:
+            stale_reasons.append("review_not_bound_to_latest_quote_verification")
         latest[key] = {
-            "status": "human_review_recorded",
+            "status": "stale" if stale_reasons else "human_review_recorded",
+            "snapshot_status": "stale" if stale_reasons else "current",
+            "snapshot_stale_reasons": stale_reasons,
+            "quote_verification_matches_latest": quote_matches_latest,
             "review_id": int(row["id"]),
             "claim_id": key[0],
             "evidence_id": key[1],
@@ -1167,6 +1231,7 @@ def human_relevance_review_trace_by_claim_evidence(
             "relation": row["relation"],
             "reviewer_user_id": int(row["reviewer_user_id"]),
             "reviewer_auth_method": row["reviewer_auth_method"],
+            "claim_sha256": row["claim_sha256"],
             "source_attachment_sha256": row["source_attachment_sha256"],
             "extracted_text_sha256": row["extracted_text_sha256"],
             "excerpt_sha256": row["excerpt_sha256"],
@@ -1176,7 +1241,6 @@ def human_relevance_review_trace_by_claim_evidence(
             "automatic_relation_inference": False,
         }
     return latest
-
 
 def evidence_traceability_record(
     evidence: Dict[str, Any],

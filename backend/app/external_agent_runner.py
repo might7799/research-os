@@ -13,6 +13,7 @@ import logging
 import os
 import signal
 import sys
+import threading
 import time
 from collections.abc import Callable
 from typing import Any
@@ -52,9 +53,71 @@ DEFAULT_HANDLERS: dict[str, Handler] = {
 }
 
 
+def _run_handler_with_heartbeat(
+    client: ExternalAgentClient,
+    task_id: str,
+    handler: Handler,
+    task: dict[str, Any],
+    *,
+    lease_seconds: int,
+    heartbeat_interval: float,
+) -> dict[str, Any]:
+    """Keep a claimed lease alive while a trusted local handler is running."""
+    if not 1 <= lease_seconds <= 300:
+        raise ValueError("lease_seconds must be between 1 and 300")
+    if not 0.1 <= heartbeat_interval < lease_seconds:
+        raise ValueError("heartbeat_interval must be positive and shorter than the lease")
+
+    stop = threading.Event()
+    heartbeat_failed = threading.Event()
+    heartbeat_thread_error: list[Exception] = []
+
+    def renew_lease() -> None:
+        while not stop.wait(heartbeat_interval):
+            try:
+                client.heartbeat(task_id, lease_seconds=lease_seconds)
+            except Exception as exc:
+                heartbeat_thread_error.append(exc)
+                heartbeat_failed.set()
+                stop.set()
+                return
+
+    thread = threading.Thread(
+        target=renew_lease,
+        name=f"external-agent-heartbeat-{task_id[:8]}",
+        daemon=True,
+    )
+    thread.start()
+    handler_error: Exception | None = None
+    result: dict[str, Any] | None = None
+    try:
+        result = handler(task)
+    except Exception as exc:
+        handler_error = exc
+    finally:
+        stop.set()
+        thread.join(timeout=max(1.0, heartbeat_interval + 0.5))
+
+    if thread.is_alive():
+        raise ExternalAgentClientError("Lease heartbeat thread did not stop safely")
+    if heartbeat_failed.is_set():
+        error = heartbeat_thread_error[0]
+        raise ExternalAgentClientError(
+            f"Lease renewal failed ({type(error).__name__}); task state requires reconciliation"
+        ) from None
+    if handler_error is not None:
+        raise handler_error
+    if not isinstance(result, dict):
+        raise TypeError("Local handler must return a dictionary")
+    return result
+
+
 def run_once(
     client: ExternalAgentClient,
     handlers: dict[str, Handler] | None = None,
+    *,
+    lease_seconds: int = 120,
+    heartbeat_interval: float = 30.0,
 ) -> str:
     """Claim and finish at most one task; return idle/succeeded/failed."""
     task = client.claim_task()
@@ -69,17 +132,19 @@ def run_once(
     selected = DEFAULT_HANDLERS if handlers is None else handlers
     handler = selected.get(task_type)
     try:
-        # Prove the lease is still active immediately before local work.
-        client.heartbeat(task_id, lease_seconds=120)
+        # Prove the lease is active immediately before local work.
+        client.heartbeat(task_id, lease_seconds=lease_seconds)
         if handler is None:
             client.submit_result(
                 task_id, {"provider_calls": 0}, status="failed",
                 error_code="unsupported_local_handler",
             )
             return "failed"
-        result = handler(task)
-        if not isinstance(result, dict):
-            raise TypeError("Local handler must return a dictionary")
+        result = _run_handler_with_heartbeat(
+            client, task_id, handler, task,
+            lease_seconds=lease_seconds,
+            heartbeat_interval=heartbeat_interval,
+        )
         client.submit_result(task_id, result, status="succeeded")
         return "succeeded"
     except ExternalAgentClientError as exc:

@@ -44,8 +44,7 @@ class ExternalTaskCreate(BaseModel):
 class ExternalTaskHeartbeat(BaseModel):
     lease_seconds: int = Field(default=LEASE_SECONDS, ge=15, le=MAX_LEASE_SECONDS)
 
-    class Config:
-        extra = "forbid"
+    model_config = ConfigDict(extra="forbid")
 
 
 class ExternalTaskResult(BaseModel):

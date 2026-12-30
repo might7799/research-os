@@ -6,12 +6,16 @@ on:
       - "frontend/package.json"
       - "frontend/package-lock.json"
       - "scripts/summarize_npm_audit.mjs"
+      - "scripts/test_summarize_npm_audit.mjs"
       - ".github/workflows/dependency-audit.yml"
   push:
     branches: [main]
     paths:
       - "frontend/package.json"
       - "frontend/package-lock.json"
+      - "scripts/summarize_npm_audit.mjs"
+      - "scripts/test_summarize_npm_audit.mjs"
+      - ".github/workflows/dependency-audit.yml"
 
 permissions:
   contents: read
@@ -29,6 +33,9 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+
+      - name: Test audit report formatting and security gates
+        run: node --test scripts/test_summarize_npm_audit.mjs
 
       - name: Install locked dependencies without lifecycle scripts
         working-directory: frontend

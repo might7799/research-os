@@ -85,7 +85,7 @@ def _run_handler_with_heartbeat(
     """Keep a claimed lease alive while a trusted local handler is running."""
     if not 1 <= lease_seconds <= 300:
         raise ValueError("lease_seconds must be between 1 and 300")
-    if not 0.1 <= heartbeat_interval < lease_seconds:
+    if not 0.01 <= heartbeat_interval < lease_seconds:
         raise ValueError("heartbeat_interval must be positive and shorter than the lease")
 
     stop = threading.Event()

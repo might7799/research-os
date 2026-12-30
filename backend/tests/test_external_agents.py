@@ -317,6 +317,9 @@ def test_external_agent_task_full_pull_heartbeat_and_result_cycle(monkeypatch):
     assert claimed_task["id"] == task["id"]
     assert claimed_task["status"] == "running"
     assert claimed_task["context"]["research_question"].startswith("Does spaced")
+    assert "owner_user_id" not in claimed_task
+    assert "external_agent_id" not in claimed_task
+    assert "idempotency_key" not in claimed_task
 
     heartbeat = client.post(
         f"/api/agent-network/v1/tasks/{task['id']}/heartbeat",

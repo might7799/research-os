@@ -72,15 +72,11 @@ class ExternalAgentClient:
                 if len(raw) >= 32_768:
                     raise ExternalAgentClientError("API response exceeded the client limit")
         except urllib.error.HTTPError as exc:
-            # Do not include request headers, URL query strings, or credentials.
-            detail = "API request failed"
-            try:
-                error_body = json.loads(exc.read(8_192).decode("utf-8"))
-                if isinstance(error_body, dict) and isinstance(error_body.get("detail"), str):
-                    detail = error_body["detail"][:300]
-            except (ValueError, UnicodeDecodeError):
-                pass
-            raise ExternalAgentClientError(detail, status_code=exc.code) from None
+            # The remote server controls error bodies. Never reflect them into
+            # exception text, where callers may log task data or credentials.
+            raise ExternalAgentClientError(
+                "API request failed", status_code=exc.code
+            ) from None
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise ExternalAgentClientError(
                 f"API transport failed: {type(exc).__name__}"

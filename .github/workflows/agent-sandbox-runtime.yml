@@ -1,0 +1,36 @@
+name: External-agent sandbox runtime tests
+
+on:
+  push:
+    branches: ["security/**"]
+    paths:
+      - ".github/workflows/agent-sandbox-runtime.yml"
+      - "backend/app/agent_sandbox.py"
+      - "backend/tests/fixtures/agent_sandbox_worker.py"
+      - "backend/tests/fixtures/agent-sandbox.Dockerfile"
+      - "backend/scripts/test_agent_sandbox_runtime.py"
+  pull_request:
+    branches: ["security/**"]
+    paths:
+      - ".github/workflows/agent-sandbox-runtime.yml"
+      - "backend/app/agent_sandbox.py"
+      - "backend/tests/fixtures/agent_sandbox_worker.py"
+      - "backend/tests/fixtures/agent-sandbox.Dockerfile"
+      - "backend/scripts/test_agent_sandbox_runtime.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docker-sandbox-runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build and test the isolated handler runtime
+        run: python backend/scripts/test_agent_sandbox_runtime.py

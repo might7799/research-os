@@ -13,6 +13,7 @@ import logging
 import math
 import os
 import signal
+import stat
 import sys
 import threading
 import time
@@ -20,6 +21,7 @@ from collections.abc import Callable
 from typing import Any
 
 from app.external_agent_client import ExternalAgentClient, ExternalAgentClientError
+from app.agent_sandbox import DockerSandbox, SandboxedHandler
 
 LOGGER = logging.getLogger("research_os.external_agent_runner")
 Handler = Callable[[dict[str, Any]], dict[str, Any]]
@@ -43,6 +45,38 @@ class AgentTaskContext(dict):
     def raise_if_cancelled(self) -> None:
         if self.cancellation_requested:
             raise ExternalAgentClientError("Task processing cancelled after lease renewal failure")
+
+
+
+
+def _load_agent_token() -> str:
+    """Prefer a private credential file; retain env support for legacy clients."""
+    token_path = os.environ.get("RESEARCH_OS_AGENT_TOKEN_FILE", "").strip()
+    env_token = os.environ.get("RESEARCH_OS_AGENT_TOKEN", "")
+    if token_path:
+        if env_token or not os.path.isabs(token_path):
+            raise ValueError("Configure one absolute token-file path and do not also set the token environment variable")
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+        try:
+            descriptor = os.open(token_path, flags)
+            try:
+                metadata = os.fstat(descriptor)
+                if (not stat.S_ISREG(metadata.st_mode)
+                        or metadata.st_uid != os.geteuid()
+                        or metadata.st_mode & 0o077):
+                    raise ValueError("Token file must be a regular file owned by the runner user with mode 0600 or stricter")
+                raw = os.read(descriptor, 257)
+                if len(raw) > 256:
+                    raise ValueError("Token file exceeds the allowed size")
+                token = raw.decode("ascii").strip()
+            finally:
+                os.close(descriptor)
+        except (OSError, UnicodeError):
+            raise ValueError("Token file is unavailable or not securely permissioned") from None
+        if not token:
+            raise ValueError("Token file is empty")
+        return token
+    return env_token
 
 
 def deterministic_intake_handler(task: dict[str, Any]) -> dict[str, Any]:
@@ -77,9 +111,58 @@ RECEIPT_ONLY_HANDLERS: dict[str, Handler] = {
 }
 
 
+SANDBOX_TASK_TYPES = frozenset({
+    "general_research",
+    "research_design",
+    "evidence_assessment",
+})
+
+
+def _environment_flag(name: str) -> bool:
+    value = os.getenv(name, "0").strip().lower()
+    if value in {"1", "true", "yes"}:
+        return True
+    if value in {"0", "false", "no", ""}:
+        return False
+    raise ValueError(f"{name} must be set to 0 or 1")
+
+
 def _configured_handlers() -> dict[str, Handler]:
-    enabled = os.getenv("RESEARCH_OS_ENABLE_RECEIPT_HANDLER", "0").strip().lower()
-    return RECEIPT_ONLY_HANDLERS if enabled in {"1", "true", "yes"} else DEFAULT_HANDLERS
+    """Build handlers only from explicit operator configuration.
+
+    Task payloads select a task type but never provide image names, executable
+    paths, or command arguments. The sandbox stays disabled by default.
+    """
+    sandbox_enabled = _environment_flag("RESEARCH_OS_ENABLE_DOCKER_SANDBOX")
+    receipt_enabled = _environment_flag("RESEARCH_OS_ENABLE_RECEIPT_HANDLER")
+    image = os.getenv("RESEARCH_OS_SANDBOX_IMAGE", "").strip()
+    commands_json = os.getenv("RESEARCH_OS_SANDBOX_WORKER_COMMANDS", "").strip()
+
+    if sandbox_enabled and receipt_enabled:
+        raise ValueError("Docker sandbox and receipt-only test handlers cannot be enabled together")
+    if not sandbox_enabled:
+        if image or commands_json:
+            raise ValueError("Sandbox image/commands are configured but RESEARCH_OS_ENABLE_DOCKER_SANDBOX is not enabled")
+        return RECEIPT_ONLY_HANDLERS if receipt_enabled else DEFAULT_HANDLERS
+    if not image or not commands_json:
+        raise ValueError("Docker sandbox requires RESEARCH_OS_SANDBOX_IMAGE and RESEARCH_OS_SANDBOX_WORKER_COMMANDS")
+
+    try:
+        raw_commands = json.loads(commands_json)
+    except json.JSONDecodeError:
+        raise ValueError("RESEARCH_OS_SANDBOX_WORKER_COMMANDS must be valid JSON") from None
+    if not isinstance(raw_commands, dict) or not raw_commands:
+        raise ValueError("Sandbox worker commands must be a non-empty JSON object")
+    if set(raw_commands) - SANDBOX_TASK_TYPES:
+        raise ValueError("Sandbox worker commands contain an unsupported task type")
+    if any(not isinstance(command, list) or not command for command in raw_commands.values()):
+        raise ValueError("Each sandbox worker command must be a non-empty JSON argument array")
+
+    sandbox = DockerSandbox(image=image, worker_commands=raw_commands)
+    return {
+        task_type: SandboxedHandler(sandbox, task_type)
+        for task_type in raw_commands
+    }
 
 
 def _run_handler_with_heartbeat(
@@ -250,7 +333,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     base_url = os.environ.get("RESEARCH_OS_AGENT_BASE_URL", "").strip()
-    token = os.environ.get("RESEARCH_OS_AGENT_TOKEN", "")
+    try:
+        token = _load_agent_token()
+    except ValueError as exc:
+        parser.error(str(exc))
     if not base_url or not token:
         parser.error("RESEARCH_OS_AGENT_BASE_URL and RESEARCH_OS_AGENT_TOKEN are required")
 

@@ -81,3 +81,69 @@ the same identity, and verifies bounded reclaim and the final audit sequence.
   signal still cannot be forcibly interrupted; handlers must remain trusted.
 - No production worker, Railway service, provider key, AI call, webhook,
   repository write, or automatic approval/deployment is involved.
+
+
+## Docker-isolated handlers
+
+DockerSandbox provides an opt-in process boundary for handlers packaged in a
+prebuilt worker image. The image reference must be pinned by SHA-256 digest (or
+an immutable local image ID). Worker executable/arguments are an operator-owned
+allowlist; task payloads cannot choose a command. The image must already exist
+locally: the runner uses --pull=never.
+
+Each invocation uses a fresh container with:
+- no network (--network none);
+- read-only image root and a private, bounded, non-executable /tmp tmpfs;
+- non-root UID/GID 65534, all Linux capabilities dropped, and no-new-privileges;
+- cgroup memory, CPU, and PID limits;
+- core dump, file-size, and file-descriptor limits;
+- bounded JSON input/output and a hard wall-clock deadline;
+- container kill/removal on timeout, output overflow, or lease cancellation.
+  If the Docker daemon cannot confirm termination, the runner raises an
+  owner-reconciliation error and does not submit a task-failed result.
+
+No host directories, host environment variables, provider credentials, or
+Docker socket are mounted or passed to the worker. The worker image itself is
+part of the trust boundary: it must not contain secrets, and its digest and
+build provenance must be reviewed. Networkless execution means research
+handlers cannot directly browse the web; controlled egress through a separate
+broker/proxy is not implemented.
+
+The CLI can construct the adapter registry from explicit operator-owned
+environment configuration. It remains disabled by default. To opt in on a
+disposable, verified worker host, set `RESEARCH_OS_ENABLE_DOCKER_SANDBOX=1`,
+`RESEARCH_OS_SANDBOX_IMAGE` to a locally available immutable SHA-256 image
+reference, and `RESEARCH_OS_SANDBOX_WORKER_COMMANDS` to a JSON object mapping
+only approved task types (`general_research`, `research_design`,
+`evidence_assessment`) to fixed argument arrays, for example:
+
+```bash
+RESEARCH_OS_ENABLE_DOCKER_SANDBOX=1
+RESEARCH_OS_SANDBOX_IMAGE=sha256:<64-hex-digest>
+RESEARCH_OS_SANDBOX_WORKER_COMMANDS='{"general_research":["/opt/research-os/worker"]}'
+```
+
+These values are operator configuration, never task fields. The CLI rejects
+unknown task types, malformed command maps, missing image/command values, and
+attempts to combine the sandbox with the receipt-only test handler. The
+default registry remains empty; no real research handler is enabled by this
+change. Ordinary Python callables still execute inside the runner process and
+are suitable only for trusted local code. If Docker is unavailable, the pinned image is absent, or the runtime
+cannot enforce its container settings, the sandbox raises an error and does
+not fall back to in-process execution.
+
+The CI runtime test builds a disposable test-only image and checks namespace,
+filesystem, network, capability, cgroup, timeout, output, and cancellation
+boundaries. It does not certify Railway or another production host. The
+production host must independently pass the same capability and acceptance
+checks before any untrusted handler is enabled.
+
+
+## Runner credential storage
+
+Prefer RESEARCH_OS_AGENT_TOKEN_FILE pointing to an absolute regular file owned by
+the runner user with permissions 0600 or stricter. The runner opens it without
+following symlinks and reads at most 256 bytes. Do not set the token-file and
+token environment variables together. RESEARCH_OS_AGENT_TOKEN remains a legacy
+fallback for compatibility, but environment values may be visible to other
+processes running under the same OS identity; avoid it on shared hosts.

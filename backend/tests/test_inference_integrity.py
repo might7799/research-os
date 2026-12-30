@@ -27,6 +27,8 @@ def base_inputs():
             "status": "unique_literal_match_recorded",
             "verification_status": "exact_match",
             "verification_id": 91,
+            "attachment_id": 71,
+            "exact_offsets": [5],
             "method": "literal_substring",
             "occurrence_count": 1,
             "source_text_truncated": False,

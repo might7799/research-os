@@ -79,7 +79,8 @@ def test_sandbox_requires_immutable_image_and_allowlisted_absolute_commands():
         )
 
 
-def test_sandbox_fails_closed_without_docker_and_never_falls_back():
+def test_sandbox_fails_closed_without_docker_and_never_falls_back(monkeypatch):
+    monkeypatch.setattr("app.agent_sandbox.shutil.which", lambda _binary: None)
     sandbox = _sandbox(docker_binary=None)
     with pytest.raises(SandboxUnavailable, match="refusing in-process fallback"):
         sandbox.run("general_research", {"objective": "test"})

@@ -2,6 +2,7 @@ name: Research OS CI
 
 on:
   push:
+    # Run the full suite on isolated security-review branches before merge.
     branches: [main, "chore/**", "feat/**", "security/**"]
   pull_request:
     branches: [main]

@@ -22,7 +22,7 @@ WORKER = ("/usr/local/bin/python", "-I", "/opt/research-os/worker.py")
 
 def main() -> int:
     build = subprocess.run(
-        ["docker", "build", "--pull", "-f", "agent-sandbox.Dockerfile", "-t", TAG, "backend/tests/fixtures"],
+        ["docker", "build", "--pull", "-f", "backend/tests/fixtures/agent-sandbox.Dockerfile", "-t", TAG, "backend/tests/fixtures"],
         cwd=ROOT, text=True, capture_output=True, timeout=180, check=False,
     )
     if build.returncode:

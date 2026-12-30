@@ -1,0 +1,33 @@
+name: External-agent sandbox capability probe
+
+on:
+  push:
+    branches: ["security/**"]
+    paths:
+      - ".github/workflows/agent-sandbox-probe.yml"
+      - "backend/scripts/probe_agent_sandbox.py"
+  pull_request:
+    branches: ["security/**"]
+    paths:
+      - ".github/workflows/agent-sandbox-probe.yml"
+      - "backend/scripts/probe_agent_sandbox.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-sandbox-capabilities:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes bubblewrap
+
+      - name: Probe namespaces, filesystem, network, resource limits, and process cleanup
+        run: python backend/scripts/probe_agent_sandbox.py

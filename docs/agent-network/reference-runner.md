@@ -5,8 +5,11 @@
 `backend/app/external_agent_runner.py` is a separate-process runner that uses
 `ExternalAgentClient` to claim at most one task per polling iteration, renew
 its lease immediately before local handling and periodically while a handler
-runs, submit a terminal result, and poll with a bounded interval. The default
-lease is 120 seconds and the runner renews it every 30 seconds. SIGINT/SIGTERM request a graceful stop; the
+runs, submit a terminal result, and poll with a bounded interval. Continuous
+polling is bounded by both a mandatory task-count limit (default 1, maximum
+10,000) and a mandatory wall-clock limit (default 3,600 seconds, maximum
+86,400 seconds). A zero/unlimited task count is rejected. The default lease is
+120 seconds and the runner renews it every 30 seconds. SIGINT/SIGTERM request a graceful stop; the
 runner stops claiming new tasks.
 
 The built-in handler is deliberately a deterministic intake receipt. It
@@ -35,7 +38,7 @@ Examples:
 
 ```bash
 PYTHONPATH=backend python -m app.external_agent_runner --once
-PYTHONPATH=backend python -m app.external_agent_runner --max-tasks 5 --poll-seconds 1
+PYTHONPATH=backend python -m app.external_agent_runner --max-tasks 5 --max-runtime-seconds 900 --poll-seconds 1
 ```
 
 The token is read from the environment and is never printed by the runner.
@@ -50,7 +53,7 @@ the same identity, and verifies bounded reclaim and the final audit sequence.
 ## Scope and limitations
 
 - This is a reference runner, not a hardened multi-tenant execution sandbox.
-- Handlers execute in the runner process and must be trusted local code.
+- The task-count and wall-clock limits bound polling, not the execution time of an individual handler. Handlers execute in the runner process and must be trusted local code; an uncooperative handler can still run beyond the polling deadline.
 - The included handler is a receipt-only fixture, not a research agent.
 - The runner heartbeats immediately before handler execution and renews the
   lease on a background thread while a handler runs. Handlers receive an

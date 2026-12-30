@@ -91,12 +91,61 @@ def test_run_loop_stops_after_configured_number_of_tasks():
     assert client.claim_task.call_count == 2
 
 
-def test_run_loop_validates_poll_interval_and_task_limit():
+def test_run_loop_validates_poll_interval_and_finite_limits():
     client = Mock()
     with pytest.raises(ValueError):
         run_loop(client, poll_seconds=0.1)
     with pytest.raises(ValueError):
-        run_loop(client, max_tasks=-1)
+        run_loop(client, max_tasks=0)
+    with pytest.raises(ValueError):
+        run_loop(client, max_tasks=1.5)
+    with pytest.raises(ValueError):
+        run_loop(client, max_tasks=10_001)
+    with pytest.raises(ValueError):
+        run_loop(client, max_runtime_seconds=0)
+    with pytest.raises(ValueError):
+        run_loop(client, max_runtime_seconds=float("nan"))
+    with pytest.raises(ValueError):
+        run_loop(client, max_runtime_seconds=86_401)
+
+
+def test_run_loop_stops_at_wall_clock_deadline(monkeypatch):
+    client = Mock()
+    client.claim_task.return_value = None
+    clock = {"now": 0.0}
+
+    monkeypatch.setattr("app.external_agent_runner.time.monotonic", lambda: clock["now"])
+    monkeypatch.setattr(
+        "app.external_agent_runner.time.sleep",
+        lambda seconds: clock.__setitem__("now", clock["now"] + seconds),
+    )
+    completed = run_loop(
+        client, max_tasks=100, max_runtime_seconds=1, poll_seconds=0.25
+    )
+    assert completed == 0
+    assert client.claim_task.call_count == 4
+
+
+def test_run_loop_clamps_idle_sleep_to_remaining_runtime(monkeypatch):
+    client = Mock()
+    client.claim_task.return_value = None
+    clock = {"now": 0.0}
+    sleeps = []
+
+    monkeypatch.setattr("app.external_agent_runner.time.monotonic", lambda: clock["now"])
+
+    def advance(seconds):
+        sleeps.append(seconds)
+        clock["now"] += seconds
+
+    monkeypatch.setattr("app.external_agent_runner.time.sleep", advance)
+    completed = run_loop(
+        client, max_tasks=100, max_runtime_seconds=1, poll_seconds=60
+    )
+    assert completed == 0
+    assert client.claim_task.call_count == 1
+    assert sleeps == [1]
+    assert clock["now"] == 1
 
 
 

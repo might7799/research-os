@@ -2403,10 +2403,19 @@ def test_synthesis_is_deterministic_conservative_traceable_and_isolated():
     }
 
     assert syntheses[empty_id]["synthesis_status"] == "insufficient_evidence"
+    assert syntheses[empty_id]["inference_integrity"]["integrity_status"] == "blocked"
+    assert syntheses[empty_id]["inference_integrity"]["scientific_conclusion_permitted"] is False
     assert "no_evidence" in syntheses[empty_id]["limitations"]
     assert "structural_assessment_only" in syntheses[empty_id]["limitations"]
     assert "لا تتوفر أدلة مرتبطة" in syntheses[empty_id]["synthesis_statement"]
     assert syntheses[support_id]["synthesis_status"] == "supporting_relation_recorded"
+    support_integrity = syntheses[support_id]["inference_integrity"]
+    assert support_integrity["integrity_status"] == "traceability_incomplete"
+    assert support_integrity["scientific_conclusion_permitted"] is False
+    assert support_integrity["claim_support_established"] is False
+    assert "source_passage_locator_missing" in support_integrity["blockers"][0]
+    assert support_integrity["evidence_checks"][0]["quote_match_current_unique"] is True
+    assert support_integrity["evidence_checks"][0]["human_review_current"] is True
     assert "لا يثبت صحة الادعاء أو جودة الأدلة" in syntheses[support_id]["synthesis_statement"]
     assert syntheses[uncertain_id]["synthesis_status"] == "unsupported"
     assert "uncertain_evidence_present" in syntheses[uncertain_id]["limitations"]

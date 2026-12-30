@@ -25,3 +25,7 @@ PYTHONPATH=backend AGENT_NETWORK_SCHEMA_ENABLED=1 pytest backend/tests/test_exte
 ```
 
 The test creates a temporary test account and task in the configured test database. Use a disposable local/CI database, never a production database.
+
+## Merge-chain update — 2026-12-30
+
+The parent external identity/task protocol (PR #92) was merged to `main` after additional regression coverage for credential-expiry rechecks, accurate granted-scope audit metadata, and compare-and-swap token rotation. The reference client remains a separate HTTP-only client: it performs no model inference and requires an independently operated agent process.

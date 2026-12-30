@@ -16,7 +16,8 @@ Each container has:
 - Cgroup-enforced aggregate memory, CPU quota, and PID limits.
 - Per-process CPU, file-size, and open-file limits.
 - A wall-clock timeout enforced both by the host client and an in-container
-  supervisor; the container is auto-removed on exit.
+  supervisor; the container is auto-removed on exit. Exit code 124 is reserved
+  for supervisor timeout (a command's own exit code 124 is remapped to 125).
 - A sanitized environment, bounded input files, bounded stdout/stderr, and
   direct argv execution (no implicit shell).
 
@@ -57,5 +58,6 @@ that production can use this sandbox.
 
 Tests verify Docker capability, no network, host-path invisibility, read-only
 root and input mounts, bounded work/tmp storage, aggregate memory and PID
-limits, wall-clock termination, traversal rejection, and fail-closed behavior
+limits, wall-clock termination after host-client death, stale temporary-directory
+cleanup, traversal rejection, and fail-closed behavior
 when Docker is unavailable.

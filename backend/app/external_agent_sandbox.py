@@ -205,6 +205,8 @@ def run_sandboxed(
         "LANG": "C.UTF-8",
     }
     if env:
+        if len(env) > 32:
+            raise SandboxInputError("Sandbox environment contains too many variables")
         for key, value in env.items():
             if (
                 not isinstance(key, str)
@@ -216,6 +218,8 @@ def run_sandboxed(
             ):
                 raise SandboxInputError("Sandbox environment contains an invalid, reserved, or secret-like variable")
             child_env[key] = value
+        if sum(len(key.encode("utf-8")) + len(value.encode("utf-8")) for key, value in child_env.items()) > 32 * 1024:
+            raise SandboxInputError("Sandbox environment exceeds the configured size limit")
 
     _cleanup_stale_sandbox_tempdirs()
     started = time.monotonic()
@@ -318,7 +322,7 @@ def run_sandboxed(
             returncode = int(process.returncode)
             stderr_text = _read_text(stderr_data)
             # Exit code 124 is reserved by the in-container supervisor for timeout.
-            timed_out = returncode == 124
+            timed_out = timed_out or returncode == 124
         except subprocess.TimeoutExpired:
             kill_container()
             if process is not None and process.poll() is None:

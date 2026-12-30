@@ -34,6 +34,10 @@ class SandboxCancelled(SandboxError):
     """Sandbox was terminated after cancellation."""
 
 
+class SandboxTerminationUnconfirmed(SandboxError):
+    """The runtime could not confirm that a container stopped."""
+
+
 class DockerSandbox:
     """Run a trusted, allowlisted worker command in a bounded container.
 
@@ -100,19 +104,38 @@ class DockerSandbox:
         except (OSError, subprocess.TimeoutExpired):
             raise SandboxUnavailable("Docker engine could not be reached") from None
 
-    def _stop_container(self, name: str, process: subprocess.Popen[bytes] | None) -> None:
+    def _stop_container(self, name: str, process: subprocess.Popen[bytes] | None) -> bool:
         if self.docker_binary:
-            self._docker("kill", name, timeout=4)
-            self._docker("rm", "-f", name, timeout=4)
+            for action in (("kill", name), ("rm", "-f", name)):
+                try:
+                    self._docker(*action, timeout=4)
+                except SandboxUnavailable:
+                    pass
         if process is not None and process.poll() is None:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):
                 pass
             try:
                 process.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 pass
+        if not self.docker_binary:
+            return False
+        try:
+            inspect = self._docker("inspect", name, "--format", "{{.State.Running}}", timeout=4)
+            if inspect.returncode == 0:
+                return inspect.stdout.strip() == "false"
+            remaining = self._docker("ps", "-a", "--filter", f"name={name}", "--format", "{{.Names}}", timeout=4)
+            return remaining.returncode == 0 and not remaining.stdout.strip()
+        except SandboxUnavailable:
+            return False
+
+    def _terminate_or_raise(self, name: str, process: subprocess.Popen[bytes] | None) -> None:
+        if not self._stop_container(name, process):
+            raise SandboxTerminationUnconfirmed(
+                "Container termination could not be confirmed; task state requires owner reconciliation"
+            )
 
     def run(
         self, worker_id: str, payload: dict[str, Any], *,
@@ -175,11 +198,11 @@ class DockerSandbox:
                 selector.register(stream, selectors.EVENT_READ, label)
             while selector.get_map():
                 if cancelled is not None and cancelled():
-                    self._stop_container(name, process)
+                    self._terminate_or_raise(name, process)
                     raise SandboxCancelled("Sandbox task was cancelled")
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    self._stop_container(name, process)
+                    self._terminate_or_raise(name, process)
                     raise SandboxTimeout("Sandbox worker exceeded its execution deadline")
                 for key, _ in selector.select(timeout=min(0.1, remaining)):
                     chunk = os.read(key.fileobj.fileno(), 8192)
@@ -190,13 +213,13 @@ class DockerSandbox:
                     target = stdout if key.data == "stdout" else stderr
                     target.extend(chunk)
                     if len(target) > self.max_output_bytes:
-                        self._stop_container(name, process)
+                        self._terminate_or_raise(name, process)
                         raise SandboxOutputLimit("Sandbox worker exceeded its output limit")
             return_code = process.wait(timeout=2)
         except (SandboxCancelled, SandboxTimeout, SandboxOutputLimit):
             raise
         except (OSError, subprocess.SubprocessError, AssertionError):
-            self._stop_container(name, process)
+            self._terminate_or_raise(name, process)
             raise SandboxUnavailable("Sandbox process could not be started or supervised") from None
         finally:
             selector.close()
@@ -208,7 +231,7 @@ class DockerSandbox:
                         except OSError:
                             pass
                 if process.poll() is None:
-                    self._stop_container(name, process)
+                    self._terminate_or_raise(name, process)
         if return_code != 0:
             raise SandboxError("Sandbox worker exited unsuccessfully")
         try:

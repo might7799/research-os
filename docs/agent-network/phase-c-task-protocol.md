@@ -12,7 +12,7 @@
    `POST /api/agent-network/v1/tasks/{task_id}/heartbeat`
 4. It submits a terminal success or failure:
    `POST /api/agent-network/v1/tasks/{task_id}/result`
-5. The owner reads the final task and its audit history:
+5. The owner can cancel a queued or running task; cancellation invalidates its lease:\n   `POST /api/agent-network/v1/tasks/{task_id}/cancel`\n6. The owner reads the final task and its audit history:
    `GET /api/agent-network/v1/tasks/{task_id}`
    `GET /api/agent-network/v1/tasks/{task_id}/events`
 
@@ -44,7 +44,7 @@ The server grants task scopes only when at least one supported research capabili
 - Heartbeat and result submission require the same authenticated identity and a non-expired running lease.
 - Suspended, revoked, or expired credentials cannot call task endpoints.
 - The owner can read only tasks under the configured owner identity.
-- Task events record creation, claim, heartbeat, success, and failure. Result bodies are not copied into event metadata.
+- Task events record creation, claim, heartbeat, cancellation, success, and failure. Result bodies are not copied into event metadata.
 
 ## What Phase C does not do
 

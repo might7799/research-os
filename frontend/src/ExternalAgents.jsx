@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-const API_ROOT = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\\/$/, '');
+const API_ROOT = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
 const NETWORK_ROOT = `${API_ROOT}/agent-network/v1`;
 const CAPABILITIES = [
   ['research.literature_review', 'مراجعة الأدبيات'],

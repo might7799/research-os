@@ -3,7 +3,10 @@
 The end-to-end test starts the actual FastAPI app on a loopback TCP port and
 uses urllib over HTTP; it is not an in-process TestClient transport test.
 """
+import os
 import socket
+import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -15,7 +18,6 @@ import uvicorn
 
 from app.database import get_connection
 from app.external_agent_client import ExternalAgentClient, ExternalAgentClientError
-from app.external_agent_runner import run_once
 from app.external_agent_migrations import migrate_external_agent_schema
 from app.main import app
 
@@ -141,13 +143,29 @@ def test_reference_client_completes_real_http_task_cycle(monkeypatch):
         assert identity["id"] == agent_id
         assert "tasks:claim" in identity["scopes"]
 
-        # Exercise the standalone runner through the real HTTP client and
-        # live Uvicorn socket, not by calling the protocol methods manually.
-        assert run_once(agent) == "succeeded"
+        # Launch the runner as a separate OS process. It must authenticate,
+        # claim, heartbeat, handle, and submit over the live loopback socket.
+        runner_env = os.environ.copy()
+        runner_env["RESEARCH_OS_AGENT_BASE_URL"] = base_url
+        runner_env["RESEARCH_OS_AGENT_TOKEN"] = bearer
+        runner_env["PYTHONPATH"] = os.pathsep.join(
+            item for item in ("backend", runner_env.get("PYTHONPATH", "")) if item
+        )
+        first_process = subprocess.run(
+            [sys.executable, "-m", "app.external_agent_runner", "--once"],
+            env=runner_env, capture_output=True, text=True, timeout=15, check=False,
+        )
+        assert first_process.returncode == 0, first_process.stderr
+        assert bearer not in first_process.stdout + first_process.stderr
 
-        second_agent = ExternalAgentClient(base_url, second_bearer, timeout=5)
-        assert second_agent.get_identity()["id"] == second_agent_id
-        assert run_once(second_agent) == "succeeded"
+        second_env = runner_env.copy()
+        second_env["RESEARCH_OS_AGENT_TOKEN"] = second_bearer
+        second_process = subprocess.run(
+            [sys.executable, "-m", "app.external_agent_runner", "--once"],
+            env=second_env, capture_output=True, text=True, timeout=15, check=False,
+        )
+        assert second_process.returncode == 0, second_process.stderr
+        assert second_bearer not in second_process.stdout + second_process.stderr
 
         with httpx.Client(base_url=base_url, timeout=5.0) as owner:
             headers = {"Authorization": f"Bearer {owner_token}"}

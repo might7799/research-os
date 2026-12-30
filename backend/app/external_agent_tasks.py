@@ -53,8 +53,7 @@ class ExternalTaskResult(BaseModel):
     result: dict[str, Any] = Field(default_factory=dict)
     error_code: str | None = Field(default=None, max_length=80)
 
-    class Config:
-        extra = "forbid"
+    model_config = ConfigDict(extra="forbid")
 
 
 def _json(value: Any) -> str:

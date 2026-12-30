@@ -41,7 +41,7 @@ def base_inputs():
             "quote_verification_id": 91,
             "source_attachment_sha256": "a" * 64,
             "extracted_text_sha256": "b" * 64,
-            "excerpt_sha256": "c" * 64,
+            "excerpt_sha256": hashlib.sha256(b"A unique source passage.").hexdigest(),
         }
     }
     return decision, evidence, quote, review
@@ -97,3 +97,11 @@ def test_absent_human_review_remains_pending_even_with_exact_quote():
     result = assess_inference_integrity(decision, evidence, quote, {})
     assert result["integrity_status"] == "human_review_pending"
     assert "current_human_relevance_review_missing:31" in result["blockers"]
+
+
+def test_changed_excerpt_cannot_reuse_an_old_exact_quote_audit():
+    decision, evidence, quote, review = base_inputs()
+    evidence[31]["excerpt"] = "A changed evidence excerpt."
+    result = assess_inference_integrity(decision, evidence, quote, review)
+    assert result["integrity_status"] == "quotation_unverified"
+    assert "unique_current_quote_match_not_established:31" in result["blockers"]

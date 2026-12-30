@@ -15,6 +15,7 @@ import uvicorn
 
 from app.database import get_connection
 from app.external_agent_client import ExternalAgentClient, ExternalAgentClientError
+from app.external_agent_runner import run_once
 from app.external_agent_migrations import migrate_external_agent_schema
 from app.main import app
 
@@ -110,22 +111,9 @@ def test_reference_client_completes_real_http_task_cycle(monkeypatch):
         assert identity["id"] == agent_id
         assert "tasks:claim" in identity["scopes"]
 
-        task = agent.claim_task()
-        assert task is not None
-        assert task["id"] == task_id
-        assert task["status"] == "running"
-        assert task["context"]["fixture"] == "loopback-http"
-
-        agent.heartbeat(task_id, lease_seconds=45)
-        submitted = agent.submit_result(
-            task_id,
-            {
-                "outcome": "reachable",
-                "method": "deterministic-reference-client",
-                "provider_calls": 0,
-            },
-        )
-        assert submitted == {"ok": True, "status": "succeeded"}
+        # Exercise the standalone runner through the real HTTP client and
+        # live Uvicorn socket, not by calling the protocol methods manually.
+        assert run_once(agent) == "succeeded"
 
         with httpx.Client(base_url=base_url, timeout=5.0) as owner:
             headers = {"Authorization": f"Bearer {owner_token}"}
@@ -133,6 +121,8 @@ def test_reference_client_completes_real_http_task_cycle(monkeypatch):
             assert final_task.status_code == 200
             assert final_task.json()["status"] == "succeeded"
             assert final_task.json()["result"]["provider_calls"] == 0
+            assert final_task.json()["result"]["mode"] == "deterministic_intake_only"
+            assert final_task.json()["result"]["scientific_assessment"] == "not_performed"
 
             events = owner.get(
                 f"/api/agent-network/v1/tasks/{task_id}/events", headers=headers

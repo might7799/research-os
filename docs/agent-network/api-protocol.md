@@ -18,39 +18,30 @@
 
 ## 2. التسجيل والمصادقة
 
-### 2.1 طلب التسجيل
+### 2.1 إنشاء الهوية (مالك المشروع فقط)
 
-`POST /api/agent-network/v1/registrations`
+`POST /api/agent-network/v1/agents`
+
+هذا المسار إداري ويتطلب جلسة مستخدم Research OS، مع تحقق خادمي من أن المستخدم هو المالك المحدد في إعداد موثوق. لا يوجد endpoint تسجيل عام في الإصدار الأول. ينشئ الخادم UUID وحالة `active` بعد تحقق الصلاحية؛ ولا يختار العميل owner ID أو scopes.
 
 مثال طلب:
 
 ```json
 {
   "display_name": "External Research Reviewer",
-  "provider": {
-    "kind": "open_source",
-    "name": "provider-or-runtime-name",
-    "model": "model-identifier"
-  },
+  "provider_kind": "local_open_source",
+  "provider_name": "local-runtime",
+  "model_name": "model-identifier",
   "agent_version": "0.1.0",
-  "protocol_versions": ["1"],
-  "declared_capabilities": [
-    "research.literature_review",
-    "research.methodology_review"
-  ],
-  "data_handling": {
-    "retention": "ephemeral",
-    "training_use": "not_used",
-    "processing_region": "unknown"
-  }
+  "capabilities": ["research.literature_review", "research.methodology_review"]
 }
 ```
 
-الاستجابة: `202 Accepted` مع `registration_id` و`status: pending`. لا تصدر بيانات اعتماد تشغيلية قبل موافقة المالك.
+يُرفض أي capability غير موجودة في allowlist. scopes ليست مدخلاً للعميل؛ يمنح الخادم في B نطاق `identity:read` فقط. الخدمات المستضافة تظل معطلة ما لم يسمح بها إعداد مستقل بعد موافقة المالك.
 
-### 2.2 التفعيل
+### 2.2 إصدار الرمز
 
-التفعيل عملية إدارية خارج مسار التسجيل العام. ينشئ الخادم credential عشوائياً عالي الإنتروبيا ويعرضه مرة واحدة عند الإصدار. يخزن الخادم hash آمن للرمز، لا قيمته الصريحة.
+ينشئ الخادم credential عشوائياً عالي الإنتروبيا ويعرضه مرة واحدة في استجابة الإنشاء أو التدوير. يخزن الخادم SHA-256 digest فقط، لا القيمة الصريحة. لا يعاد الرمز في list أو identity أو audit endpoints.
 
 المواصفات المطلوبة:
 

@@ -40,7 +40,7 @@ function render(label, report) {
     }
     lines.push('');
   }
-  return lines.join('\\n');
+  return lines.join('\n');
 }
 
 const [allPath, productionPath] = process.argv.slice(2);
@@ -56,10 +56,10 @@ const summary = [
   render('Production dependencies only', productionReport),
   'Gate: any production vulnerability, or any high/critical vulnerability in the full dependency tree, fails this job.',
   'This report does not establish that application code is secure.',
-].join('\\n');
+].join('\n');
 console.log(summary);
 if (process.env.GITHUB_STEP_SUMMARY) {
-  fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + '\\n');
+  fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + '\n');
 }
 const allCounts = allReport.metadata.vulnerabilities;
 const productionCounts = productionReport.metadata.vulnerabilities;

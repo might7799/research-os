@@ -1,6 +1,7 @@
 import pytest
 
-from app.agent_sandbox import DockerSandbox, SandboxError, SandboxedHandler
+from app.agent_sandbox import DockerSandbox, SandboxError, SandboxTerminationUnconfirmed, SandboxedHandler
+from app.external_agent_client import ExternalAgentClientError
 
 
 def _sandbox(**kwargs):
@@ -67,3 +68,7 @@ def test_sandboxed_handler_propagates_cooperative_cancellation():
 
     handler = SandboxedHandler(FakeSandbox(), "research")
     assert handler(FakeTask(objective="test")) == {"ok": True}
+
+
+def test_unconfirmed_container_termination_requires_owner_reconciliation():
+    assert issubclass(SandboxTerminationUnconfirmed, ExternalAgentClientError)

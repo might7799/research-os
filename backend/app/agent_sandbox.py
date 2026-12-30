@@ -13,6 +13,8 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+from app.external_agent_client import ExternalAgentClientError
+
 
 class SandboxError(RuntimeError):
     """Sanitized sandbox execution failure."""
@@ -34,7 +36,7 @@ class SandboxCancelled(SandboxError):
     """Sandbox was terminated after cancellation."""
 
 
-class SandboxTerminationUnconfirmed(SandboxError):
+class SandboxTerminationUnconfirmed(ExternalAgentClientError):
     """The runtime could not confirm that a container stopped."""
 
 

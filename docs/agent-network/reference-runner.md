@@ -99,6 +99,8 @@ Each invocation uses a fresh container with:
 - core dump, file-size, and file-descriptor limits;
 - bounded JSON input/output and a hard wall-clock deadline;
 - container kill/removal on timeout, output overflow, or lease cancellation.
+  If the Docker daemon cannot confirm termination, the runner raises an
+  owner-reconciliation error and does not submit a task-failed result.
 
 No host directories, host environment variables, provider credentials, or
 Docker socket are mounted or passed to the worker. The worker image itself is

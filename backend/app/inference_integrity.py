@@ -101,6 +101,12 @@ def assess_inference_integrity(
             and quote.get("verification_status") == "exact_match"
             and quote.get("method") == "literal_substring"
             and int(quote.get("occurrence_count") or 0) == 1
+            and quote.get("attachment_id") is not None
+            and isinstance(quote.get("exact_offsets"), list)
+            and len(quote.get("exact_offsets")) == 1
+            and isinstance(quote.get("exact_offsets")[0], int)
+            and not isinstance(quote.get("exact_offsets")[0], bool)
+            and quote.get("exact_offsets")[0] >= 0
             and not bool(quote.get("source_text_truncated"))
             and bool(quote.get("source_attachment_sha256"))
             and bool(quote.get("extracted_text_sha256"))

@@ -97,6 +97,14 @@ def test_external_agent_token_is_opaque_scoped_and_shown_once(monkeypatch):
     assert len(stored["token_digest"]) == 64
     assert all(token not in row["metadata_json"] for row in events)
 
+    audit = client.get(
+        f"/api/agent-network/v1/agents/{agent['id']}/events",
+        headers=headers,
+    )
+    assert audit.status_code == 200
+    assert [event["event_type"] for event in audit.json()["events"]] == ["created_and_activated"]
+    assert token not in audit.text
+
 
 def test_external_agent_rotation_invalidates_previous_token(monkeypatch):
     headers, owner_id = register_user("external_rotate")

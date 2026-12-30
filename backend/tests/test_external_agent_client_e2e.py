@@ -3,6 +3,7 @@
 The end-to-end test starts the actual FastAPI app on a loopback TCP port and
 uses urllib over HTTP; it is not an in-process TestClient transport test.
 """
+import json
 import os
 import socket
 from concurrent.futures import ThreadPoolExecutor
@@ -308,6 +309,43 @@ def test_client_never_follows_redirects_with_bearer_credentials():
             client.get_identity()
         assert error.value.status_code == 302
         assert captured_redirect_target == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+        assert not thread.is_alive()
+
+
+def test_client_does_not_reflect_remote_error_body_into_exception():
+    leaked_value = "ros_ext_" + "b" * 43
+
+    class ErrorHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = json.dumps({"detail": f"invalid credential {leaked_value}\\nforged log line"}).encode()
+            self.send_response(401)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format, *args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), ErrorHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        client = ExternalAgentClient(
+            f"http://127.0.0.1:{server.server_port}",
+            "ros_ext_" + "a" * 43,
+            timeout=5,
+        )
+        with pytest.raises(ExternalAgentClientError) as error:
+            client.get_identity()
+        assert error.value.status_code == 401
+        assert str(error.value) == "API request failed"
+        assert leaked_value not in str(error.value)
+        assert "forged log line" not in str(error.value)
     finally:
         server.shutdown()
         server.server_close()

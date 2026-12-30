@@ -199,18 +199,19 @@ def test_reference_client_completes_real_http_task_cycle(monkeypatch):
         # Simulate an abrupt OS-process crash immediately after a successful
         # claim. The owner expires the abandoned lease in the disposable test
         # database; a fresh runner process must reclaim and finish the task.
-        crash_queued = owner.post(
-            f"/api/agent-network/v1/agents/{agent_id}/tasks",
-            headers={"Authorization": f"Bearer {owner_token}"},
-            json={
-                "task_type": "general_research",
-                "objective": "Verify recovery after an external runner process crash.",
-                "context": {"fixture": "crash-reclaim"},
-                "idempotency_key": f"http-e2e-crash-{suffix}",
-            },
-        )
-        assert crash_queued.status_code == 201, crash_queued.text
-        crash_task_id = crash_queued.json()["id"]
+        with httpx.Client(base_url=base_url, timeout=5.0) as owner:
+            crash_queued = owner.post(
+                f"/api/agent-network/v1/agents/{agent_id}/tasks",
+                headers={"Authorization": f"Bearer {owner_token}"},
+                json={
+                    "task_type": "general_research",
+                    "objective": "Verify recovery after an external runner process crash.",
+                    "context": {"fixture": "crash-reclaim"},
+                    "idempotency_key": f"http-e2e-crash-{suffix}",
+                },
+            )
+            assert crash_queued.status_code == 201, crash_queued.text
+            crash_task_id = crash_queued.json()["id"]
         crash_script = (
             "import os; "
             "from app.external_agent_client import ExternalAgentClient; "

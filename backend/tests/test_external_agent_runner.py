@@ -27,6 +27,12 @@ def test_deterministic_handler_is_receipt_not_scientific_assessment():
     assert first["scientific_assessment"] == "not_performed"
     assert first["provider_calls"] == 0
     assert len(first["input_sha256"]) == 64
+    assert "Assess a claim" not in repr(first)
+    hostile = _task()
+    hostile["objective"] = "__import__('os').system('touch /tmp/agent-runner-pwned')"
+    receipt = deterministic_intake_handler(hostile)
+    assert receipt["scientific_assessment"] == "not_performed"
+    assert hostile["objective"] not in repr(receipt)
 
 
 def test_runner_claims_heartbeats_and_submits_result():

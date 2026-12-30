@@ -52,6 +52,38 @@ class SandboxResult:
     duration_seconds: float
 
 
+
+def _cleanup_stale_sandbox_tempdirs(
+    root: Path | None = None, *, max_age_seconds: float = 3600.0
+) -> None:
+    """Remove abandoned host input directories left by a crashed client."""
+    temp_root = root or Path(tempfile.gettempdir())
+    now = time.time()
+    try:
+        candidates = list(temp_root.glob("research-os-sandbox-*"))
+    except OSError:
+        return
+    for candidate in candidates:
+        try:
+            info = candidate.lstat()
+            if (
+                not candidate.is_dir()
+                or candidate.is_symlink()
+                or info.st_uid != os.getuid()
+                or now - info.st_mtime < max_age_seconds
+            ):
+                continue
+            for child in candidate.rglob("*"):
+                try:
+                    child.chmod(0o700 if child.is_dir() else 0o600)
+                except OSError:
+                    pass
+            candidate.chmod(0o700)
+            shutil.rmtree(candidate, ignore_errors=True)
+        except OSError:
+            continue
+
+
 def _docker_path() -> str:
     docker = shutil.which("docker")
     if not docker:
@@ -185,6 +217,7 @@ def run_sandboxed(
                 raise SandboxInputError("Sandbox environment contains an invalid, reserved, or secret-like variable")
             child_env[key] = value
 
+    _cleanup_stale_sandbox_tempdirs()
     started = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="research-os-sandbox-") as temporary:
         inputs = Path(temporary) / "input"

@@ -205,8 +205,9 @@ def test_container_enforces_its_deadline_if_host_client_dies(tmp_path):
         time.sleep(0.2)
     assert len(current) <= len(baseline), "container survived after its in-container wall deadline"
 
-    for orphan in tmp_path.glob("research-os-sandbox-*"):
-        shutil.rmtree(orphan, ignore_errors=True)
+    from app.external_agent_sandbox import _cleanup_stale_sandbox_tempdirs
+    _cleanup_stale_sandbox_tempdirs(root=tmp_path, max_age_seconds=0)
+    assert not list(tmp_path.glob("research-os-sandbox-*"))
 
 
 def test_sandbox_fails_closed_when_docker_is_missing(monkeypatch):

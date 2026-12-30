@@ -119,7 +119,7 @@ def assess_inference_integrity(
                 if review_status in {
                     "stale",
                     "human_review_recorded_for_prior_verification",
-                }
+                } or (review_status == "human_review_recorded" and not review_matches_quote)
                 else "current_human_relevance_review_missing"
             )
 

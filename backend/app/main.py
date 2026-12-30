@@ -1088,7 +1088,7 @@ def quote_verification_trace_by_evidence(
             f"""
             SELECT id, evidence_id, attachment_id, source_attachment_sha256, extracted_text_sha256,
                    excerpt_sha256, verification_status, verification_method,
-                   occurrence_count, page, source_text_truncated, created_at
+                   occurrence_count, exact_offsets_json, page, source_text_truncated, created_at
             FROM quote_verification_audit
             WHERE user_id = ? AND evidence_id IN ({placeholders})
             ORDER BY id DESC
@@ -1101,11 +1101,20 @@ def quote_verification_trace_by_evidence(
         if evidence_id in latest:
             continue
         verification_status = row["verification_status"]
+        try:
+            exact_offsets = json.loads(row["exact_offsets_json"] or "[]")
+        except (TypeError, json.JSONDecodeError):
+            exact_offsets = []
         unique_literal_match = (
             verification_status == "exact_match"
             and row["verification_method"] == "literal_substring"
             and int(row["occurrence_count"] or 0) == 1
             and not bool(row["source_text_truncated"])
+            and isinstance(exact_offsets, list)
+            and len(exact_offsets) == 1
+            and isinstance(exact_offsets[0], int)
+            and not isinstance(exact_offsets[0], bool)
+            and exact_offsets[0] >= 0
         )
         latest[evidence_id] = {
             "status": "unique_literal_match_recorded" if unique_literal_match else verification_status,
@@ -1114,6 +1123,7 @@ def quote_verification_trace_by_evidence(
             "verification_status": verification_status,
             "method": row["verification_method"],
             "occurrence_count": int(row["occurrence_count"] or 0),
+            "exact_offsets": exact_offsets,
             "page": row["page"],
             "source_text_truncated": bool(row["source_text_truncated"]),
             "source_attachment_sha256": row["source_attachment_sha256"],

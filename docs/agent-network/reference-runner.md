@@ -42,6 +42,11 @@ The token is read from the environment and is never printed by the runner.
 The process does not create identities, assign tasks, or modify server
 configuration. Run one process per external identity.
 
+The HTTP acceptance suite also exercises crash recovery: a disposable runner
+process claims a task and exits abruptly before heartbeat/result submission; the
+test expires that lease in its disposable database, starts a fresh runner for
+the same identity, and verifies bounded reclaim and the final audit sequence.
+
 ## Scope and limitations
 
 - This is a reference runner, not a hardened multi-tenant execution sandbox.

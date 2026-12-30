@@ -147,14 +147,11 @@ def run_once(
     *,
     lease_seconds: int = 120,
     heartbeat_interval: float = 30.0,
-    on_task_claimed: Callable[[], None] | None = None,
 ) -> str:
     """Claim and process at most one task; return idle/succeeded/failed."""
     task = client.claim_task()
     if task is None:
         return "idle"
-    if on_task_claimed is not None:
-        on_task_claimed()
 
     task_id = task.get("id")
     task_type = task.get("task_type")
@@ -202,7 +199,7 @@ def run_loop(
     stop_requested: Callable[[], bool] = lambda: False,
     handlers: dict[str, Handler] | None = None,
 ) -> int:
-    """Poll within mandatory limits; max_tasks counts every task claimed."""
+    """Poll within mandatory limits; ambiguous API errors stop further claims."""
     try:
         poll_seconds = float(poll_seconds)
         runtime_limit = float(max_runtime_seconds)
@@ -222,19 +219,14 @@ def run_loop(
         if remaining > 0:
             time.sleep(min(seconds, remaining))
 
-    claimed = 0
-
-    def note_task_claimed() -> None:
-        nonlocal claimed
-        claimed += 1
-
+    completed = 0
     while (
         not stop_requested()
-        and claimed < max_tasks
+        and completed < max_tasks
         and time.monotonic() < deadline
     ):
         try:
-            outcome = run_once(client, handlers, on_task_claimed=note_task_claimed)
+            outcome = run_once(client, handlers)
         except ExternalAgentClientError:
             # A claim/heartbeat/result request may have reached the server even
             # when its response was lost. Stop instead of risking another claim.
@@ -244,8 +236,9 @@ def run_loop(
         if outcome == "idle":
             sleep_within_deadline(poll_seconds)
         else:
-            LOGGER.info("Task finished with status=%s (claimed=%d)", outcome, claimed)
-    return claimed
+            completed += 1
+            LOGGER.info("Task finished with status=%s (completed=%d)", outcome, completed)
+    return completed
 
 
 def main(argv: list[str] | None = None) -> int:

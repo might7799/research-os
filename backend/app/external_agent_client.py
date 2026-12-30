@@ -6,6 +6,7 @@ It rejects redirects so a bearer token cannot be forwarded to another origin.
 from __future__ import annotations
 
 import json
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -29,7 +30,8 @@ class ExternalAgentClient:
     """Synchronous client for the v1 pull-based external-agent API."""
 
     def __init__(self, base_url: str, token: str, *, timeout: float = 10.0):
-        parsed = urllib.parse.urlsplit(base_url.strip())
+        normalized_url = base_url.strip()
+        parsed = urllib.parse.urlsplit(normalized_url)
         local_http_hosts = {"localhost", "127.0.0.1", "::1"}
         if parsed.scheme != "https" and not (
             parsed.scheme == "http" and parsed.hostname in local_http_hosts
@@ -37,12 +39,12 @@ class ExternalAgentClient:
             raise ValueError("base_url must use HTTPS (HTTP is allowed only for loopback tests)")
         if not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
             raise ValueError("base_url must be an origin/path without credentials, query, or fragment")
-        if not isinstance(token, str) or not token.startswith("ros_ext_") or len(token) > 160:
+        if not isinstance(token, str) or not re.fullmatch(r"ros_ext_[A-Za-z0-9_-]{43}", token):
             raise ValueError("token is not a valid Research OS external-agent credential")
         if not 1 <= float(timeout) <= 60:
             raise ValueError("timeout must be between 1 and 60 seconds")
 
-        self._base_url = base_url.rstrip("/")
+        self._base_url = normalized_url.rstrip("/")
         self._token = token
         self._timeout = float(timeout)
         self._opener = urllib.request.build_opener(_RejectRedirects())

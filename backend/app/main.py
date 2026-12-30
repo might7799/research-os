@@ -29,6 +29,7 @@ from app.evidence_reviews import (
     list_authenticated_relevance_reviews,
     record_authenticated_relevance_review,
 )
+from app.inference_integrity import assess_inference_integrity
 from app.agent_reviews import create_review_decision, list_review_runs
 from app.agent_platform import (
     AgentTaskError, IdempotencyConflict, cancel_task, create_task, get_task,
@@ -369,6 +370,22 @@ class SynthesisTraceability(BaseModel):
     source_ids: List[str] = Field(default_factory=list)
 
 
+class InferenceIntegrityAssessment(BaseModel):
+    integrity_status: Literal[
+        "blocked",
+        "traceability_incomplete",
+        "quotation_unverified",
+        "human_review_pending",
+        "reviewed_scientific_assessment_still_required",
+    ]
+    decision_scope: Literal["recorded_relations_and_traceability_only"]
+    scientific_conclusion_permitted: bool
+    claim_support_established: bool
+    blockers: List[str] = Field(default_factory=list)
+    evidence_checks: List[Dict[str, Any]] = Field(default_factory=list)
+    limitations: List[str] = Field(default_factory=list)
+
+
 class ClaimSynthesis(BaseModel):
     claim_id: int
     claim_text: str
@@ -395,6 +412,7 @@ class ClaimSynthesis(BaseModel):
     ]
     synthesis_statement: str
     limitations: List[str] = Field(default_factory=list)
+    inference_integrity: InferenceIntegrityAssessment
     traceability: SynthesisTraceability
 
 
@@ -2600,7 +2618,13 @@ def claim_synthesis_from_decision(
         if evidence_id in evidence_by_id
     ]
     synthesis_status, synthesis_statement = synthesis_status_for_decision(decision)
-    limitations = ["structural_assessment_only"]
+    inference_integrity = assess_inference_integrity(
+        decision.model_dump(),
+        evidence_by_id,
+        quote_verification_by_evidence,
+        human_review_by_claim_evidence,
+    )
+    limitations = ["structural_assessment_only", *inference_integrity["limitations"]]
     if not decision.evidence_ids:
         limitations.append("no_evidence")
     if decision.uncertain_evidence_ids:
@@ -2632,6 +2656,7 @@ def claim_synthesis_from_decision(
         synthesis_status=synthesis_status,
         synthesis_statement=synthesis_statement,
         limitations=limitations,
+        inference_integrity=InferenceIntegrityAssessment.model_validate(inference_integrity),
         traceability=SynthesisTraceability(
             claim_ids=[decision.claim_id],
             decision_ids=[decision.decision_id],

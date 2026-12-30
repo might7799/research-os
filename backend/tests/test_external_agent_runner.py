@@ -272,7 +272,7 @@ def test_runner_prefers_private_token_file(monkeypatch, tmp_path):
 
     token = "ros_ext_" + "c" * 43
     token_file = tmp_path / "external-agent.token"
-    token_file.write_text(token + "\\n", encoding="ascii")
+    token_file.write_text(token + "\n", encoding="ascii")
     token_file.chmod(0o600)
     monkeypatch.setenv("RESEARCH_OS_AGENT_TOKEN_FILE", str(token_file))
     monkeypatch.delenv("RESEARCH_OS_AGENT_TOKEN", raising=False)

@@ -236,11 +236,11 @@ def run_loop(
         try:
             outcome = run_once(client, handlers, on_task_claimed=note_task_claimed)
         except ExternalAgentClientError:
-            # Bounded backoff avoids a hot loop during API outages.
-            if stop_requested():
-                break
-            sleep_within_deadline(min(max(poll_seconds, 1.0), 10.0))
-            continue
+            # A claim/heartbeat/result request may have reached the server even
+            # when its response was lost. Stop instead of risking another claim.
+            raise ExternalAgentClientError(
+                "Runner stopped after an ambiguous API failure; task state may require reconciliation"
+            ) from None
         if outcome == "idle":
             sleep_within_deadline(poll_seconds)
         else:

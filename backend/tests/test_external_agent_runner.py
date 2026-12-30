@@ -114,6 +114,17 @@ def test_run_loop_counts_claimed_task_even_when_post_claim_transport_fails():
     client.submit_result.assert_not_called()
 
 
+
+def test_run_loop_stops_after_ambiguous_claim_transport_failure():
+    client = Mock()
+    client.claim_task.side_effect = ExternalAgentClientError("response lost")
+
+    with pytest.raises(ExternalAgentClientError, match="ambiguous API failure"):
+        run_loop(client, max_tasks=3, max_runtime_seconds=10)
+
+    assert client.claim_task.call_count == 1
+
+
 def test_run_loop_validates_poll_interval_and_finite_limits():
     client = Mock()
     with pytest.raises(ValueError):

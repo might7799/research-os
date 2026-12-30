@@ -1,4 +1,5 @@
 """Authenticated, append-only evidence relevance review records."""
+import hashlib
 import json
 from typing import Any
 
@@ -157,9 +158,77 @@ def list_authenticated_relevance_reviews(
         if not linked:
             raise HTTPException(status_code=404, detail="Claim or linked evidence not found")
         rows = conn.execute(
-            """SELECT * FROM evidence_relevance_reviews
-               WHERE user_id = ? AND claim_id = ? AND evidence_id = ?
-               ORDER BY id DESC LIMIT 50""",
+            """SELECT r.*,
+                      c.claim_text AS current_claim_text,
+                      e.excerpt AS current_excerpt,
+                      a.sha256 AS current_attachment_sha256,
+                      q.id AS current_verification_id,
+                      q.source_attachment_sha256 AS current_verified_attachment_sha256,
+                      q.extracted_text_sha256 AS current_extracted_text_sha256,
+                      q.excerpt_sha256 AS current_verified_excerpt_sha256,
+                      q.verification_status AS current_verification_status,
+                      q.verification_method AS current_verification_method,
+                      q.occurrence_count AS current_occurrence_count,
+                      q.exact_offsets_json AS current_exact_offsets_json,
+                      q.page AS current_page,
+                      q.source_text_truncated AS current_source_text_truncated
+               FROM evidence_relevance_reviews r
+               LEFT JOIN claims c ON c.id = r.claim_id AND c.user_id = r.user_id
+               LEFT JOIN evidence e ON e.id = r.evidence_id AND e.user_id = r.user_id
+               LEFT JOIN attachments a ON a.id = r.attachment_id
+                    AND a.user_id = r.user_id
+                    AND a.scope_type = 'evidence'
+                    AND a.scope_id = r.evidence_id
+               LEFT JOIN quote_verification_audit q ON q.id = r.quote_verification_id
+                    AND q.user_id = r.user_id
+                    AND q.evidence_id = r.evidence_id
+                    AND q.attachment_id = r.attachment_id
+               WHERE r.user_id = ? AND r.claim_id = ? AND r.evidence_id = ?
+               ORDER BY r.id DESC LIMIT 50""",
             (user_id, claim_id, evidence_id),
         ).fetchall()
-    return [_review_response(row) for row in rows]
+
+    reviews = []
+    for row in rows:
+        item = _review_response(row)
+        stale_reasons = []
+        if row["current_claim_text"] is None:
+            stale_reasons.append("claim_unavailable")
+        elif hashlib.sha256(row["current_claim_text"].encode("utf-8")).hexdigest() != row["claim_sha256"]:
+            stale_reasons.append("claim_changed")
+        if row["current_excerpt"] is None:
+            stale_reasons.append("evidence_excerpt_unavailable")
+        elif hashlib.sha256(row["current_excerpt"].encode("utf-8")).hexdigest() != row["excerpt_sha256"]:
+            stale_reasons.append("evidence_excerpt_changed")
+        if row["current_attachment_sha256"] is None:
+            stale_reasons.append("source_attachment_unavailable")
+        elif row["current_attachment_sha256"] != row["source_attachment_sha256"]:
+            stale_reasons.append("source_attachment_changed")
+        if row["current_verification_id"] is None:
+            stale_reasons.append("quotation_verification_unavailable")
+        else:
+            if row["current_verified_attachment_sha256"] != row["source_attachment_sha256"]:
+                stale_reasons.append("verified_attachment_digest_mismatch")
+            if row["current_extracted_text_sha256"] != row["extracted_text_sha256"]:
+                stale_reasons.append("extracted_source_digest_mismatch")
+            if row["current_verified_excerpt_sha256"] != row["excerpt_sha256"]:
+                stale_reasons.append("verified_excerpt_digest_mismatch")
+            if row["current_verification_status"] != row["verification_status"]:
+                stale_reasons.append("verification_status_changed")
+            if row["current_verification_method"] != row["verification_method"]:
+                stale_reasons.append("verification_method_changed")
+            if int(row["current_occurrence_count"] or 0) != int(row["occurrence_count"] or 0):
+                stale_reasons.append("quotation_occurrence_count_changed")
+            if row["current_exact_offsets_json"] != row["exact_offsets_json"]:
+                stale_reasons.append("quotation_offsets_changed")
+            if row["current_page"] != row["page"]:
+                stale_reasons.append("quotation_page_changed")
+            if bool(row["current_source_text_truncated"]) != bool(row["source_text_truncated"]):
+                stale_reasons.append("source_truncation_status_changed")
+        item["snapshot_status"] = "stale" if stale_reasons else "current"
+        item["snapshot_stale_reasons"] = stale_reasons
+        for key in list(item):
+            if key.startswith("current_"):
+                item.pop(key, None)
+        reviews.append(item)
+    return reviews

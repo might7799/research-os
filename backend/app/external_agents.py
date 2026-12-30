@@ -238,7 +238,7 @@ def rotate_agent_token(owner_id: int, actor_id: int, agent_id: str) -> tuple[dic
     _require_enabled()
     token = TOKEN_PREFIX + secrets.token_urlsafe(TOKEN_BYTES)
     now = _utc_now()
-    expires = now + timedelta(days=TOKEN_TTL_DAYS)
+    expires = now + timedelta(days=_token_ttl_days())
     with get_connection() as conn:
         row = conn.execute(
             "SELECT status FROM external_agents WHERE id = ? AND owner_user_id = ?",

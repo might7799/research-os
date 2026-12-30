@@ -113,12 +113,12 @@ def test_runner_renews_lease_while_handler_is_running():
 
     result = _run_handler_with_heartbeat(
         client, "task-heartbeat", slow_handler, _task(),
-        lease_seconds=3, heartbeat_interval=0.05,
+        lease_seconds=15, heartbeat_interval=0.1,
     )
     assert result == {"done": True}
     assert started.is_set() and finished.is_set()
     assert client.heartbeat.call_count >= 2
-    assert all(call.kwargs["lease_seconds"] == 3 for call in client.heartbeat.call_args_list)
+    assert all(call.kwargs["lease_seconds"] == 15 for call in client.heartbeat.call_args_list)
 
 
 def test_runner_does_not_submit_success_after_heartbeat_failure():
@@ -138,14 +138,14 @@ def test_runner_does_not_submit_success_after_heartbeat_failure():
         deadline = time.monotonic() + 1
         while not heartbeat_started.is_set() and time.monotonic() < deadline:
             time.sleep(0.005)
-        time.sleep(0.08)
+        time.sleep(0.18)
         return {"should_not_be_submitted": True}
 
     with pytest.raises(ExternalAgentClientError):
         run_once(
             client,
             handlers={"general_research": waits_for_heartbeat},
-            lease_seconds=3,
-            heartbeat_interval=0.02,
+            lease_seconds=15,
+            heartbeat_interval=0.1,
         )
     client.submit_result.assert_not_called()

@@ -21,6 +21,15 @@ from app.database import get_connection
 TOKEN_PREFIX = "ros_ext_"
 TOKEN_BYTES = 32
 TOKEN_TTL_DAYS = 30
+
+
+def _token_ttl_days() -> int:
+    raw = os.getenv("AGENT_NETWORK_TOKEN_TTL_DAYS", str(TOKEN_TTL_DAYS)).strip()
+    try:
+        configured = int(raw)
+    except ValueError:
+        return TOKEN_TTL_DAYS
+    return max(1, min(TOKEN_TTL_DAYS, configured))
 GRANTED_SCOPES = frozenset({"identity:read"})
 ALLOWED_CAPABILITIES = frozenset({
     "research.literature_review",
@@ -115,7 +124,7 @@ def create_agent(owner_id: int, actor_id: int, payload: ExternalAgentCreate) -> 
     agent_id = str(uuid.uuid4())
     token = TOKEN_PREFIX + secrets.token_urlsafe(TOKEN_BYTES)
     now = _utc_now()
-    expires = now + timedelta(days=TOKEN_TTL_DAYS)
+    expires = now + timedelta(days=_token_ttl_days())
     with get_connection() as conn:
         conn.execute(
             """INSERT INTO external_agents

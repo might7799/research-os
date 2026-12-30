@@ -3,6 +3,7 @@ import uuid
 from fastapi.testclient import TestClient
 
 from app.database import get_connection
+from app import external_agents
 from app.external_agent_migrations import migrate_external_agent_schema
 from app.main import app
 
@@ -247,3 +248,14 @@ def test_external_agent_rejects_blank_identity_metadata(monkeypatch):
         json=create_payload(display_name="   "),
     )
     assert response.status_code == 422
+
+
+def test_external_agent_token_lifetime_is_server_bounded(monkeypatch):
+    monkeypatch.delenv("AGENT_NETWORK_TOKEN_TTL_DAYS", raising=False)
+    assert external_agents._token_ttl_days() == 30
+    monkeypatch.setenv("AGENT_NETWORK_TOKEN_TTL_DAYS", "7")
+    assert external_agents._token_ttl_days() == 7
+    monkeypatch.setenv("AGENT_NETWORK_TOKEN_TTL_DAYS", "90")
+    assert external_agents._token_ttl_days() == 30
+    monkeypatch.setenv("AGENT_NETWORK_TOKEN_TTL_DAYS", "invalid")
+    assert external_agents._token_ttl_days() == 30

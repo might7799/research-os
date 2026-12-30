@@ -461,3 +461,54 @@ def test_external_agent_task_cannot_submit_after_lease_expiry(monkeypatch):
         json={"status": "succeeded", "result": {"text": "stale result"}},
     )
     assert response.status_code == 409
+
+
+def test_external_agent_task_lease_expiry_allows_bounded_reclaim(monkeypatch):
+    headers, owner_id = register_user("external_task_reclaim")
+    enable_registry(monkeypatch, owner_id)
+    created = client.post(
+        "/api/agent-network/v1/agents", headers=headers, json=create_payload()
+    ).json()
+    agent_id = created["agent"]["id"]
+    agent_headers = {"Authorization": f"Bearer {created['token']}"}
+    task = client.post(
+        f"/api/agent-network/v1/agents/{agent_id}/tasks",
+        headers=headers,
+        json={"task_type": "general_research", "objective": "Reclaim expired work"},
+    ).json()
+
+    first = client.post("/api/agent-network/v1/tasks/claim", headers=agent_headers).json()["task"]
+    assert first["attempt_count"] == 1
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE external_agent_tasks SET lease_expires_at = '2000-01-01 00:00:00' WHERE id = ?",
+            (task["id"],),
+        )
+
+    second = client.post("/api/agent-network/v1/tasks/claim", headers=agent_headers).json()["task"]
+    assert second["id"] == task["id"]
+    assert second["attempt_count"] == 2
+
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE external_agent_tasks SET lease_expires_at = '2000-01-01 00:00:00', attempt_count = 3 WHERE id = ?",
+            (task["id"],),
+        )
+    assert client.post("/api/agent-network/v1/tasks/claim", headers=agent_headers).json()["task"] is None
+    final_task = client.get(f"/api/agent-network/v1/tasks/{task['id']}", headers=headers).json()
+    assert final_task["status"] == "failed"
+    assert final_task["error_code"] == "lease_expired_max_attempts"
+
+
+def test_external_identity_without_research_capability_cannot_claim_tasks(monkeypatch):
+    headers, owner_id = register_user("external_task_no_scope")
+    enable_registry(monkeypatch, owner_id)
+    created = client.post(
+        "/api/agent-network/v1/agents",
+        headers=headers,
+        json=create_payload(capabilities=["engineering.code_review"]),
+    ).json()
+    auth_headers = {"Authorization": f"Bearer {created['token']}"}
+    assert created["agent"]["scopes"] == ["identity:read"]
+    denied = client.post("/api/agent-network/v1/tasks/claim", headers=auth_headers)
+    assert denied.status_code == 403

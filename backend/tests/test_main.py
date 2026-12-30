@@ -3553,3 +3553,68 @@ def test_claim_relation_reads_hide_legacy_cross_scope_relations():
         if item["id"] == scoped_claim.json()["id"]
     )
     assert workspace_claim["relations"] == []
+
+
+
+def test_evidence_linking_preserves_global_scope_and_rejects_workspace_to_global():
+    username, email = unique_identity("evidence_link_scope")
+    registered = client.post(
+        "/api/auth/register",
+        json={"username": username, "email": email, "password": "StrongPass123!"},
+    )
+    assert registered.status_code == 201
+    headers = {"Authorization": f"Bearer {registered.json()['token']}"}
+    workspace = client.post(
+        "/api/workspaces",
+        headers=headers,
+        json={"title": "Scoped evidence", "research_question": "Evidence scope"},
+    )
+    assert workspace.status_code == 201
+    workspace_id = workspace.json()["id"]
+
+    global_claim = client.post(
+        "/api/claims", headers=headers,
+        json={"claim_text": "Global claim", "status": "draft"},
+    )
+    scoped_claim = client.post(
+        "/api/claims", headers=headers,
+        json={"claim_text": "Scoped claim", "status": "draft", "workspace_id": workspace_id},
+    )
+    assert global_claim.status_code == 201
+    assert scoped_claim.status_code == 201
+
+    workspace_evidence = client.post(
+        "/api/evidence", headers=headers,
+        json={
+            "source_title": "Workspace-only source", "excerpt": "Private excerpt",
+            "evidence_type": "abstract", "workspace_id": workspace_id,
+        },
+    )
+    global_evidence = client.post(
+        "/api/evidence", headers=headers,
+        json={
+            "source_title": "Global source", "excerpt": "Shared excerpt",
+            "evidence_type": "abstract",
+        },
+    )
+    assert workspace_evidence.status_code == 201
+    assert global_evidence.status_code == 201
+
+    rejected = client.post(
+        f"/api/claims/{global_claim.json()['id']}/evidence",
+        headers=headers, json={"evidence_id": workspace_evidence.json()["id"]},
+    )
+    assert rejected.status_code == 409
+
+    linked = client.post(
+        f"/api/claims/{scoped_claim.json()['id']}/evidence",
+        headers=headers, json={"evidence_id": global_evidence.json()["id"]},
+    )
+    assert linked.status_code == 200
+    with main_module.get_connection() as conn:
+        row = conn.execute(
+            "SELECT workspace_id FROM evidence WHERE id = ?",
+            (global_evidence.json()["id"],),
+        ).fetchone()
+    assert row["workspace_id"] is None
+    assert [item["id"] for item in linked.json()["evidence"]] == [global_evidence.json()["id"]]

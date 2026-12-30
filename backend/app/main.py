@@ -3503,7 +3503,7 @@ def create_evidence(payload: EvidenceCreate, user: Dict[str, Any] = Depends(get_
 def link_evidence(claim_id: int, payload: EvidenceLink, user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
     with get_connection() as conn:
         claim = conn.execute(
-            "SELECT id FROM claims WHERE id = ? AND user_id = ?",
+            "SELECT id, workspace_id FROM claims WHERE id = ? AND user_id = ?",
             (claim_id, user["id"]),
         ).fetchone()
         evidence = conn.execute(
@@ -3512,16 +3512,13 @@ def link_evidence(claim_id: int, payload: EvidenceLink, user: Dict[str, Any] = D
         ).fetchone()
         if not claim or not evidence:
             raise HTTPException(status_code=404, detail="Claim or evidence not found")
-        claim_workspace = conn.execute(
-            "SELECT workspace_id FROM claims WHERE id = ? AND user_id = ?",
-            (claim_id, user["id"]),
-        ).fetchone()["workspace_id"]
-        if claim_workspace and evidence["workspace_id"] and claim_workspace != evidence["workspace_id"]:
-            raise HTTPException(status_code=409, detail="Claim and evidence belong to different workspaces")
-        if claim_workspace and evidence["workspace_id"] is None:
-            conn.execute(
-                "UPDATE evidence SET workspace_id = ? WHERE id = ? AND user_id = ?",
-                (claim_workspace, payload.evidence_id, user["id"]),
+        # Global evidence may be referenced from a workspace claim, but it
+        # must remain global. Workspace evidence must never be attached to a
+        # global claim or to a different workspace.
+        if evidence["workspace_id"] is not None and evidence["workspace_id"] != claim["workspace_id"]:
+            raise HTTPException(
+                status_code=409,
+                detail="Claim and evidence belong to different workspace scopes",
             )
         existing = conn.execute(
             "SELECT 1 FROM claim_evidence WHERE claim_id = ? AND evidence_id = ?",

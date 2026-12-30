@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.database import get_connection
 
@@ -57,8 +57,7 @@ class ExternalAgentCreate(BaseModel):
     agent_version: str = Field(min_length=1, max_length=40)
     capabilities: list[str] = Field(default_factory=list, max_length=8)
 
-    class Config:
-        extra = "forbid"
+    model_config = ConfigDict(extra="forbid")
 
 
 def _enabled() -> bool:

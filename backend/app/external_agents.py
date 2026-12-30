@@ -314,7 +314,7 @@ def authenticate_external_agent(
         row = conn.execute(
             """SELECT id, owner_user_id, display_name, provider_kind, provider_name,
                       model_name, agent_version, capabilities_json, scopes_json, status,
-                      expires_at, revoked_at
+                      expires_at, revoked_at, token_digest
                FROM external_agents
                WHERE token_digest = ? AND status = 'active' AND expires_at > ?""",
             (digest, now),
@@ -332,6 +332,9 @@ def authenticate_external_agent(
     agent = _public_agent(row)
     if required_scope not in agent["scopes"]:
         raise HTTPException(status_code=403, detail="External agent scope is insufficient")
+    # Private in-process binding lets task mutations re-check the exact credential
+    # in the same transaction as the state change; it is never serialized.
+    agent["_credential_digest"] = row["token_digest"]
     return agent
 
 

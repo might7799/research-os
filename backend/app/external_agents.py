@@ -157,6 +157,33 @@ def list_agents(owner_id: int) -> list[dict]:
     return [_public_agent(row) for row in rows]
 
 
+def list_agent_events(owner_id: int, agent_id: str) -> list[dict]:
+    _require_enabled()
+    with get_connection() as conn:
+        owned = conn.execute(
+            "SELECT id FROM external_agents WHERE id = ? AND owner_user_id = ?",
+            (agent_id, owner_id),
+        ).fetchone()
+        if not owned:
+            raise HTTPException(status_code=404, detail="External agent not found")
+        rows = conn.execute(
+            """SELECT actor_user_id, event_type, metadata_json, created_at
+               FROM external_agent_events
+               WHERE external_agent_id = ? AND owner_user_id = ?
+               ORDER BY id ASC""",
+            (agent_id, owner_id),
+        ).fetchall()
+    return [
+        {
+            "actor_user_id": row["actor_user_id"],
+            "event_type": row["event_type"],
+            "metadata": json.loads(row["metadata_json"] or "{}"),
+            "created_at": row["created_at"],
+        }
+        for row in rows
+    ]
+
+
 def change_agent_status(owner_id: int, actor_id: int, agent_id: str, action: str) -> dict:
     _require_enabled()
     allowed = {"suspend": "suspended", "activate": "active", "revoke": "revoked"}
@@ -275,6 +302,11 @@ def create_external_agent_router(get_current_user) -> APIRouter:
     def get_agents(current_user=Depends(get_current_user)):
         owner_id = owner_id_for(current_user)
         return {"agents": list_agents(owner_id)}
+
+    @router.get("/agents/{agent_id}/events")
+    def get_agent_events(agent_id: str, current_user=Depends(get_current_user)):
+        owner_id = owner_id_for(current_user)
+        return {"events": list_agent_events(owner_id, agent_id)}
 
     @router.post("/agents/{agent_id}/suspend")
     def suspend_agent(agent_id: str, current_user=Depends(get_current_user)):

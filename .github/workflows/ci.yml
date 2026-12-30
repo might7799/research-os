@@ -2,9 +2,9 @@ name: Research OS CI
 
 on:
   push:
-    branches: [main, "chore/**", "feat/**"]
+    branches: [main, "chore/**", "feat/**", "security/**"]
   pull_request:
-    branches: [main]
+    branches: [main, "feat/**", "security/**"]
 
 permissions:
   contents: read

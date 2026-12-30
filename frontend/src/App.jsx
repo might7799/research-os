@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import AttachmentPicker from './AttachmentPicker';
+import ExternalAgents from './ExternalAgents';
 import { calculateInterRaterAgreement, evaluationRecordKey, mergeEvaluationRecords, parseEvaluationJsonl } from './evaluationAgreement';
 
 const API_ROOT = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
@@ -554,6 +555,7 @@ export default function App() {
           <button className={`nav-item ${activeView === 'claims' ? 'active' : ''}`} onClick={() => setActiveView('claims')}>الادعاءات والأدلة</button>
           <button className={`nav-item ${activeView === 'ai' ? 'active' : ''}`} onClick={() => { setActiveView('ai'); setError(''); }}>المساعد البحثي</button>
           <button className={`nav-item ${activeView === 'evaluation' ? 'active' : ''}`} onClick={openEvaluationLab}>مختبر التقييم</button>
+          <button className={`nav-item ${activeView === 'external-agents' ? 'active' : ''}`} onClick={() => { setActiveView('external-agents'); setError(''); }}>الوكلاء الخارجيون</button>
         </nav>
         <div className="user-box">
           <strong>{session.user.username}</strong>
@@ -566,7 +568,7 @@ export default function App() {
         <header className="topbar">
           <div>
             <p className="eyebrow">مساحة البحث العلمي</p>
-            <h1>{activeView === 'search' ? 'ابحث واكتشف' : activeView === 'history' ? 'سجل أبحاثي' : activeView === 'ai' ? 'المساعد البحثي' : activeView === 'evaluation' ? 'مختبر التقييم العلمي' : 'الادعاءات والأدلة'}</h1>
+            <h1>{activeView === 'search' ? 'ابحث واكتشف' : activeView === 'history' ? 'سجل أبحاثي' : activeView === 'ai' ? 'المساعد البحثي' : activeView === 'evaluation' ? 'مختبر التقييم العلمي' : activeView === 'external-agents' ? 'الوكلاء الخارجيون' : 'الادعاءات والأدلة'}</h1>
           </div>
           {activeView === 'search' && <button className="primary" onClick={exportCsv} disabled={!results.length}>تصدير النتائج</button>}
         </header>
@@ -613,6 +615,8 @@ export default function App() {
               );
             }) : <div className="empty-state">لا توجد عمليات بحث محفوظة بعد. نفّذ بحثاً لبناء سجلك.</div>}
           </section>
+        ) : activeView === 'external-agents' ? (
+          <ExternalAgents token={session.token} />
         ) : activeView === 'evaluation' ? (
           <section className="evaluation-lab" dir="rtl">
             <div className="evaluation-intro">

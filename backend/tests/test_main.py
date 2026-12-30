@@ -3418,3 +3418,63 @@ def test_evidence_source_locator_is_validated_persisted_and_visible_in_assessmen
     })
     assert legacy.status_code == 201
     assert legacy.json()["source_location_status"] == "missing"
+
+
+def test_workspace_scoped_evidence_cannot_be_linked_to_global_claim():
+    username, email = unique_identity("workspace_evidence_boundary")
+    registered = client.post(
+        "/api/auth/register",
+        json={"username": username, "email": email, "password": "StrongPass123!"},
+    )
+    assert registered.status_code == 201
+    headers = {"Authorization": f"Bearer {registered.json()['token']}"}
+
+    workspace = client.post(
+        "/api/workspaces",
+        headers=headers,
+        json={"title": "Private project", "research_question": "Does project context matter?"},
+    )
+    assert workspace.status_code == 201
+    workspace_id = workspace.json()["id"]
+
+    global_claim = client.post(
+        "/api/claims",
+        headers=headers,
+        json={"claim_text": "A claim outside every workspace.", "status": "draft"},
+    )
+    assert global_claim.status_code == 201
+
+    scoped_evidence = client.post(
+        "/api/evidence",
+        headers=headers,
+        json={
+            "source_title": "Private project source",
+            "authors": [],
+            "excerpt": "Evidence belonging only to the private project.",
+            "evidence_type": "full_text",
+            "relation": "supporting",
+            "workspace_id": workspace_id,
+        },
+    )
+    assert scoped_evidence.status_code == 201
+
+    # Simulate a legacy/corrupt association created before the write guard.
+    with main_module.get_connection() as conn:
+        conn.execute(
+            "INSERT INTO claim_evidence (claim_id, evidence_id) VALUES (?, ?)",
+            (global_claim.json()["id"], scoped_evidence.json()["id"]),
+        )
+
+    visible_claim = client.get(
+        f"/api/claims/{global_claim.json()['id']}",
+        headers=headers,
+    )
+    assert visible_claim.status_code == 200
+    assert visible_claim.json()["evidence"] == []
+
+    linked = client.post(
+        f"/api/claims/{global_claim.json()['id']}/evidence",
+        headers=headers,
+        json={"evidence_id": scoped_evidence.json()["id"]},
+    )
+    assert linked.status_code == 409

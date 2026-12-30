@@ -1,0 +1,197 @@
+"""Network-level acceptance tests for the reference external-agent client.
+
+The end-to-end test starts the actual FastAPI app on a loopback TCP port and
+uses urllib over HTTP; it is not an in-process TestClient transport test.
+"""
+import socket
+import threading
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import httpx
+import pytest
+import uvicorn
+
+from app.database import get_connection
+from app.external_agent_client import ExternalAgentClient, ExternalAgentClientError
+from app.external_agent_migrations import migrate_external_agent_schema
+from app.main import app
+
+
+def _wait_for_server(server, thread):
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if server.started and server.servers:
+            sockets = server.servers[0].sockets
+            if sockets:
+                return sockets[0].getsockname()[1]
+        if not thread.is_alive():
+            break
+        time.sleep(0.025)
+    raise RuntimeError("Uvicorn did not become ready on the loopback test socket")
+
+
+def test_reference_client_completes_real_http_task_cycle(monkeypatch):
+    monkeypatch.setenv("AGENT_NETWORK_SCHEMA_ENABLED", "1")
+    monkeypatch.setenv("AGENT_NETWORK_ALLOW_HOSTED", "0")
+    monkeypatch.setenv("RESEARCH_OS_RATE_LIMIT_ENABLED", "0")
+    migrate_external_agent_schema()
+
+    suffix = uuid.uuid4().hex[:12]
+    username = f"agent_http_{suffix}"
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1", 0))
+        port = reservation.getsockname()[1]
+
+    config = uvicorn.Config(
+        app, host="127.0.0.1", port=port, log_level="critical",
+        access_log=False, lifespan="off",
+    )
+    server = uvicorn.Server(config)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        actual_port = _wait_for_server(server, thread)
+        base_url = f"http://127.0.0.1:{actual_port}"
+
+        with httpx.Client(base_url=base_url, timeout=5.0) as owner:
+            registered = owner.post(
+                "/api/auth/register",
+                json={
+                    "username": username,
+                    "email": f"{suffix}@example.com",
+                    "password": "StrongPass123!",
+                },
+            )
+            assert registered.status_code == 201, registered.text
+            owner_token = registered.json()["token"]
+            with get_connection() as conn:
+                owner_row = conn.execute(
+                    "SELECT id FROM users WHERE username = ?", (username,)
+                ).fetchone()
+            assert owner_row is not None
+            monkeypatch.setenv("AGENT_NETWORK_OWNER_USER_ID", str(owner_row["id"]))
+
+            created = owner.post(
+                "/api/agent-network/v1/agents",
+                headers={"Authorization": f"Bearer {owner_token}"},
+                json={
+                    "display_name": "Loopback Reference Agent",
+                    "provider_kind": "local_open_source",
+                    "provider_name": "deterministic-e2e",
+                    "model_name": "none",
+                    "agent_version": "0.1.0",
+                    "capabilities": ["research.literature_review"],
+                },
+            )
+            assert created.status_code == 201, created.text
+            identity_payload = created.json()
+            bearer = identity_payload["token"]
+            agent_id = identity_payload["agent"]["id"]
+
+            queued = owner.post(
+                f"/api/agent-network/v1/agents/{agent_id}/tasks",
+                headers={"Authorization": f"Bearer {owner_token}"},
+                json={
+                    "task_type": "general_research",
+                    "objective": "Return a deterministic connectivity diagnostic.",
+                    "context": {"fixture": "loopback-http", "expected": "reachable"},
+                    "idempotency_key": f"http-e2e-{suffix}",
+                },
+            )
+            assert queued.status_code == 201, queued.text
+            task_id = queued.json()["id"]
+            assert queued.json()["status"] == "queued"
+
+        agent = ExternalAgentClient(base_url, bearer, timeout=5)
+        assert bearer not in repr(agent)
+        identity = agent.get_identity()
+        assert identity["id"] == agent_id
+        assert "tasks:claim" in identity["scopes"]
+
+        task = agent.claim_task()
+        assert task is not None
+        assert task["id"] == task_id
+        assert task["status"] == "running"
+        assert task["context"]["fixture"] == "loopback-http"
+
+        agent.heartbeat(task_id, lease_seconds=45)
+        submitted = agent.submit_result(
+            task_id,
+            {
+                "outcome": "reachable",
+                "method": "deterministic-reference-client",
+                "provider_calls": 0,
+            },
+        )
+        assert submitted == {"ok": True, "status": "succeeded"}
+
+        with httpx.Client(base_url=base_url, timeout=5.0) as owner:
+            headers = {"Authorization": f"Bearer {owner_token}"}
+            final_task = owner.get(f"/api/agent-network/v1/tasks/{task_id}", headers=headers)
+            assert final_task.status_code == 200
+            assert final_task.json()["status"] == "succeeded"
+            assert final_task.json()["result"]["provider_calls"] == 0
+
+            events = owner.get(
+                f"/api/agent-network/v1/tasks/{task_id}/events", headers=headers
+            )
+            assert events.status_code == 200
+            event_types = [event["event_type"] for event in events.json()["events"]]
+            assert event_types == ["created", "claimed", "heartbeat", "succeeded"]
+
+        invalid_agent = ExternalAgentClient(base_url, "ros_ext_" + "a" * 43, timeout=5)
+        with pytest.raises(ExternalAgentClientError) as error:
+            invalid_agent.get_identity()
+        assert error.value.status_code == 401
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)
+        assert not thread.is_alive(), "Uvicorn loopback test server did not stop cleanly"
+
+
+def test_client_rejects_non_loopback_http_and_malformed_tokens():
+    with pytest.raises(ValueError):
+        ExternalAgentClient("http://example.com", "ros_ext_" + "a" * 43)
+    with pytest.raises(ValueError):
+        ExternalAgentClient("https://example.com", "ros_ext_bad\\r\\nAuthorization: forged")
+
+
+def test_client_never_follows_redirects_with_bearer_credentials():
+    captured_redirect_target = []
+
+    class RedirectHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/capture":
+                captured_redirect_target.append(self.headers.get("Authorization"))
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"captured": true}')
+                return
+            self.send_response(302)
+            self.send_header("Location", "/capture")
+            self.end_headers()
+
+        def log_message(self, format, *args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), RedirectHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        client = ExternalAgentClient(
+            f"http://127.0.0.1:{server.server_port}",
+            "ros_ext_" + "a" * 43,
+            timeout=5,
+        )
+        with pytest.raises(ExternalAgentClientError) as error:
+            client.get_identity()
+        assert error.value.status_code == 302
+        assert captured_redirect_target == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+        assert not thread.is_alive()

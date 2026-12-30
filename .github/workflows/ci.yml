@@ -95,3 +95,6 @@ jobs:
 
       - name: Run attachment and agent runtime integration tests against PostgreSQL
         run: pytest backend/tests/test_attachments.py backend/tests/test_agent_platform.py backend/tests/test_agent_worker.py backend/tests/test_external_agents.py -q
+
+      - name: Run external agent reference client over PostgreSQL HTTP
+        run: pytest backend/tests/test_external_agent_client_e2e.py -q

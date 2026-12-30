@@ -30,6 +30,8 @@ def _token_ttl_days() -> int:
     except ValueError:
         return TOKEN_TTL_DAYS
     return max(1, min(TOKEN_TTL_DAYS, configured))
+
+
 GRANTED_SCOPES = frozenset({"identity:read"})
 ALLOWED_CAPABILITIES = frozenset({
     "research.literature_review",
@@ -54,7 +56,10 @@ class ExternalAgentCreate(BaseModel):
 
 
 def _enabled() -> bool:
-    return os.getenv("AGENT_NETWORK_SCHEMA_ENABLED", "0").strip().lower() in {"1", "true", "yes"}
+    return (
+        os.getenv("AGENT_NETWORK_SCHEMA_ENABLED", "0").strip().lower()
+        in {"1", "true", "yes"}
+    )
 
 
 def _owner_id() -> int | None:
@@ -109,11 +114,19 @@ def _event(conn, agent_id: str, owner_id: int, actor_id: int,
     )
 
 
-def create_agent(owner_id: int, actor_id: int, payload: ExternalAgentCreate) -> tuple[dict, str]:
+def create_agent(
+    owner_id: int, actor_id: int, payload: ExternalAgentCreate
+) -> tuple[dict, str]:
     _require_enabled()
-    if not payload.display_name.strip() or not payload.provider_name.strip() or not payload.agent_version.strip():
-        raise HTTPException(status_code=422, detail="Display name, provider name, and agent version must not be blank")
-    if payload.provider_kind == "hosted" and os.getenv("AGENT_NETWORK_ALLOW_HOSTED", "0").lower() not in {"1", "true", "yes"}:
+    if not all((payload.display_name.strip(), payload.provider_name.strip(), payload.agent_version.strip())):
+        raise HTTPException(
+            status_code=422,
+            detail="Display name, provider name, and agent version must not be blank",
+        )
+    hosted_enabled = os.getenv("AGENT_NETWORK_ALLOW_HOSTED", "0").lower() in {
+        "1", "true", "yes"
+    }
+    if payload.provider_kind == "hosted" and not hosted_enabled:
         raise HTTPException(status_code=403, detail="Hosted agents are not enabled")
     unknown = sorted(set(payload.capabilities) - ALLOWED_CAPABILITIES)
     if unknown:
@@ -195,7 +208,9 @@ def list_agent_events(owner_id: int, agent_id: str) -> list[dict]:
     ]
 
 
-def change_agent_status(owner_id: int, actor_id: int, agent_id: str, action: str) -> dict:
+def change_agent_status(
+    owner_id: int, actor_id: int, agent_id: str, action: str
+) -> dict:
     _require_enabled()
     allowed = {"suspend": "suspended", "activate": "active", "revoke": "revoked"}
     if action not in allowed:
@@ -234,7 +249,9 @@ def change_agent_status(owner_id: int, actor_id: int, agent_id: str, action: str
     return _public_agent(updated)
 
 
-def rotate_agent_token(owner_id: int, actor_id: int, agent_id: str) -> tuple[dict, str]:
+def rotate_agent_token(
+    owner_id: int, actor_id: int, agent_id: str
+) -> tuple[dict, str]:
     _require_enabled()
     token = TOKEN_PREFIX + secrets.token_urlsafe(TOKEN_BYTES)
     now = _utc_now()

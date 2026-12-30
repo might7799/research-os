@@ -1,3 +1,5 @@
+import hashlib
+
 from app.inference_integrity import assess_inference_integrity
 
 
@@ -30,7 +32,7 @@ def base_inputs():
             "source_text_truncated": False,
             "source_attachment_sha256": "a" * 64,
             "extracted_text_sha256": "b" * 64,
-            "excerpt_sha256": "c" * 64,
+            "excerpt_sha256": hashlib.sha256(b"A unique source passage.").hexdigest(),
         }
     }
     review = {

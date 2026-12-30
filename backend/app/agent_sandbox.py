@@ -224,9 +224,11 @@ class DockerSandbox:
                         continue
                     target = stdout if key.data == "stdout" else stderr
                     target.extend(chunk)
-                    if len(target) > self.max_output_bytes:
+                    # The limit applies to the combined streams. Checking each
+                    # independently would permit up to twice the configured cap.
+                    if len(stdout) + len(stderr) > self.max_output_bytes:
                         self._terminate_or_raise(name, process)
-                        raise SandboxOutputLimit("Sandbox worker exceeded its output limit")
+                        raise SandboxOutputLimit("Sandbox worker exceeded its combined output limit")
             return_code = process.wait(timeout=2)
             self._terminate_or_raise(name, process)
         except (SandboxCancelled, SandboxTimeout, SandboxOutputLimit):

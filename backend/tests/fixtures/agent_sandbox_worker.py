@@ -19,6 +19,13 @@ if mode == "sleep":
 elif mode == "flood":
     sys.stdout.write("X" * int(task.get("bytes", 100000)))
     sys.stdout.flush()
+elif mode == "flood-split":
+    # Exercise the aggregate stdout+stderr budget, not only per-stream caps.
+    size = int(task.get("bytes", 100000))
+    sys.stdout.write("O" * (size // 2))
+    sys.stdout.flush()
+    sys.stderr.write("E" * (size - size // 2))
+    sys.stderr.flush()
 else:
     try:
         with open(task["host_marker"], encoding="utf-8"):

@@ -21,7 +21,7 @@ production host provides the same Docker daemon and kernel controls.
 | Network access / SSRF from handler | Container uses --network none; no host networking or socket mounts | Docker runtime workflow |
 | Capability escalation | Non-root UID/GID, all capabilities dropped, no-new-privileges, Docker default seccomp profile | Docker runtime workflow |
 | CPU / memory / process exhaustion | cgroup CPU, memory and PID limits; ulimits for core, file size and open descriptors | Docker runtime workflow |
-| Output / input exhaustion | Bounded JSON input, stdout and stderr | Docker runtime workflow |
+| Output / input exhaustion | Bounded JSON input and a single aggregate byte budget across stdout plus stderr; a worker cannot double the configured cap by splitting output between streams | Docker runtime workflow |
 | Hung worker / child processes | Hard deadline and cancellation are enforced while multiplexing stdin writes and stdout/stderr reads; kill and remove container; verify removal (not merely stopped state); uncertain termination raises an owner-reconciliation error and is not submitted as a normal task failure | Docker runtime workflow; runner transport-failure tests |
 
 ## Important implementation boundary

@@ -99,6 +99,17 @@ def main() -> int:
     else:
         raise AssertionError("sandbox did not enforce its output limit")
 
+    split_bounded = DockerSandbox(
+        image=image, worker_commands={"fixture": WORKER},
+        timeout_seconds=10, max_output_bytes=1024,
+    )
+    try:
+        split_bounded.run("fixture", {"mode": "flood-split", "bytes": 1500})
+    except SandboxOutputLimit:
+        pass
+    else:
+        raise AssertionError("sandbox did not enforce the combined stdout/stderr output limit")
+
     cancelled = threading.Event()
     errors: list[BaseException] = []
 
@@ -116,7 +127,7 @@ def main() -> int:
     assert not thread.is_alive()
     assert errors and isinstance(errors[0], SandboxCancelled)
 
-    print("DockerSandbox integration passed: namespaces, filesystem, network, cgroups, capabilities, timeout, output cap, cancellation.")
+    print("DockerSandbox integration passed: namespaces, filesystem, network, cgroups, capabilities, timeout, combined output cap, cancellation.")
     return 0
 
 

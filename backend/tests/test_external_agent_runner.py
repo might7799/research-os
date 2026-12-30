@@ -101,6 +101,19 @@ def test_run_loop_stops_after_configured_number_of_tasks():
     assert client.claim_task.call_count == 2
 
 
+
+def test_run_loop_counts_claimed_task_even_when_post_claim_transport_fails():
+    client = Mock()
+    client.claim_task.side_effect = [_task(), _task()]
+    client.heartbeat.side_effect = ExternalAgentClientError("heartbeat unavailable")
+
+    claimed = run_loop(client, max_tasks=1, max_runtime_seconds=1)
+
+    assert claimed == 1
+    assert client.claim_task.call_count == 1
+    client.submit_result.assert_not_called()
+
+
 def test_run_loop_validates_poll_interval_and_finite_limits():
     client = Mock()
     with pytest.raises(ValueError):

@@ -59,7 +59,7 @@ the same identity, and verifies bounded reclaim and the final audit sequence.
 ## Scope and limitations
 
 - This is a reference runner, not a hardened multi-tenant execution sandbox.
-- The task-count and wall-clock limits bound polling, not the execution time of an individual handler. Handlers execute in the runner process and must be trusted local code; an uncooperative handler can still run beyond the polling deadline.
+- The claimed-task limit prevents retries after a task has been acquired, even if a later heartbeat or result request fails. The wall-clock limit is checked between polling iterations; it does not forcibly interrupt an in-flight HTTP request or an individual handler. HTTP requests have a client timeout, but handlers execute in the runner process and must be trusted local code; an uncooperative handler can still run beyond the polling deadline.
 - The included handler is a receipt-only fixture, not a research agent.
 - The runner heartbeats immediately before handler execution and renews the
   lease on a background thread while a handler runs. Handlers receive an

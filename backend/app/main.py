@@ -3492,9 +3492,15 @@ def link_evidence(claim_id: int, payload: EvidenceLink, user: Dict[str, Any] = D
             "SELECT workspace_id FROM claims WHERE id = ? AND user_id = ?",
             (claim_id, user["id"]),
         ).fetchone()["workspace_id"]
-        if claim_workspace and evidence["workspace_id"] and claim_workspace != evidence["workspace_id"]:
+        evidence_workspace = evidence["workspace_id"]
+        if claim_workspace is None and evidence_workspace is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="Workspace-scoped evidence cannot be linked to a claim outside that workspace",
+            )
+        if claim_workspace and evidence_workspace and claim_workspace != evidence_workspace:
             raise HTTPException(status_code=409, detail="Claim and evidence belong to different workspaces")
-        if claim_workspace and evidence["workspace_id"] is None:
+        if claim_workspace and evidence_workspace is None:
             conn.execute(
                 "UPDATE evidence SET workspace_id = ? WHERE id = ? AND user_id = ?",
                 (claim_workspace, payload.evidence_id, user["id"]),

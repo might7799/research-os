@@ -5,6 +5,7 @@ uses urllib over HTTP; it is not an in-process TestClient transport test.
 """
 import os
 import socket
+from concurrent.futures import ThreadPoolExecutor
 import subprocess
 import sys
 import threading
@@ -151,19 +152,24 @@ def test_reference_client_completes_real_http_task_cycle(monkeypatch):
         runner_env["PYTHONPATH"] = os.pathsep.join(
             item for item in ("backend", runner_env.get("PYTHONPATH", "")) if item
         )
-        first_process = subprocess.run(
-            [sys.executable, "-m", "app.external_agent_runner", "--once"],
-            env=runner_env, capture_output=True, text=True, timeout=15, check=False,
-        )
-        assert first_process.returncode == 0, first_process.stderr
-        assert bearer not in first_process.stdout + first_process.stderr
-
         second_env = runner_env.copy()
         second_env["RESEARCH_OS_AGENT_TOKEN"] = second_bearer
-        second_process = subprocess.run(
-            [sys.executable, "-m", "app.external_agent_runner", "--once"],
-            env=second_env, capture_output=True, text=True, timeout=15, check=False,
-        )
+        command = [sys.executable, "-m", "app.external_agent_runner", "--once"]
+        # Start both independent identities concurrently to exercise isolation
+        # under overlapping HTTP requests, not just sequential happy paths.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first_future = pool.submit(
+                subprocess.run, command, env=runner_env, capture_output=True,
+                text=True, timeout=15, check=False,
+            )
+            second_future = pool.submit(
+                subprocess.run, command, env=second_env, capture_output=True,
+                text=True, timeout=15, check=False,
+            )
+            first_process = first_future.result(timeout=20)
+            second_process = second_future.result(timeout=20)
+        assert first_process.returncode == 0, first_process.stderr
+        assert bearer not in first_process.stdout + first_process.stderr
         assert second_process.returncode == 0, second_process.stderr
         assert second_bearer not in second_process.stdout + second_process.stderr
 

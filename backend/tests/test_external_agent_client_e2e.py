@@ -276,6 +276,42 @@ def test_client_rejects_non_loopback_http_and_malformed_tokens():
         ExternalAgentClient("https://example.com", "ros_ext_bad\\r\\nAuthorization: forged")
 
 
+def test_client_caps_outgoing_body_and_redacts_base_path(monkeypatch):
+    token = "ros_ext_" + "a" * 43
+    client = ExternalAgentClient(
+        "https://research.example/private/credential-like-path",
+        token,
+    )
+    assert token not in repr(client)
+    assert "credential-like-path" not in repr(client)
+    assert "private" not in repr(client)
+
+    def unexpected_network(*args, **kwargs):
+        pytest.fail("oversized payload must be rejected before network access")
+
+    monkeypatch.setattr(client._opener, "open", unexpected_network)
+    with pytest.raises(ExternalAgentClientError) as error:
+        client._request("POST", "/tasks/claim", {"large": "x" * 70_000})
+    assert error.value.status_code is None
+
+
+def test_client_disables_ambient_proxy_configuration(monkeypatch):
+    import urllib.request
+
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+    client = ExternalAgentClient(
+        "https://research.example",
+        "ros_ext_" + "a" * 43,
+    )
+    # build_opener omits the default ProxyHandler when given an explicit empty
+    # ProxyHandler instance, so no environment-derived proxy handler remains.
+    assert not any(
+        isinstance(handler, urllib.request.ProxyHandler)
+        for handler in client._opener.handlers
+    )
+
+
 def test_client_never_follows_redirects_with_bearer_credentials():
     captured_redirect_target = []
 

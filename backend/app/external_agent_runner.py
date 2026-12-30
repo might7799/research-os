@@ -24,6 +24,26 @@ LOGGER = logging.getLogger("research_os.external_agent_runner")
 Handler = Callable[[dict[str, Any]], dict[str, Any]]
 
 
+class AgentTaskContext(dict):
+    """Task payload with a cooperative cancellation signal for trusted handlers."""
+
+    def __init__(self, task: dict[str, Any], cancellation_event: threading.Event):
+        super().__init__(task)
+        self._cancellation_event = cancellation_event
+
+    @property
+    def cancellation_requested(self) -> bool:
+        return self._cancellation_event.is_set()
+
+    def wait_for_cancellation(self, timeout: float | None = None) -> bool:
+        """Wait until lease renewal fails; useful for interruptible handler loops."""
+        return self._cancellation_event.wait(timeout)
+
+    def raise_if_cancelled(self) -> None:
+        if self.cancellation_requested:
+            raise ExternalAgentClientError("Task processing cancelled after lease renewal failure")
+
+
 def deterministic_intake_handler(task: dict[str, Any]) -> dict[str, Any]:
     """Return a receipt, not a scientific answer or execution of user content."""
     canonical = json.dumps(
@@ -91,7 +111,7 @@ def _run_handler_with_heartbeat(
     handler_error: Exception | None = None
     result: dict[str, Any] | None = None
     try:
-        result = handler(task)
+        result = handler(AgentTaskContext(task, heartbeat_failed))
     except Exception as exc:
         handler_error = exc
     finally:

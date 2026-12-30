@@ -310,6 +310,29 @@ def submit_external_task_result(agent: dict, task_id: str,
     return True
 
 
+def cancel_external_task(owner_id: int, task_id: str) -> dict | None:
+    with get_connection() as conn:
+        row = conn.execute(
+            """UPDATE external_agent_tasks
+               SET status = 'cancelled', lease_expires_at = NULL,
+                   updated_at = CURRENT_TIMESTAMP, completed_at = CURRENT_TIMESTAMP
+               WHERE id = ? AND owner_user_id = ?
+                 AND status IN ('queued', 'running')
+               RETURNING *""",
+            (task_id, owner_id),
+        ).fetchone()
+        if not row:
+            exists = conn.execute(
+                "SELECT id FROM external_agent_tasks WHERE id = ? AND owner_user_id = ?",
+                (task_id, owner_id),
+            ).fetchone()
+            if not exists:
+                return None
+            raise HTTPException(status_code=409, detail="Only queued or running tasks can be cancelled")
+        _event(conn, task_id, owner_id, row["external_agent_id"], "cancelled", {})
+    return _task_dict(row)
+
+
 def get_external_task(owner_id: int, task_id: str) -> dict | None:
     with get_connection() as conn:
         row = conn.execute(
@@ -352,6 +375,14 @@ def create_external_agent_tasks_router(get_current_user) -> APIRouter:
                     current_user=Depends(get_current_user)):
         owner_id = _require_owner(current_user)
         return create_external_task(owner_id, agent_id, payload)
+
+    @router.post("/tasks/{task_id}/cancel")
+    def cancel_task(task_id: str, current_user=Depends(get_current_user)):
+        owner_id = _require_owner(current_user)
+        task = cancel_external_task(owner_id, task_id)
+        if not task:
+            raise HTTPException(status_code=404, detail="Task not found")
+        return task
 
     @router.get("/tasks/{task_id}")
     def get_task(task_id: str, current_user=Depends(get_current_user)):

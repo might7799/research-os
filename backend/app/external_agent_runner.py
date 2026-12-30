@@ -85,10 +85,10 @@ def run_once(
     except ExternalAgentClientError:
         # Transport/auth failures are intentionally not converted into task
         # failures: the server may have accepted a prior request already.
-        LOGGER.exception("External-agent API operation failed; task state requires reconciliation")
+        LOGGER.error("External-agent API operation failed; task state requires reconciliation (error_type=%s)", type(__import__("sys").exc_info()[1]).__name__)
         raise
     except Exception:
-        LOGGER.exception("Local task handler failed; submitting a sanitized failure")
+        LOGGER.error("Local task handler failed; submitting a sanitized failure (error_type=%s)", type(__import__("sys").exc_info()[1]).__name__)
         client.submit_result(
             task_id, {"provider_calls": 0}, status="failed",
             error_code="local_handler_error",
@@ -161,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
             LOGGER.info("Single poll finished with status=%s", outcome)
             return 0
         except ExternalAgentClientError:
-            LOGGER.exception("Single poll failed")
+            LOGGER.error("Single poll failed (error_type=%s)", type(__import__("sys").exc_info()[1]).__name__)
             return 2
 
     try:

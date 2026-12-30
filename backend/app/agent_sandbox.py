@@ -218,10 +218,12 @@ class DockerSandbox:
                         self._terminate_or_raise(name, process)
                         raise SandboxOutputLimit("Sandbox worker exceeded its output limit")
             return_code = process.wait(timeout=2)
+            self._terminate_or_raise(name, process)
         except (SandboxCancelled, SandboxTimeout, SandboxOutputLimit):
             raise
         except (OSError, subprocess.SubprocessError, AssertionError):
-            self._terminate_or_raise(name, process)
+            if process is not None:
+                self._terminate_or_raise(name, process)
             raise SandboxUnavailable("Sandbox process could not be started or supervised") from None
         finally:
             selector.close()

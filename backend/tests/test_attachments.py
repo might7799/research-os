@@ -367,6 +367,55 @@ def test_evidence_excerpt_verification_rejects_unrelated_or_other_users_files():
     ).status_code == 404
 
 
+def test_pdf_synthetic_page_label_cannot_be_verified_as_a_source_quote(monkeypatch):
+    class FakePage:
+        def __init__(self, text):
+            self._text = text
+
+        def extract_text(self):
+            return self._text
+
+    class FakeReader:
+        is_encrypted = False
+
+        def __init__(self, stream, strict=True):
+            self.pages = [
+                FakePage("First page contains ordinary source text."),
+                FakePage("Second page contains a different passage."),
+            ]
+
+    monkeypatch.setattr(attachments_module, "PdfReader", FakeReader)
+    headers = _headers()
+    evidence = client.post(
+        "/api/evidence",
+        headers=headers,
+        json={
+            "source_title": "PDF page-label regression fixture",
+            "url": "https://example.org/pdf-page-label-fixture",
+            "excerpt": "[صفحة 2]",
+            "evidence_type": "full_text",
+            "relation": "uncertain",
+        },
+    )
+    assert evidence.status_code == 201
+    evidence_id = evidence.json()["id"]
+    uploaded = client.post(
+        f"/api/attachments?scope_type=evidence&scope_id={evidence_id}",
+        headers={**headers, "x-file-name": "page-label-fixture.pdf"},
+        content=b"%PDF-1.4 fake fixture",
+    )
+    assert uploaded.status_code == 201
+
+    result = client.post(
+        f"/api/attachments/{uploaded.json()['id']}/verify-excerpt",
+        headers=headers,
+    )
+    assert result.status_code == 200
+    assert result.json()["verification"]["status"] == "not_found"
+    assert result.json()["verification"]["occurrence_count"] == 0
+    assert result.json()["page"] is None
+
+
 def test_pdf_page_mapping_uses_extracted_text_spans_not_page_marker_text(monkeypatch):
     class FakePage:
         def __init__(self, text):
@@ -390,12 +439,13 @@ def test_pdf_page_mapping_uses_extracted_text_spans_not_page_marker_text(monkeyp
     alpha_offset = extracted["text"].index("Alpha passage")
     beta_offset = extracted["text"].index("Beta passage")
     spoof_offset = extracted["text"].index("[صفحة 99]")
-    marker_offset = extracted["text"].index("[صفحة 2]")
 
+    assert "[صفحة 1]" not in extracted["text"]
+    assert "[صفحة 2]" not in extracted["text"]
     assert attachments_module._page_for_offset(extracted["page_spans"], alpha_offset) == 1
     assert attachments_module._page_for_offset(extracted["page_spans"], beta_offset) == 2
+    # A page-like string that actually occurs in the PDF remains source text.
     assert attachments_module._page_for_offset(extracted["page_spans"], spoof_offset) == 1
-    assert attachments_module._page_for_offset(extracted["page_spans"], marker_offset) is None
 
 
 def test_pdf_page_spans_are_clipped_when_extracted_text_is_truncated(monkeypatch):

@@ -15,13 +15,17 @@ Each container has:
 - Docker's default seccomp profile.
 - Cgroup-enforced aggregate memory, CPU quota, and PID limits.
 - Per-process CPU, file-size, and open-file limits.
-- A wall-clock timeout that kills and removes the container.
+- A wall-clock timeout enforced both by the host client and an in-container
+  supervisor; the container is auto-removed on exit.
 - A sanitized environment, bounded input files, bounded stdout/stderr, and
   direct argv execution (no implicit shell).
 
 The host runner does not mount its Docker socket, home directory, application
 source, secrets, or database into the sandbox. The only host path mounted into
-the container is the per-task input directory, read-only.
+the container is the per-task input directory, read-only. An in-container
+supervisor independently enforces the wall-clock deadline; Docker auto-removes
+the container after exit, so a crashed host client does not leave a running task
+behind.
 
 ## Requirements and fail-closed behavior
 

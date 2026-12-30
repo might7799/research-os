@@ -2,6 +2,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -150,6 +151,62 @@ def test_sandbox_rejects_path_traversal_and_invalid_commands():
         run_sandboxed(["python"])
     with pytest.raises(SandboxInputError):
         run_sandboxed(["/usr/local/bin/python"], env={"OPENAI_API_KEY": "not-allowed"})
+
+
+def test_container_enforces_its_deadline_if_host_client_dies(tmp_path):
+    docker = shutil.which("docker")
+    assert docker
+    repository_root = Path(__file__).resolve().parents[2]
+    baseline = subprocess.run(
+        [docker, "ps", "-q", "--filter", "label=research-os.sandbox.managed=true"],
+        capture_output=True, text=True, timeout=10, check=True,
+    ).stdout.split()
+    child_code = (
+        "from app.external_agent_sandbox import SandboxLimits, run_sandboxed; "
+        "run_sandboxed(['/usr/local/bin/python','-c','import time; time.sleep(30)'], "
+        "limits=SandboxLimits(wall_seconds=2))"
+    )
+    child_env = os.environ.copy()
+    child_env["TMPDIR"] = str(tmp_path)
+    host_client = subprocess.Popen(
+        [sys.executable, "-c", child_code],
+        cwd=repository_root / "backend",
+        env=child_env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+
+    deadline = time.monotonic() + 10
+    current = baseline
+    while time.monotonic() < deadline:
+        current = subprocess.run(
+            [docker, "ps", "-q", "--filter", "label=research-os.sandbox.managed=true"],
+            capture_output=True, text=True, timeout=10, check=True,
+        ).stdout.split()
+        if len(current) > len(baseline):
+            break
+        if host_client.poll() is not None:
+            break
+        time.sleep(0.05)
+
+    assert len(current) > len(baseline), "sandbox container did not start"
+    host_client.kill()
+    host_client.wait(timeout=5)
+
+    deadline = time.monotonic() + 12
+    while time.monotonic() < deadline:
+        current = subprocess.run(
+            [docker, "ps", "-q", "--filter", "label=research-os.sandbox.managed=true"],
+            capture_output=True, text=True, timeout=10, check=True,
+        ).stdout.split()
+        if len(current) <= len(baseline):
+            break
+        time.sleep(0.2)
+    assert len(current) <= len(baseline), "container survived after its in-container wall deadline"
+
+    for orphan in tmp_path.glob("research-os-sandbox-*"):
+        shutil.rmtree(orphan, ignore_errors=True)
 
 
 def test_sandbox_fails_closed_when_docker_is_missing(monkeypatch):

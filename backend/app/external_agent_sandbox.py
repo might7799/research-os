@@ -191,8 +191,18 @@ def run_sandboxed(
         inputs.mkdir()
         _prepare_inputs(inputs, input_files or {}, limits.input_bytes)
 
-        create_command = [
-            docker, "create",
+        cid_file = Path(temporary) / "container.id"
+        container_argv = [
+            "/usr/local/bin/python",
+            "/opt/research-os-sandbox/supervisor.py",
+            str(float(limits.wall_seconds)),
+            "--",
+            *argv,
+        ]
+        run_command = [
+            docker, "run", "--rm",
+            "--cidfile", str(cid_file),
+            "--label", "research-os.sandbox.managed=true",
             "--network", "none",
             "--read-only",
             "--memory", str(limits.memory_bytes),
@@ -212,18 +222,8 @@ def run_sandboxed(
             "--workdir", "/work",
         ]
         for key, value in child_env.items():
-            create_command.extend(["--env", f"{key}={value}"])
-        create_command.extend([resolved_image, *argv])
-
-        try:
-            created = subprocess.run(
-                create_command, capture_output=True, text=True, timeout=15, check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            raise SandboxUnavailableError("Docker could not create the isolated container") from None
-        container_id = created.stdout.strip()
-        if created.returncode != 0 or not re.fullmatch(r"[0-9a-f]{12,64}", container_id):
-            raise SandboxUnavailableError("Docker refused to create the isolated container")
+            run_command.extend(["--env", f"{key}={value}"])
+        run_command.extend([resolved_image, *container_argv])
 
         stdout_data = bytearray()
         stderr_data = bytearray()
@@ -231,9 +231,18 @@ def run_sandboxed(
         timed_out = False
         process = None
         selector = selectors.DefaultSelector()
+
+        def kill_container() -> None:
+            try:
+                container_id = cid_file.read_text(encoding="ascii").strip()
+            except OSError:
+                return
+            if re.fullmatch(r"[0-9a-f]{12,64}", container_id):
+                _docker_kill(docker, container_id)
+
         try:
             process = subprocess.Popen(
-                [docker, "start", "-a", container_id],
+                run_command,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 stdin=subprocess.DEVNULL,
@@ -242,7 +251,9 @@ def run_sandboxed(
             )
             selector.register(process.stdout, selectors.EVENT_READ, stdout_data)
             selector.register(process.stderr, selectors.EVENT_READ, stderr_data)
-            deadline = time.monotonic() + float(limits.wall_seconds)
+            # The in-container supervisor owns the primary deadline. This
+            # outer watchdog is a second line of defense.
+            deadline = time.monotonic() + float(limits.wall_seconds) + 3.0
             container_killed = False
 
             while selector.get_map() or process.poll() is None:
@@ -250,7 +261,7 @@ def run_sandboxed(
                 if remaining <= 0 and process.poll() is None and not container_killed:
                     timed_out = True
                     container_killed = True
-                    _docker_kill(docker, container_id)
+                    kill_container()
                 events = selector.select(timeout=max(0.0, min(0.05, remaining)) if remaining > 0 else 0.05)
                 for key, _ in events:
                     chunk = os.read(key.fileobj.fileno(), 8192)
@@ -265,36 +276,20 @@ def run_sandboxed(
                     if len(chunk) > available and not container_killed:
                         output_truncated = True
                         container_killed = True
-                        _docker_kill(docker, container_id)
+                        kill_container()
 
                 if process.poll() is not None and not selector.get_map():
                     break
 
             process.wait(timeout=5)
-            inspected = subprocess.run(
-                [docker, "inspect", "--format", "{{.State.Running}}|{{.State.ExitCode}}", container_id],
-                capture_output=True, text=True, timeout=5, check=False,
-            )
-            if inspected.returncode != 0:
-                raise SandboxUnavailableError("Docker could not verify the sandbox exit status")
-            state = inspected.stdout.strip().split("|", 1)
-            if len(state) != 2:
-                raise SandboxUnavailableError("Docker returned an invalid sandbox state")
-            if state[0].lower() == "true":
-                _docker_kill(docker, container_id)
-                inspected = subprocess.run(
-                    [docker, "inspect", "--format", "{{.State.Running}}|{{.State.ExitCode}}", container_id],
-                    capture_output=True, text=True, timeout=5, check=False,
-                )
-                state = inspected.stdout.strip().split("|", 1)
-                if inspected.returncode != 0 or len(state) != 2 or state[0].lower() == "true":
-                    raise SandboxUnavailableError("Sandbox container remained running after termination")
-            try:
-                returncode = int(state[1])
-            except ValueError:
-                raise SandboxUnavailableError("Docker returned an invalid sandbox exit status") from None
+            returncode = int(process.returncode)
+            stderr_text = _read_text(stderr_data)
+            timeout_marker = "__RESEARCH_OS_SANDBOX_TIMEOUT__"
+            if timeout_marker in stderr_text:
+                timed_out = True
+                stderr_text = stderr_text.replace(timeout_marker, "", 1).strip()
         except subprocess.TimeoutExpired:
-            _docker_kill(docker, container_id)
+            kill_container()
             if process is not None and process.poll() is None:
                 try:
                     os.killpg(process.pid, signal.SIGKILL)
@@ -304,15 +299,18 @@ def run_sandboxed(
             raise SandboxUnavailableError("Docker sandbox process did not stop after termination") from None
         finally:
             selector.close()
-            subprocess.run(
-                [docker, "rm", "-f", container_id],
-                capture_output=True, text=True, timeout=10, check=False,
-            )
+            if process is not None and process.poll() is None:
+                kill_container()
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.wait(timeout=5)
 
         return SandboxResult(
             returncode=returncode,
             stdout=_read_text(stdout_data),
-            stderr=_read_text(stderr_data),
+            stderr=stderr_text,
             timed_out=timed_out,
             output_truncated=output_truncated,
             duration_seconds=max(0.0, time.monotonic() - started),

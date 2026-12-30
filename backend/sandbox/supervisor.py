@@ -8,9 +8,6 @@ import subprocess
 import sys
 
 
-TIMEOUT_MARKER = "__RESEARCH_OS_SANDBOX_TIMEOUT__"
-
-
 def _kill_process_group(pid: int, sig: int) -> None:
     try:
         os.killpg(pid, sig)
@@ -43,20 +40,24 @@ def main(argv: list[str]) -> int:
         return 127
 
     try:
-        return int(child.wait(timeout=wall_seconds))
+        code = int(child.wait(timeout=wall_seconds))
+        if code < 0:
+            code = 128 + (-code)
+        # Reserve 124 for supervisor timeout; remap a command's own 124.
+        return 125 if code == 124 else code
     except subprocess.TimeoutExpired:
         _kill_process_group(child.pid, signal.SIGTERM)
         try:
             child.wait(timeout=1.0)
         except subprocess.TimeoutExpired:
             _kill_process_group(child.pid, signal.SIGKILL)
-            child.wait()
-        print(TIMEOUT_MARKER, file=sys.stderr, flush=True)
+            # Do not wait indefinitely on a process stuck in uninterruptible
+            # kernel sleep. Exiting PID 2 lets init terminate the namespace.
+            os._exit(124)
         return 124
     finally:
         if child.poll() is None:
             _kill_process_group(child.pid, signal.SIGKILL)
-            child.wait()
 
 
 if __name__ == "__main__":

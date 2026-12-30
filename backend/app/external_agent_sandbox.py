@@ -284,10 +284,8 @@ def run_sandboxed(
             process.wait(timeout=5)
             returncode = int(process.returncode)
             stderr_text = _read_text(stderr_data)
-            timeout_marker = "__RESEARCH_OS_SANDBOX_TIMEOUT__"
-            if timeout_marker in stderr_text:
-                timed_out = True
-                stderr_text = stderr_text.replace(timeout_marker, "", 1).strip()
+            # Exit code 124 is reserved by the in-container supervisor for timeout.
+            timed_out = returncode == 124
         except subprocess.TimeoutExpired:
             kill_container()
             if process is not None and process.poll() is None:

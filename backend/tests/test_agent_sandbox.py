@@ -96,3 +96,19 @@ def test_sandbox_fails_closed_without_docker(monkeypatch):
     from app.agent_sandbox import SandboxUnavailable
     with pytest.raises(SandboxUnavailable, match="unavailable"):
         sandbox.run("research", {"objective": "test"})
+
+
+def test_sandbox_requires_container_removal_not_only_stopped_state(monkeypatch):
+    sandbox = _sandbox()
+
+    def stopped_but_present(*args, **kwargs):
+        if args[0] == "inspect":
+            return CompletedProcess(args=args, returncode=0, stdout="false\\n", stderr="")
+        if args[0] == "ps":
+            return CompletedProcess(args=args, returncode=0, stdout="research-os-agent-test\\n", stderr="")
+        return CompletedProcess(args=args, returncode=1, stdout="", stderr="not removed")
+
+    monkeypatch.setattr(sandbox, "_docker", stopped_but_present)
+    assert sandbox._stop_container("research-os-agent-test", None) is False
+    with pytest.raises(SandboxTerminationUnconfirmed):
+        sandbox._terminate_or_raise("research-os-agent-test", None)

@@ -126,8 +126,8 @@ class DockerSandbox:
             return False
         try:
             inspect = self._docker("inspect", name, "--format", "{{.State.Running}}", timeout=4)
-            if inspect.returncode == 0:
-                return inspect.stdout.strip() == "false"
+            if inspect.returncode == 0 and inspect.stdout.strip() != "false":
+                return False
             remaining = self._docker("ps", "-a", "--filter", f"name={name}", "--format", "{{.Names}}", timeout=4)
             return remaining.returncode == 0 and not remaining.stdout.strip()
         except SandboxUnavailable:

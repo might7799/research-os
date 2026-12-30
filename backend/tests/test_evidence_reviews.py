@@ -186,3 +186,58 @@ def test_relevance_review_rejects_nonexistent_attachment_and_short_rationale():
         json={"attachment_id": attachment["id"], "relation": "supports", "rationale": "Too short."},
     )
     assert short_rationale.status_code == 422
+
+def test_review_history_marks_claim_and_excerpt_changes_as_stale():
+    excerpt = "The intervention improved delayed retention scores."
+    headers, claim_id, evidence_id, attachment, _ = _fixture(
+        f"Introduction. {excerpt} Conclusion.", excerpt
+    )
+    created = _review(headers, claim_id, evidence_id, attachment["id"])
+    assert created.status_code == 201
+
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE claims SET claim_text = ? WHERE id = ?",
+            ("The intervention has no effect on delayed retention.", claim_id),
+        )
+        conn.execute(
+            "UPDATE evidence SET excerpt = ? WHERE id = ?",
+            ("The intervention did not improve delayed retention scores.", evidence_id),
+        )
+
+    history = client.get(
+        f"/api/claims/{claim_id}/evidence/{evidence_id}/relevance-reviews",
+        headers=headers,
+    )
+    assert history.status_code == 200
+    item = history.json()[0]
+    assert item["id"] == created.json()["id"]
+    assert item["snapshot_status"] == "stale"
+    assert "claim_changed" in item["snapshot_stale_reasons"]
+    assert "evidence_excerpt_changed" in item["snapshot_stale_reasons"]
+
+
+def test_review_history_marks_deleted_source_attachment_as_stale():
+    excerpt = "The intervention improved delayed retention scores."
+    headers, claim_id, evidence_id, attachment, _ = _fixture(
+        f"Introduction. {excerpt} Conclusion.", excerpt
+    )
+    created = _review(headers, claim_id, evidence_id, attachment["id"])
+    assert created.status_code == 201
+
+    deleted = client.delete(
+        f"/api/attachments/{attachment['id']}",
+        headers=headers,
+    )
+    assert deleted.status_code == 204
+
+    history = client.get(
+        f"/api/claims/{claim_id}/evidence/{evidence_id}/relevance-reviews",
+        headers=headers,
+    )
+    assert history.status_code == 200
+    item = history.json()[0]
+    assert item["id"] == created.json()["id"]
+    assert item["snapshot_status"] == "stale"
+    assert "source_attachment_unavailable" in item["snapshot_stale_reasons"]
+    assert "quotation_verification_unavailable" not in item["snapshot_stale_reasons"]

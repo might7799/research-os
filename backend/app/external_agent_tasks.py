@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.database import get_connection
 from app.external_agents import (
     _require_owner,
+    _utc_now,
     authenticate_external_agent,
 )
 
@@ -81,11 +82,11 @@ def _event(conn, task_id: str, owner_id: int, agent_id: str,
 
 def _lock_active_credential(conn, agent: dict) -> None:
     query = """SELECT status, token_digest FROM external_agents
-               WHERE id = ? AND owner_user_id = ?"""
+               WHERE id = ? AND owner_user_id = ? AND expires_at > ?"""
     if getattr(conn, "is_postgresql", False):
         query += " FOR UPDATE"
     row = conn.execute(
-        query, (agent["id"], agent["owner_user_id"])
+        query, (agent["id"], agent["owner_user_id"], _utc_now())
     ).fetchone()
     expected = agent.get("_credential_digest") or ""
     actual = (row["token_digest"] or "") if row else ""

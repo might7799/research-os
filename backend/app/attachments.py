@@ -132,13 +132,14 @@ def _extract_text(mime_type: str, data: bytes) -> dict:
                 text = (page.extract_text() or "").strip()
                 if text:
                     separator = "\n\n" if page_text else ""
-                    marker = f"[صفحة {page_number}]\n"
-                    start = cursor + len(separator) + len(marker)
+                    start = cursor + len(separator)
                     end = start + len(text)
-                    page_text.append(marker + text)
+                    page_text.append(separator + text)
                     page_spans.append({"page": page_number, "start": start, "end": end})
                     cursor = end
-            extracted = "\n\n".join(page_text)
+            # Page labels are metadata, not source content: never inject synthetic
+            # markers into the text that the quotation verifier scans.
+            extracted = "".join(page_text)
         except HTTPException:
             raise
         except Exception as exc:

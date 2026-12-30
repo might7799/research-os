@@ -1,12 +1,13 @@
-"""Network-level smoke test for the reference external-agent client.
+"""Network-level acceptance tests for the reference external-agent client.
 
-Starts the actual FastAPI application on an ephemeral loopback TCP port and
-uses urllib over HTTP; this is not an in-process TestClient transport test.
+The end-to-end test starts the actual FastAPI app on a loopback TCP port and
+uses urllib over HTTP; it is not an in-process TestClient transport test.
 """
 import socket
 import threading
 import time
 import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
 import pytest
@@ -104,7 +105,7 @@ def test_reference_client_completes_real_http_task_cycle(monkeypatch):
             assert queued.json()["status"] == "queued"
 
         agent = ExternalAgentClient(base_url, bearer, timeout=5)
-        assert "ros_ext_" not in repr(agent)
+        assert bearer not in repr(agent)
         identity = agent.get_identity()
         assert identity["id"] == agent_id
         assert "tasks:claim" in identity["scopes"]
@@ -140,7 +141,7 @@ def test_reference_client_completes_real_http_task_cycle(monkeypatch):
             event_types = [event["event_type"] for event in events.json()["events"]]
             assert event_types == ["created", "claimed", "heartbeat", "succeeded"]
 
-        invalid_agent = ExternalAgentClient(base_url, "ros_ext_invalid", timeout=5)
+        invalid_agent = ExternalAgentClient(base_url, "ros_ext_" + "a" * 43, timeout=5)
         with pytest.raises(ExternalAgentClientError) as error:
             invalid_agent.get_identity()
         assert error.value.status_code == 401
@@ -148,3 +149,49 @@ def test_reference_client_completes_real_http_task_cycle(monkeypatch):
         server.should_exit = True
         thread.join(timeout=5)
         assert not thread.is_alive(), "Uvicorn loopback test server did not stop cleanly"
+
+
+def test_client_rejects_non_loopback_http_and_malformed_tokens():
+    with pytest.raises(ValueError):
+        ExternalAgentClient("http://example.com", "ros_ext_" + "a" * 43)
+    with pytest.raises(ValueError):
+        ExternalAgentClient("https://example.com", "ros_ext_bad\\r\\nAuthorization: forged")
+
+
+def test_client_never_follows_redirects_with_bearer_credentials():
+    captured_redirect_target = []
+
+    class RedirectHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/capture":
+                captured_redirect_target.append(self.headers.get("Authorization"))
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"captured": true}')
+                return
+            self.send_response(302)
+            self.send_header("Location", "/capture")
+            self.end_headers()
+
+        def log_message(self, format, *args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), RedirectHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        client = ExternalAgentClient(
+            f"http://127.0.0.1:{server.server_port}",
+            "ros_ext_" + "a" * 43,
+            timeout=5,
+        )
+        with pytest.raises(ExternalAgentClientError) as error:
+            client.get_identity()
+        assert error.value.status_code == 302
+        assert captured_redirect_target == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+        assert not thread.is_alive()

@@ -81,3 +81,42 @@ the same identity, and verifies bounded reclaim and the final audit sequence.
   signal still cannot be forcibly interrupted; handlers must remain trusted.
 - No production worker, Railway service, provider key, AI call, webhook,
   repository write, or automatic approval/deployment is involved.
+
+
+## Docker-isolated handlers
+
+DockerSandbox provides an opt-in process boundary for handlers packaged in a
+prebuilt worker image. The image reference must be pinned by SHA-256 digest (or
+an immutable local image ID). Worker executable/arguments are an operator-owned
+allowlist; task payloads cannot choose a command. The image must already exist
+locally: the runner uses --pull=never.
+
+Each invocation uses a fresh container with:
+- no network (--network none);
+- read-only image root and a private, bounded, non-executable /tmp tmpfs;
+- non-root UID/GID 65534, all Linux capabilities dropped, and no-new-privileges;
+- cgroup memory, CPU, and PID limits;
+- core dump, file-size, and file-descriptor limits;
+- bounded JSON input/output and a hard wall-clock deadline;
+- container kill/removal on timeout, output overflow, or lease cancellation.
+
+No host directories, host environment variables, provider credentials, or
+Docker socket are mounted or passed to the worker. The worker image itself is
+part of the trust boundary: it must not contain secrets, and its digest and
+build provenance must be reviewed. Networkless execution means research
+handlers cannot directly browse the web; controlled egress through a separate
+broker/proxy is not implemented.
+
+Use SandboxedHandler in the local handler registry to adapt a fixed worker ID
+to the runner's handler interface. Ordinary Python callables still execute
+inside the runner process and are suitable only for trusted local code. The
+default registry remains empty; no real research handler is enabled by this
+change. If Docker is unavailable, the pinned image is absent, or the runtime
+cannot enforce its container settings, the sandbox raises an error and does
+not fall back to in-process execution.
+
+The CI runtime test builds a disposable test-only image and checks namespace,
+filesystem, network, capability, cgroup, timeout, output, and cancellation
+boundaries. It does not certify Railway or another production host. The
+production host must independently pass the same capability and acceptance
+checks before any untrusted handler is enabled.

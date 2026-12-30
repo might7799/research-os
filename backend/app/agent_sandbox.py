@@ -102,15 +102,12 @@ class DockerSandbox:
 
     def _stop_container(self, name: str, process: subprocess.Popen[bytes] | None) -> None:
         if self.docker_binary:
-            for action in (("kill", name), ("rm", "-f", name)):
-                try:
-                    self._docker(*action, timeout=4)
-                except SandboxUnavailable:
-                    pass
+            self._docker("kill", name, timeout=4)
+            self._docker("rm", "-f", name, timeout=4)
         if process is not None and process.poll() is None:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
+            except ProcessLookupError:
                 pass
             try:
                 process.wait(timeout=2)
@@ -136,7 +133,7 @@ class DockerSandbox:
             raise SandboxCancelled("Sandbox task was cancelled before launch")
         if not self.docker_binary:
             raise SandboxUnavailable("Docker CLI is unavailable; refusing in-process fallback")
-        engine = self._docker("info", "--format", "{{.Server.Version}}", timeout=5)
+        engine = self._docker("version", "--format", "{{.Server.Version}}", timeout=5)
         if engine.returncode != 0 or not engine.stdout.strip():
             raise SandboxUnavailable("Docker engine is unavailable; refusing in-process fallback")
         image = self._docker("image", "inspect", self.image, "--format", "{{.Id}}", timeout=5)

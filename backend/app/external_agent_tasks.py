@@ -123,6 +123,11 @@ def create_external_task(owner_id: int, agent_id: str,
         if payload.task_type not in allowed:
             raise HTTPException(status_code=403, detail="Agent capability does not permit this task type")
 
+        if getattr(conn, "is_postgresql", False):
+            conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtext(?)::bigint)",
+                (f"external-agent-queue:{agent_id}",),
+            )
         if payload.idempotency_key:
             prior = conn.execute(
                 """SELECT * FROM external_agent_tasks
@@ -147,18 +152,32 @@ def create_external_task(owner_id: int, agent_id: str,
             raise HTTPException(status_code=429, detail="External agent queue is full")
 
         task_id = str(uuid.uuid4())
-        conn.execute(
+        inserted = conn.execute(
             """INSERT INTO external_agent_tasks
                (id, owner_user_id, external_agent_id, task_type, objective,
                 context_json, status, idempotency_key)
-               VALUES (?, ?, ?, ?, ?, ?, 'queued', ?)""",
+               VALUES (?, ?, ?, ?, ?, ?, 'queued', ?)
+               ON CONFLICT(owner_user_id, external_agent_id, idempotency_key) DO NOTHING
+               RETURNING *""",
             (task_id, owner_id, agent_id, payload.task_type, objective,
              context_json, payload.idempotency_key),
-        )
-        _event(conn, task_id, owner_id, agent_id, "created", {"task_type": payload.task_type})
-        row = conn.execute(
-            "SELECT * FROM external_agent_tasks WHERE id = ?", (task_id,)
         ).fetchone()
+        if not inserted:
+            prior = conn.execute(
+                """SELECT * FROM external_agent_tasks
+                   WHERE owner_user_id = ? AND external_agent_id = ? AND idempotency_key = ?""",
+                (owner_id, agent_id, payload.idempotency_key),
+            ).fetchone()
+            if not prior:
+                raise HTTPException(status_code=409, detail="Task creation conflicted; retry the request")
+            existing = _task_dict(prior)
+            if (existing["objective"] != objective
+                    or existing["task_type"] != payload.task_type
+                    or existing["context"] != payload.context):
+                raise HTTPException(status_code=409, detail="Idempotency key was used with different task content")
+            return existing
+        _event(conn, task_id, owner_id, agent_id, "created", {"task_type": payload.task_type})
+        row = inserted
     return _task_dict(row)
 
 

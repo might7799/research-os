@@ -128,7 +128,7 @@ def test_legacy_cross_workspace_links_are_hidden_from_claim_and_workspace_reads(
     assert relation_read.json() == []
     assert workspace_read.status_code == 200
     assert workspace_read.json()["evidence"] == []
-    assert workspace_read.json()["claim_relation_count"] == 0
+    assert workspace_read.json()["summary"]["claim_relation_count"] == 0
     assert all(
         item["id"] != evidence_b
         for claim in workspace_read.json()["claims"]

@@ -10,11 +10,11 @@
 
 ## Real HTTP acceptance test
 
-`backend/tests/test_external_agent_client_e2e.py` starts the actual FastAPI app with Uvicorn on an ephemeral loopback TCP port. The owner registers and creates an external identity/task over HTTP. The reference client then performs identity discovery, claim, heartbeat, and result submission over a separate HTTP client connection. The owner verifies the terminal task and ordered audit events over HTTP.
+`backend/tests/test_external_agent_client_e2e.py` starts the actual FastAPI app with Uvicorn on an ephemeral loopback TCP port. The owner registers and creates an external identity/task over HTTP. The reference client then performs identity discovery, and the standalone runner performs claim, heartbeat, deterministic receipt handling, and result submission over a separate HTTP client connection. The owner verifies the terminal task and ordered audit events over HTTP.
 
 The expected event sequence is `created → claimed → heartbeat → succeeded`. The test also confirms that invalid credentials receive HTTP 401 and that the deterministic result records zero provider calls.
 
-This is a local process/network integration test against the repository application and SQLite test database. It is not a deployed-production test, a PostgreSQL network test, an independent AI agent, or evidence of scientific correctness. It makes no external network calls and invokes no model/provider.
+This is a local process/network integration test of the standalone runner against the repository application and SQLite test database. It is not a deployed-production test, a PostgreSQL network test, an independent AI agent, or evidence of scientific correctness. It makes no external network calls and invokes no model/provider.
 
 ## Run
 

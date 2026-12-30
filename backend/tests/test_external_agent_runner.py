@@ -1,9 +1,12 @@
+import threading
+import time
 from unittest.mock import Mock
 
 import pytest
 
 from app.external_agent_client import ExternalAgentClientError
 from app.external_agent_runner import (
+    _run_handler_with_heartbeat,
     deterministic_intake_handler,
     run_loop,
     run_once,
@@ -94,3 +97,55 @@ def test_run_loop_validates_poll_interval_and_task_limit():
         run_loop(client, poll_seconds=0.1)
     with pytest.raises(ValueError):
         run_loop(client, max_tasks=-1)
+
+
+
+def test_runner_renews_lease_while_handler_is_running():
+    client = Mock()
+    started = threading.Event()
+    finished = threading.Event()
+
+    def slow_handler(task):
+        started.set()
+        time.sleep(0.18)
+        finished.set()
+        return {"done": True}
+
+    result = _run_handler_with_heartbeat(
+        client, "task-heartbeat", slow_handler, _task(),
+        lease_seconds=3, heartbeat_interval=0.05,
+    )
+    assert result == {"done": True}
+    assert started.is_set() and finished.is_set()
+    assert client.heartbeat.call_count >= 2
+    assert all(call.kwargs["lease_seconds"] == 3 for call in client.heartbeat.call_args_list)
+
+
+def test_runner_does_not_submit_success_after_heartbeat_failure():
+    client = Mock()
+    client.claim_task.return_value = _task()
+    heartbeat_started = threading.Event()
+
+    def fail_heartbeat(task_id, lease_seconds):
+        if not heartbeat_started.is_set():
+            heartbeat_started.set()
+            return
+        raise ExternalAgentClientError("lease expired")
+
+    client.heartbeat.side_effect = fail_heartbeat
+
+    def waits_for_heartbeat(_task):
+        deadline = time.monotonic() + 1
+        while not heartbeat_started.is_set() and time.monotonic() < deadline:
+            time.sleep(0.005)
+        time.sleep(0.08)
+        return {"should_not_be_submitted": True}
+
+    with pytest.raises(ExternalAgentClientError):
+        run_once(
+            client,
+            handlers={"general_research": waits_for_heartbeat},
+            lease_seconds=3,
+            heartbeat_interval=0.02,
+        )
+    client.submit_result.assert_not_called()

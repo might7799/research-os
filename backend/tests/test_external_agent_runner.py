@@ -1,0 +1,151 @@
+import threading
+import time
+from unittest.mock import Mock
+
+import pytest
+
+from app.external_agent_client import ExternalAgentClientError
+from app.external_agent_runner import (
+    _run_handler_with_heartbeat,
+    deterministic_intake_handler,
+    run_loop,
+    run_once,
+)
+
+
+def _task(task_type="general_research"):
+    return {
+        "id": "task-123",
+        "task_type": task_type,
+        "objective": "Assess a claim",
+        "context": {"source": "fixture"},
+    }
+
+
+def test_deterministic_handler_is_receipt_not_scientific_assessment():
+    first = deterministic_intake_handler(_task())
+    second = deterministic_intake_handler(_task())
+    assert first == second
+    assert first["mode"] == "deterministic_intake_only"
+    assert first["scientific_assessment"] == "not_performed"
+    assert first["provider_calls"] == 0
+    assert len(first["input_sha256"]) == 64
+    assert "Assess a claim" not in repr(first)
+    hostile = _task()
+    hostile["objective"] = "__import__('os').system('touch /tmp/agent-runner-pwned')"
+    receipt = deterministic_intake_handler(hostile)
+    assert receipt["scientific_assessment"] == "not_performed"
+    assert hostile["objective"] not in repr(receipt)
+
+
+def test_runner_claims_heartbeats_and_submits_result():
+    client = Mock()
+    client.claim_task.return_value = _task()
+    outcome = run_once(client)
+    assert outcome == "succeeded"
+    client.heartbeat.assert_called_once_with("task-123", lease_seconds=120)
+    submitted = client.submit_result.call_args
+    assert submitted.args[0] == "task-123"
+    assert submitted.kwargs["status"] == "succeeded"
+    assert submitted.args[1]["provider_calls"] == 0
+
+
+def test_runner_reports_unsupported_handler_without_executing_task():
+    client = Mock()
+    client.claim_task.return_value = _task("unexpected_task")
+    assert run_once(client, handlers={}) == "failed"
+    client.submit_result.assert_called_once_with(
+        "task-123", {"provider_calls": 0}, status="failed",
+        error_code="unsupported_local_handler",
+    )
+
+
+def test_runner_sanitizes_handler_failure():
+    client = Mock()
+    client.claim_task.return_value = _task()
+
+    def broken(_task):
+        raise RuntimeError("sensitive task content must not be copied")
+
+    assert run_once(client, handlers={"general_research": broken}) == "failed"
+    call = client.submit_result.call_args
+    assert call.args[1] == {"provider_calls": 0}
+    assert call.kwargs["error_code"] == "local_handler_error"
+    assert "sensitive task content" not in repr(call)
+
+
+def test_runner_does_not_claim_failed_task_on_transport_error():
+    client = Mock()
+    client.claim_task.return_value = _task()
+    client.heartbeat.side_effect = ExternalAgentClientError("unavailable")
+    with pytest.raises(ExternalAgentClientError):
+        run_once(client)
+    client.submit_result.assert_not_called()
+
+
+def test_run_loop_stops_after_configured_number_of_tasks():
+    client = Mock()
+    client.claim_task.side_effect = [_task(), _task(), None]
+    completed = run_loop(client, max_tasks=2, poll_seconds=0.25)
+    assert completed == 2
+    assert client.claim_task.call_count == 2
+
+
+def test_run_loop_validates_poll_interval_and_task_limit():
+    client = Mock()
+    with pytest.raises(ValueError):
+        run_loop(client, poll_seconds=0.1)
+    with pytest.raises(ValueError):
+        run_loop(client, max_tasks=-1)
+
+
+
+def test_runner_renews_lease_while_handler_is_running():
+    client = Mock()
+    started = threading.Event()
+    finished = threading.Event()
+
+    def slow_handler(task):
+        started.set()
+        time.sleep(0.18)
+        finished.set()
+        return {"done": True}
+
+    result = _run_handler_with_heartbeat(
+        client, "task-heartbeat", slow_handler, _task(),
+        lease_seconds=15, heartbeat_interval=0.05,
+    )
+    assert result == {"done": True}
+    assert started.is_set() and finished.is_set()
+    assert client.heartbeat.call_count >= 2
+    assert all(call.kwargs["lease_seconds"] == 15 for call in client.heartbeat.call_args_list)
+
+
+def test_runner_does_not_submit_success_after_heartbeat_failure():
+    client = Mock()
+    client.claim_task.return_value = _task()
+    heartbeat_started = threading.Event()
+
+    def fail_heartbeat(task_id, lease_seconds):
+        if not heartbeat_started.is_set():
+            heartbeat_started.set()
+            return
+        raise ExternalAgentClientError("lease expired")
+
+    client.heartbeat.side_effect = fail_heartbeat
+
+    def waits_for_heartbeat(_task):
+        deadline = time.monotonic() + 1
+        while not heartbeat_started.is_set() and time.monotonic() < deadline:
+            time.sleep(0.005)
+        time.sleep(0.08)
+        return {"should_not_be_submitted": True}
+
+    with pytest.raises(ExternalAgentClientError):
+        run_once(
+            client,
+            handlers={"general_research": waits_for_heartbeat},
+            lease_seconds=15,
+            heartbeat_interval=0.02,
+        )
+    client.submit_result.assert_not_called()

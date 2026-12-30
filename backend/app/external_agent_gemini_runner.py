@@ -11,10 +11,11 @@ import json
 import logging
 import os
 import sys
+import threading
+import time
 from typing import Any
 
 from app.external_agent_client import ExternalAgentClient, ExternalAgentClientError
-from app.external_agent_runner import run_once
 from app.providers.gemini import GeminiProvider
 
 LOGGER = logging.getLogger("research_os.external_agent_gemini")
@@ -81,6 +82,67 @@ def make_gemini_handler(api_key: str, model: str):
     return handle
 
 
+def run_one_task(client: ExternalAgentClient, handler) -> str:
+    """Claim, renew, handle, and submit at most one task."""
+    task = client.claim_task()
+    if task is None:
+        return "idle"
+    task_id = task.get("id")
+    if not isinstance(task_id, str) or not task_id:
+        raise ExternalAgentClientError("Claim endpoint returned an invalid task")
+
+    lease_seconds = 120
+    heartbeat_interval = 20
+    client.heartbeat(task_id, lease_seconds=lease_seconds)
+    stop = threading.Event()
+    lost = threading.Event()
+    heartbeat_errors: list[Exception] = []
+
+    def renew():
+        while not stop.wait(heartbeat_interval):
+            try:
+                client.heartbeat(task_id, lease_seconds=lease_seconds)
+            except Exception as exc:
+                heartbeat_errors.append(exc)
+                lost.set()
+                stop.set()
+                return
+
+    thread = threading.Thread(target=renew, name="gemini-agent-heartbeat", daemon=True)
+    thread.start()
+    try:
+        result = handler(task)
+    except Exception:
+        stop.set()
+        thread.join(timeout=2)
+        if lost.is_set():
+            raise ExternalAgentClientError("Lease renewal failed; task state requires reconciliation")
+        client.submit_result(
+            task_id, {"provider_calls": 1}, status="failed",
+            error_code="provider_generation_failed",
+        )
+        return "failed"
+    finally:
+        stop.set()
+        thread.join(timeout=2)
+
+    if thread.is_alive():
+        raise ExternalAgentClientError("Lease heartbeat did not stop safely")
+    if lost.is_set():
+        error_type = type(heartbeat_errors[0]).__name__ if heartbeat_errors else "UnknownError"
+        raise ExternalAgentClientError(
+            f"Lease renewal failed ({error_type}); task state requires reconciliation"
+        )
+    if not isinstance(result, dict):
+        client.submit_result(
+            task_id, {"provider_calls": 1}, status="failed",
+            error_code="invalid_handler_result",
+        )
+        return "failed"
+    client.submit_result(task_id, result, status="succeeded")
+    return "succeeded"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Run at most one Gemini-backed Research OS external-agent task"
@@ -112,16 +174,7 @@ def main() -> int:
     )
     handler = make_gemini_handler(api_key, model)
     try:
-        outcome = run_once(
-            client,
-            handlers={
-                "general_research": handler,
-                "research_design": handler,
-                "evidence_assessment": handler,
-            },
-            lease_seconds=120,
-            heartbeat_interval=20,
-        )
+        outcome = run_one_task(client, handler)
     except ExternalAgentClientError as exc:
         LOGGER.error("External-agent request failed (error_type=%s)", type(exc).__name__)
         return 2

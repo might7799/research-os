@@ -5,6 +5,7 @@ infer scientific validity, source authenticity, contextual fidelity, or claim tr
 """
 from __future__ import annotations
 
+import hashlib
 from typing import Any
 
 
@@ -87,8 +88,16 @@ def assess_inference_integrity(
 
         quote = quote_verification_by_evidence.get(evidence_id, {})
         quote_status = quote.get("status") or "not_checked"
+        current_excerpt = evidence.get("excerpt")
+        excerpt_digest_matches = bool(
+            isinstance(current_excerpt, str)
+            and current_excerpt.strip()
+            and quote.get("excerpt_sha256")
+            and hashlib.sha256(current_excerpt.encode("utf-8")).hexdigest() == quote.get("excerpt_sha256")
+        )
         quote_is_current_unique_match = (
             quote_status == "unique_literal_match_recorded"
+            and excerpt_digest_matches
             and quote.get("verification_status") == "exact_match"
             and quote.get("method") == "literal_substring"
             and int(quote.get("occurrence_count") or 0) == 1
@@ -131,6 +140,7 @@ def assess_inference_integrity(
             "source_locator_status": locator_status,
             "quote_status": quote_status,
             "quote_match_current_unique": quote_is_current_unique_match,
+            "excerpt_digest_matches_quote_audit": excerpt_digest_matches,
             "human_review_status": review_status,
             "human_review_current": current_review,
         })

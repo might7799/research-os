@@ -1,0 +1,267 @@
+"""Standalone, bounded runner for owner-managed external-agent tasks.
+
+This reference runner executes only explicitly registered local handlers. It
+ships with a deterministic intake handler; it does not perform research,
+execute task-supplied code, or call an AI provider.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import logging
+import os
+import signal
+import sys
+import threading
+import time
+from collections.abc import Callable
+from typing import Any
+
+from app.external_agent_client import ExternalAgentClient, ExternalAgentClientError
+
+LOGGER = logging.getLogger("research_os.external_agent_runner")
+Handler = Callable[[dict[str, Any]], dict[str, Any]]
+
+
+class AgentTaskContext(dict):
+    """Task payload with a cooperative cancellation signal for trusted handlers."""
+
+    def __init__(self, task: dict[str, Any], cancellation_event: threading.Event):
+        super().__init__(task)
+        self._cancellation_event = cancellation_event
+
+    @property
+    def cancellation_requested(self) -> bool:
+        return self._cancellation_event.is_set()
+
+    def wait_for_cancellation(self, timeout: float | None = None) -> bool:
+        """Wait until lease renewal fails; useful for interruptible handler loops."""
+        return self._cancellation_event.wait(timeout)
+
+    def raise_if_cancelled(self) -> None:
+        if self.cancellation_requested:
+            raise ExternalAgentClientError("Task processing cancelled after lease renewal failure")
+
+
+def deterministic_intake_handler(task: dict[str, Any]) -> dict[str, Any]:
+    """Return a receipt, not a scientific answer or execution of user content."""
+    canonical = json.dumps(
+        {
+            "task_type": task.get("task_type"),
+            "objective": task.get("objective"),
+            "context": task.get("context", {}),
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return {
+        "runner": "research-os-reference-runner",
+        "mode": "deterministic_intake_only",
+        "task_type": task.get("task_type"),
+        "input_sha256": hashlib.sha256(canonical).hexdigest(),
+        "scientific_assessment": "not_performed",
+        "provider_calls": 0,
+    }
+
+
+DEFAULT_HANDLERS: dict[str, Handler] = {
+    "general_research": deterministic_intake_handler,
+    "research_design": deterministic_intake_handler,
+    "evidence_assessment": deterministic_intake_handler,
+}
+
+
+def _run_handler_with_heartbeat(
+    client: ExternalAgentClient,
+    task_id: str,
+    handler: Handler,
+    task: dict[str, Any],
+    *,
+    lease_seconds: int,
+    heartbeat_interval: float,
+) -> dict[str, Any]:
+    """Keep a claimed lease alive while a trusted local handler is running."""
+    if not 1 <= lease_seconds <= 300:
+        raise ValueError("lease_seconds must be between 1 and 300")
+    if not 0.1 <= heartbeat_interval < lease_seconds:
+        raise ValueError("heartbeat_interval must be positive and shorter than the lease")
+
+    stop = threading.Event()
+    heartbeat_failed = threading.Event()
+    heartbeat_thread_error: list[Exception] = []
+
+    def renew_lease() -> None:
+        while not stop.wait(heartbeat_interval):
+            try:
+                client.heartbeat(task_id, lease_seconds=lease_seconds)
+            except Exception as exc:
+                heartbeat_thread_error.append(exc)
+                heartbeat_failed.set()
+                stop.set()
+                return
+
+    thread = threading.Thread(
+        target=renew_lease,
+        name=f"external-agent-heartbeat-{task_id[:8]}",
+        daemon=True,
+    )
+    thread.start()
+    handler_error: Exception | None = None
+    result: dict[str, Any] | None = None
+    try:
+        result = handler(AgentTaskContext(task, heartbeat_failed))
+    except Exception as exc:
+        handler_error = exc
+    finally:
+        stop.set()
+        thread.join(timeout=max(1.0, heartbeat_interval + 0.5))
+
+    if thread.is_alive():
+        raise ExternalAgentClientError("Lease heartbeat thread did not stop safely")
+    if heartbeat_failed.is_set():
+        error = heartbeat_thread_error[0]
+        raise ExternalAgentClientError(
+            f"Lease renewal failed ({type(error).__name__}); task state requires reconciliation"
+        ) from None
+    if handler_error is not None:
+        raise handler_error
+    if not isinstance(result, dict):
+        raise TypeError("Local handler must return a dictionary")
+    return result
+
+
+def run_once(
+    client: ExternalAgentClient,
+    handlers: dict[str, Handler] | None = None,
+    *,
+    lease_seconds: int = 120,
+    heartbeat_interval: float = 30.0,
+) -> str:
+    """Claim and finish at most one task; return idle/succeeded/failed."""
+    task = client.claim_task()
+    if task is None:
+        return "idle"
+
+    task_id = task.get("id")
+    task_type = task.get("task_type")
+    if not isinstance(task_id, str) or not task_id:
+        raise RuntimeError("Claim endpoint returned a task without a valid id")
+
+    selected = DEFAULT_HANDLERS if handlers is None else handlers
+    handler = selected.get(task_type)
+    try:
+        # Prove the lease is active immediately before local work.
+        client.heartbeat(task_id, lease_seconds=lease_seconds)
+        if handler is None:
+            client.submit_result(
+                task_id, {"provider_calls": 0}, status="failed",
+                error_code="unsupported_local_handler",
+            )
+            return "failed"
+        result = _run_handler_with_heartbeat(
+            client, task_id, handler, task,
+            lease_seconds=lease_seconds,
+            heartbeat_interval=heartbeat_interval,
+        )
+        client.submit_result(task_id, result, status="succeeded")
+        return "succeeded"
+    except ExternalAgentClientError as exc:
+        # Transport/auth failures are intentionally not converted into task
+        # failures: the server may have accepted a prior request already.
+        LOGGER.error("External-agent API operation failed; task state requires reconciliation (error_type=%s)", type(exc).__name__)
+        raise
+    except Exception as exc:
+        LOGGER.error("Local task handler failed; submitting a sanitized failure (error_type=%s)", type(exc).__name__)
+        client.submit_result(
+            task_id, {"provider_calls": 0}, status="failed",
+            error_code="local_handler_error",
+        )
+        return "failed"
+
+
+def run_loop(
+    client: ExternalAgentClient,
+    *,
+    poll_seconds: float = 2.0,
+    max_tasks: int = 0,
+    stop_requested: Callable[[], bool] = lambda: False,
+    handlers: dict[str, Handler] | None = None,
+) -> int:
+    """Poll until stopped; max_tasks=0 means no task-count limit."""
+    if not 0.25 <= poll_seconds <= 60:
+        raise ValueError("poll_seconds must be between 0.25 and 60")
+    if max_tasks < 0:
+        raise ValueError("max_tasks must not be negative")
+
+    completed = 0
+    while not stop_requested() and (max_tasks == 0 or completed < max_tasks):
+        try:
+            outcome = run_once(client, handlers)
+        except ExternalAgentClientError:
+            # Bounded backoff avoids a hot loop during API outages.
+            if stop_requested():
+                break
+            time.sleep(min(max(poll_seconds, 1.0), 10.0))
+            continue
+        if outcome == "idle":
+            time.sleep(poll_seconds)
+        else:
+            completed += 1
+            LOGGER.info("Task finished with status=%s (completed=%d)", outcome, completed)
+    return completed
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run a bounded Research OS external agent")
+    parser.add_argument("--once", action="store_true", help="claim at most one task and exit")
+    parser.add_argument("--max-tasks", type=int, default=0, help="stop after N tasks; 0 means unlimited")
+    parser.add_argument("--poll-seconds", type=float, default=2.0)
+    args = parser.parse_args(argv)
+
+    base_url = os.environ.get("RESEARCH_OS_AGENT_BASE_URL", "").strip()
+    token = os.environ.get("RESEARCH_OS_AGENT_TOKEN", "")
+    if not base_url or not token:
+        parser.error("RESEARCH_OS_AGENT_BASE_URL and RESEARCH_OS_AGENT_TOKEN are required")
+
+    logging.basicConfig(
+        level=os.environ.get("LOG_LEVEL", "INFO").upper(),
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+    client = ExternalAgentClient(base_url, token)
+    identity = client.get_identity()
+    LOGGER.info("Authenticated external agent id=%s", identity.get("id", "unknown"))
+    stopping = False
+
+    def request_stop(signum, frame):
+        nonlocal stopping
+        stopping = True
+        LOGGER.info("Stop requested; no new tasks will be claimed")
+
+    signal.signal(signal.SIGINT, request_stop)
+    signal.signal(signal.SIGTERM, request_stop)
+
+    if args.once:
+        try:
+            outcome = run_once(client)
+            LOGGER.info("Single poll finished with status=%s", outcome)
+            return 0
+        except ExternalAgentClientError as exc:
+            LOGGER.error("Single poll failed (error_type=%s)", type(exc).__name__)
+            return 2
+
+    try:
+        run_loop(
+            client,
+            poll_seconds=args.poll_seconds,
+            max_tasks=args.max_tasks,
+            stop_requested=lambda: stopping,
+        )
+    except KeyboardInterrupt:
+        request_stop(signal.SIGINT, None)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

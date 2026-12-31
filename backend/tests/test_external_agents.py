@@ -598,3 +598,53 @@ def test_external_agent_task_owner_can_cancel_and_prevent_late_result(monkeypatc
         json={"status": "succeeded", "result": {"text": "too late"}},
     )
     assert late_result.status_code == 409
+
+
+def test_external_agent_can_claim_a_specific_queued_task(monkeypatch):
+    headers, owner_id = register_user("external_targeted_claim")
+    enable_registry(monkeypatch, owner_id)
+    created = client.post(
+        "/api/agent-network/v1/agents", headers=headers, json=create_payload()
+    ).json()
+    agent_id = created["agent"]["id"]
+    agent_headers = {"Authorization": f"Bearer {created['token']}"}
+
+    older = client.post(
+        f"/api/agent-network/v1/agents/{agent_id}/tasks",
+        headers=headers,
+        json={"task_type": "general_research", "objective": "Older unrelated task"},
+    ).json()
+    target = client.post(
+        f"/api/agent-network/v1/agents/{agent_id}/tasks",
+        headers=headers,
+        json={"task_type": "research_design", "objective": "Exact requested task"},
+    ).json()
+
+    claimed = client.post(
+        "/api/agent-network/v1/tasks/claim",
+        headers=agent_headers,
+        json={"task_id": target["id"]},
+    )
+    assert claimed.status_code == 200, claimed.text
+    assert claimed.json()["task"]["id"] == target["id"]
+
+    older_state = client.get(
+        f"/api/agent-network/v1/tasks/{older['id']}", headers=headers
+    )
+    assert older_state.status_code == 200
+    assert older_state.json()["status"] == "queued"
+
+    missing = client.post(
+        "/api/agent-network/v1/tasks/claim",
+        headers=agent_headers,
+        json={"task_id": str(uuid.uuid4())},
+    )
+    assert missing.status_code == 200
+    assert missing.json()["task"] is None
+
+    malformed = client.post(
+        "/api/agent-network/v1/tasks/claim",
+        headers=agent_headers,
+        json={"task_id": " "},
+    )
+    assert malformed.status_code == 422

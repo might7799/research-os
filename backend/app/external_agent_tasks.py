@@ -195,7 +195,8 @@ def create_external_task(owner_id: int, agent_id: str,
     return _task_dict(row)
 
 
-def claim_external_task(agent: dict, lease_seconds: int = LEASE_SECONDS) -> dict | None:
+def claim_external_task(agent: dict, lease_seconds: int = LEASE_SECONDS,
+                        task_id: str | None = None) -> dict | None:
     allowed_types = _allowed_task_types(agent)
     if not allowed_types:
         return None
@@ -222,11 +223,12 @@ def claim_external_task(agent: dict, lease_seconds: int = LEASE_SECONDS) -> dict
                    {"error_code": "lease_expired_max_attempts"})
         if is_postgresql:
             placeholders = ", ".join("?" for _ in allowed_types)
+            task_filter = " AND id = ?" if task_id else ""
             row = conn.execute(
                 f"""WITH candidate AS (
                        SELECT id FROM external_agent_tasks
                        WHERE external_agent_id = ? AND owner_user_id = ?
-                         AND task_type IN ({placeholders})
+                         AND task_type IN ({placeholders}){task_filter}
                          AND attempt_count < max_attempts
                          AND (status = 'queued'
                               OR (status = 'running' AND lease_expires_at < clock_timestamp()))
@@ -239,10 +241,11 @@ def claim_external_task(agent: dict, lease_seconds: int = LEASE_SECONDS) -> dict
                        updated_at = CURRENT_TIMESTAMP
                    FROM candidate WHERE task.id = candidate.id
                    RETURNING task.*""",
-                (agent_id, owner_id, *allowed_types, lease_seconds),
+                (agent_id, owner_id, *allowed_types, *((task_id,) if task_id else ()), lease_seconds),
             ).fetchone()
         else:
             placeholders = ", ".join("?" for _ in allowed_types)
+            task_filter = " AND id = ?" if task_id else ""
             row = conn.execute(
                 f"""UPDATE external_agent_tasks
                    SET status = 'running', attempt_count = attempt_count + 1,
@@ -251,13 +254,13 @@ def claim_external_task(agent: dict, lease_seconds: int = LEASE_SECONDS) -> dict
                    WHERE id = (
                        SELECT id FROM external_agent_tasks
                        WHERE external_agent_id = ? AND owner_user_id = ?
-                         AND task_type IN ({placeholders})
+                         AND task_type IN ({placeholders}){task_filter}
                          AND attempt_count < max_attempts
                          AND (status = 'queued'
                               OR (status = 'running' AND lease_expires_at < CURRENT_TIMESTAMP))
                        ORDER BY created_at ASC LIMIT 1
                    ) RETURNING *""",
-                (lease_seconds, agent_id, owner_id, *allowed_types),
+                (lease_seconds, agent_id, owner_id, *allowed_types, *((task_id,) if task_id else ())),
             ).fetchone()
         if not row:
             return None
@@ -419,9 +422,15 @@ def create_external_agent_tasks_router(get_current_user) -> APIRouter:
         return {"events": events}
 
     @router.post("/tasks/claim")
-    def claim_task(authorization: str | None = Header(default=None)):
+    def claim_task(payload: dict | None = None,
+                   authorization: str | None = Header(default=None)):
         agent = authenticate_external_agent(authorization, required_scope="tasks:claim")
-        return {"task": claim_external_task(agent)}
+        requested_task_id = (payload or {}).get("task_id")
+        if requested_task_id is not None and (
+                not isinstance(requested_task_id, str) or not requested_task_id.strip()
+                or len(requested_task_id) > 64):
+            raise HTTPException(status_code=422, detail="task_id must be a non-empty identifier")
+        return {"task": claim_external_task(agent, task_id=requested_task_id)}
 
     @router.post("/tasks/{task_id}/heartbeat")
     def heartbeat_task(task_id: str, payload: ExternalTaskHeartbeat,

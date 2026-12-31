@@ -114,3 +114,25 @@ def test_run_one_task_sends_sanitized_failure():
     )
     assert "private task text" not in repr(client.submit_result.call_args)
 
+
+
+def test_run_one_task_requests_exact_task_id():
+    from unittest.mock import Mock
+
+    client = Mock()
+    client.claim_task.return_value = {"id": "wanted-task", "task_type": "research_design"}
+    outcome = runner.run_one_task(client, lambda task: {"answer": "ok"}, task_id="wanted-task")
+    assert outcome == "succeeded"
+    client.claim_task.assert_called_once_with(task_id="wanted-task")
+    client.submit_result.assert_called_once_with(
+        "wanted-task", {"answer": "ok"}, status="succeeded"
+    )
+
+
+def test_run_one_task_rejects_claim_response_for_different_task():
+    from unittest.mock import Mock
+
+    client = Mock()
+    client.claim_task.return_value = {"id": "other-task", "task_type": "research_design"}
+    with pytest.raises(runner.ExternalAgentClientError, match="different task"):
+        runner.run_one_task(client, lambda task: {"answer": "must not run"}, task_id="wanted-task")

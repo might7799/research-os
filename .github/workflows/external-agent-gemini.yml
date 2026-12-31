@@ -2,6 +2,11 @@ name: External Gemini Agent
 
 on:
   workflow_dispatch:
+    inputs:
+      task_id:
+        description: "Exact Research OS task ID to claim (optional)"
+        required: false
+        type: string
   schedule:
     - cron: "17,47 * * * *"
 
@@ -21,6 +26,7 @@ jobs:
       RESEARCH_OS_AGENT_TOKEN: ${{ secrets.RESEARCH_OS_AGENT_TOKEN }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_MODEL: gemini-3.5-flash-lite
+      RESEARCH_OS_TASK_ID: ${{ inputs.task_id }}
     steps:
       - name: Check required credentials
         id: credentials

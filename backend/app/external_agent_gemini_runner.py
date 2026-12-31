@@ -82,9 +82,9 @@ def make_gemini_handler(api_key: str, model: str):
     return handle
 
 
-def run_one_task(client: ExternalAgentClient, handler) -> str:
+def run_one_task(client: ExternalAgentClient, handler, task_id: str | None = None) -> str:
     """Claim, renew, handle, and submit at most one task."""
-    task = client.claim_task()
+    task = client.claim_task(task_id=task_id) if task_id else client.claim_task()
     if task is None:
         return "idle"
     task_id = task.get("id")
@@ -148,6 +148,7 @@ def main() -> int:
         description="Run at most one Gemini-backed Research OS external-agent task"
     )
     parser.add_argument("--once", action="store_true", default=True)
+    parser.add_argument("--task-id", default=os.environ.get("RESEARCH_OS_TASK_ID") or None)
     args = parser.parse_args()
 
     base_url = os.environ.get(
@@ -174,11 +175,11 @@ def main() -> int:
     )
     handler = make_gemini_handler(api_key, model)
     try:
-        outcome = run_one_task(client, handler)
+        outcome = run_one_task(client, handler, task_id=args.task_id)
     except ExternalAgentClientError as exc:
         LOGGER.error("External-agent request failed (error_type=%s)", type(exc).__name__)
         return 2
-    LOGGER.info("One-task run finished with status=%s", outcome)
+    LOGGER.info("One-task run finished with status=%s requested_task_id=%s", outcome, args.task_id or "any")
     return 0 if outcome in {"idle", "succeeded"} else 1
 
 

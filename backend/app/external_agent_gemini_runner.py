@@ -86,8 +86,13 @@ def run_one_task(client: ExternalAgentClient, handler, task_id: str | None = Non
     """Claim, renew, handle, and submit at most one task."""
     task = client.claim_task(task_id=task_id) if task_id else client.claim_task()
     if task is None:
+        LOGGER.info("No eligible task claimed; requested_task_id=%s", task_id or "any")
         return "idle"
-    task_id = task.get("id")
+    claimed_task_id = task.get("id")
+    if task_id and claimed_task_id != task_id:
+        raise ExternalAgentClientError("Claim endpoint returned a different task than requested")
+    task_id = claimed_task_id
+    LOGGER.info("Claimed external task id=%s task_type=%s", task_id, task.get("task_type", "unknown"))
     if not isinstance(task_id, str) or not task_id:
         raise ExternalAgentClientError("Claim endpoint returned an invalid task")
 

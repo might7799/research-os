@@ -783,11 +783,15 @@ def clean_jats_abstract(value: str | None) -> str | None:
     try:
         parser.feed(value)
         parser.close()
-        cleaned = re.sub(r"\s+", " ", " ".join(parser.parts)).strip()
+        text = "".join(parser.parts)
+        text = re.sub(r"[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\uFFFD]", " ", text)
+        cleaned = re.sub(r"\s+", " ", text).strip()
         return cleaned or None
     except Exception:
         logger.exception("Failed to parse Crossref JATS abstract")
-        return re.sub(r"<[^>]*>", " ", value).strip() or None
+        fallback = re.sub(r"<[^>]*>", " ", value)
+        fallback = re.sub(r"[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\uFFFD]", " ", fallback)
+        return re.sub(r"\s+", " ", fallback).strip() or None
 
 
 def token_digest(token: str) -> str:
@@ -917,7 +921,7 @@ async def fetch_crossref(query: str) -> List[SearchResult]:
             url=url,
             authors=[" ".join(part for part in (author.get("given"), author.get("family")) if part) for author in item.get("author", []) if author.get("given") or author.get("family")],
             doi=doi,
-            abstract=item.get("abstract"),
+            abstract=clean_jats_abstract(item.get("abstract")),
             citation_count=item.get("is-referenced-by-count"),
             source_id=doi,
         ))

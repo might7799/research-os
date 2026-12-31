@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import re
@@ -3309,6 +3310,55 @@ def test_crossref_jats_abstract_is_plain_text():
         "<jats:p>Second &amp; final result.</jats:p>"
     )
     assert cleaned == "First important result. Second & final result."
+
+
+def test_abstract_cleaner_removes_only_unambiguous_corruption_markers():
+    cleaned = main_module.clean_jats_abstract(
+        "<jats:p>Valid text\uFFFD continues\x00 safely.</jats:p>"
+    )
+    assert cleaned == "Valid text continues safely."
+
+
+def test_fetch_crossref_cleans_abstract_without_changing_metadata(monkeypatch):
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "message": {
+                    "items": [{
+                        "title": ["Original study title"],
+                        "author": [{"given": "A.", "family": "Researcher"}],
+                        "DOI": "10.1234/example",
+                        "abstract": "<jats:p>Clean <jats:italic>abstract</jats:italic>.</jats:p>",
+                        "is-referenced-by-count": 3,
+                    }]
+                }
+            }
+
+    class FakeAsyncClient:
+        def __init__(self, timeout):
+            self.timeout = timeout
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return False
+
+        async def get(self, *args, **kwargs):
+            return FakeResponse()
+
+    monkeypatch.setattr(main_module.httpx, "AsyncClient", FakeAsyncClient)
+    results = asyncio.run(main_module.fetch_crossref("sample query"))
+
+    assert len(results) == 1
+    assert results[0].abstract == "Clean abstract."
+    assert results[0].title == "Original study title"
+    assert results[0].authors == ["A. Researcher"]
+    assert results[0].doi == "10.1234/example"
+    assert results[0].citation_count == 3
 
 
 def test_registration_stores_token_digest_and_legacy_token_migrates():

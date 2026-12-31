@@ -7,7 +7,7 @@ import sqlite3
 import subprocess
 import sys
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -3769,3 +3769,93 @@ def test_claim_critic_abstract_only_uses_supporting_evidence_types():
     assert mixed_support["supporting_abstract_count"] == 1
     assert mixed_support["supporting_full_text_count"] == 1
     assert not any("الأدلة الداعمة المتاحة تعتمد على الملخصات فقط" in issue for issue in mixed_support["issues"])
+
+
+def test_emergency_owner_recovery_endpoint_updates_only_owner_password_with_valid_window(monkeypatch):
+    old_password = "OldOwnerPass123!"
+    new_password = "NewOwnerPass456!"
+    registered = client.post(
+        "/api/auth/register",
+        json={"username": "might7799", "email": "owner-recovery@example.com", "password": old_password},
+    )
+    assert registered.status_code == 201
+
+    recovery_key = secrets.token_urlsafe(48)
+    expires_at = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
+    monkeypatch.setenv("RESEARCH_OS_ACCOUNT_RECOVERY_KEY", recovery_key)
+    monkeypatch.setenv("RESEARCH_OS_ACCOUNT_RECOVERY_EXPIRES_AT", expires_at)
+
+    expired_window = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+    monkeypatch.setenv("RESEARCH_OS_ACCOUNT_RECOVERY_EXPIRES_AT", expired_window)
+    expired_attempt = client.post(
+        "/api/admin/recover-account",
+        json={"recovery_key": recovery_key, "username": "might7799", "new_password": new_password},
+    )
+    assert expired_attempt.status_code == 404
+    monkeypatch.setenv("RESEARCH_OS_ACCOUNT_RECOVERY_EXPIRES_AT", expires_at)
+
+    other_registered = client.post(
+        "/api/auth/register",
+        json={"username": "recovery_other_user", "email": "recovery-other@example.com", "password": old_password},
+    )
+    assert other_registered.status_code == 201
+    non_owner_attempt = client.post(
+        "/api/admin/recover-account",
+        json={"recovery_key": recovery_key, "username": "recovery_other_user", "new_password": new_password},
+    )
+    assert non_owner_attempt.status_code == 404
+    other_login = client.post(
+        "/api/auth/login",
+        json={"username": "recovery_other_user", "password": old_password},
+    )
+    assert other_login.status_code == 200
+
+    invalid_key = client.post(
+        "/api/admin/recover-account",
+        json={"recovery_key": "x" * 48, "username": "might7799", "new_password": new_password},
+    )
+    assert invalid_key.status_code == 404
+
+    recovered = client.post(
+        "/api/admin/recover-account",
+        json={"recovery_key": recovery_key, "username": "might7799", "new_password": new_password},
+    )
+    assert recovered.status_code == 200
+    assert "Remove RESEARCH_OS_ACCOUNT_RECOVERY_KEY" in recovered.json()["message"]
+
+    old_login = client.post(
+        "/api/auth/login",
+        json={"username": "might7799", "password": old_password},
+    )
+    new_login = client.post(
+        "/api/auth/login",
+        json={"username": "might7799", "password": new_password},
+    )
+    assert old_login.status_code == 401
+    assert new_login.status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("recovery_key", "expires_at"),
+    [
+        ("", "2099-01-01T00:00:00+00:00"),
+        ("too-short", "2099-01-01T00:00:00+00:00"),
+        ("x" * 48, "not-a-timestamp"),
+    ],
+)
+def test_emergency_owner_recovery_fails_closed_for_incomplete_configuration(
+    monkeypatch, recovery_key, expires_at
+):
+    monkeypatch.setenv("RESEARCH_OS_ACCOUNT_RECOVERY_KEY", recovery_key)
+    monkeypatch.setenv("RESEARCH_OS_ACCOUNT_RECOVERY_EXPIRES_AT", expires_at)
+
+    response = client.post(
+        "/api/admin/recover-account",
+        json={
+            "recovery_key": "x" * 48,
+            "username": "might7799",
+            "new_password": "NewOwnerPass456!",
+        },
+    )
+
+    assert response.status_code == 404

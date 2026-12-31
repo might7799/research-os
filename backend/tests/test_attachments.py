@@ -372,11 +372,11 @@ def test_pdf_page_mapping_uses_extracted_text_spans_not_page_marker_text(monkeyp
     assert attachments_module._page_for_offset(extracted["page_spans"], beta_offset, len("Beta passage")) == 2
     assert attachments_module._page_for_offset(extracted["page_spans"], spoof_offset, len("[صفحة 99]")) == 1
 
-    cross_page_text = "Last words on page one.\\n\\nFirst words on page two."
+    cross_page_text = "Last words on page one.\n\nFirst words on page two."
     cross_page_offset = cross_page_text.index("page one.")
     spans = [{"page": 1, "start": 0, "end": len("Last words on page one.")},
              {"page": 2, "start": len("Last words on page one.") + 2, "end": len(cross_page_text)}]
-    assert attachments_module._page_for_offset(spans, cross_page_offset, len("page one.\\n\\nFirst")) is None
+    assert attachments_module._page_for_offset(spans, cross_page_offset, len("page one.\n\nFirst")) is None
 
 
 def test_pdf_page_verification_reports_actual_page_from_text_span(monkeypatch):
@@ -450,3 +450,154 @@ def test_truncated_source_match_is_not_reported_as_verified_or_unique(monkeypatc
     assert payload["verification"]["observed_status"] == "exact_match"
     assert payload["verification"]["occurrence_count"] == 1
     assert payload["page"] is None
+
+
+def test_end_to_end_research_to_verified_excerpt_and_claim_synthesis():
+    """Exercise one isolated workflow from research question through source text and synthesis."""
+    headers = _headers()
+    workspace = client.post(
+        "/api/workspaces",
+        headers=headers,
+        json={
+            "title": "End-to-end evidence traceability",
+            "research_question": "Does the intervention improve retention?",
+            "notes": "Integration fixture; not a real scientific finding.",
+        },
+    )
+    assert workspace.status_code == 201
+    workspace_id = workspace.json()["id"]
+
+    claim = client.post(
+        "/api/claims",
+        headers=headers,
+        json={
+            "claim_text": "The intervention improved retention.",
+            "workspace_id": workspace_id,
+        },
+    )
+    assert claim.status_code == 201
+    claim_id = claim.json()["id"]
+
+    excerpt = "The intervention improved retention in the observed sample."
+    source_text = (
+        "Results\n"
+        "The intervention improved retention in the observed sample. "
+        "The study did not establish long-term effects.\n"
+        "Limitations\n"
+        "The sample was limited to one institution."
+    )
+    evidence = client.post(
+        "/api/evidence",
+        headers=headers,
+        json={
+            "source_id": "integration-fixture-retention-001",
+            "source_title": "Integration fixture: retention study",
+            "authors": ["Test Author"],
+            "year": 2026,
+            "url": "https://example.org/fixture-retention-study",
+            "excerpt": excerpt,
+            "source_page_start": 2,
+            "source_page_end": 2,
+            "source_section": "Results",
+            "source_paragraph": 1,
+            "source_location_status": "available",
+            "source_location_method": "manual",
+            "evidence_type": "full_text",
+            "relation": "supporting",
+            "workspace_id": workspace_id,
+        },
+    )
+    assert evidence.status_code == 201
+    evidence_id = evidence.json()["id"]
+    assert evidence.json()["source_location_status"] == "available"
+    assert evidence.json()["source_location_method"] == "manual"
+
+    linked = client.post(
+        f"/api/claims/{claim_id}/evidence",
+        headers=headers,
+        json={"evidence_id": evidence_id},
+    )
+    assert linked.status_code == 200
+    assert evidence_id in linked.json()["evidence_ids"]
+
+    uploaded = client.post(
+        f"/api/attachments?scope_type=evidence&scope_id={evidence_id}",
+        headers={**headers, "x-file-name": "retention-source.txt"},
+        content=source_text.encode("utf-8"),
+    )
+    assert uploaded.status_code == 201
+    attachment_id = uploaded.json()["id"]
+
+    extracted = client.post(
+        f"/api/attachments/{attachment_id}/extract",
+        headers=headers,
+    )
+    assert extracted.status_code == 200
+    assert extracted.json()["text"] == source_text
+    assert extracted.json()["external_processing"] is False
+
+    verified = client.post(
+        f"/api/attachments/{attachment_id}/verify-excerpt",
+        headers=headers,
+    )
+    assert verified.status_code == 200
+    verification = verified.json()
+    assert verification["evidence_id"] == evidence_id
+    assert verification["verification"]["status"] == "exact_match"
+    assert verification["verification"]["occurrence_count"] == 1
+    assert verification["verification"]["exact_offsets"] == [source_text.index(excerpt)]
+    assert verification["source_attachment_sha256"] == uploaded.json()["sha256"]
+    assert verification["persisted"] is True
+    # A manually entered page locator is not promoted to a verified page by text matching.
+    assert verification["page"] is None
+    assert verification["page_status"] == "not_verified"
+
+    history = client.get(
+        f"/api/attachments/{attachment_id}/verification-history",
+        headers=headers,
+    )
+    assert history.status_code == 200
+    assert len(history.json()) == 1
+    assert history.json()[0]["verification_status"] == "exact_match"
+    assert history.json()[0]["evidence_id"] == evidence_id
+
+    critic = client.get(f"/api/claims/{claim_id}/critic", headers=headers)
+    assert critic.status_code == 200
+    assert critic.json()["audit_status"] == "supporting_evidence_present"
+
+    workspace_view = client.get(
+        f"/api/workspaces/{workspace_id}/view",
+        headers=headers,
+    )
+    assert workspace_view.status_code == 200
+    view = workspace_view.json()
+    assert view["summary"]["claim_count"] == 1
+    assert view["summary"]["evidence_count"] == 1
+    stored_evidence = next(item for item in view["evidence"] if item["id"] == evidence_id)
+    assert stored_evidence["source_page_start"] == 2
+    assert stored_evidence["source_section"] == "Results"
+    assert view["claims"][0]["critic"]["audit_status"] == "supporting_evidence_present"
+
+    synthesis = client.get(
+        f"/api/workspaces/{workspace_id}/council/synthesis",
+        headers=headers,
+    )
+    assert synthesis.status_code == 200
+    result = synthesis.json()
+    assert result["overall_status"] == "supporting_relation_recorded"
+    assert len(result["claim_syntheses"]) == 1
+    claim_result = result["claim_syntheses"][0]
+    assert claim_result["decision_status"] == "supporting_relation_recorded"
+    assert claim_result["supporting_evidence_ids"] == [evidence_id]
+    assert claim_result["source_ids"] == ["integration-fixture-retention-001"]
+    assert claim_result["traceability"]["evidence_ids"] == [evidence_id]
+    assert "structural_assessment_only" in claim_result["limitations"]
+    assert "لا يثبت صحة الادعاء" in claim_result["synthesis_statement"]
+
+    memory = client.get(
+        f"/api/workspaces/{workspace_id}/memory",
+        headers=headers,
+    )
+    assert memory.status_code == 200
+    assert memory.json()["evidence"][0]["source_section"] == "Results"
+    assert memory.json()["claims"][0]["evidence_ids"] == [evidence_id]

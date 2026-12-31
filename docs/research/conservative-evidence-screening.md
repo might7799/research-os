@@ -33,3 +33,16 @@ A future evidence appraisal workflow must capture these dimensions explicitly an
 ## Decision and synthesis vocabulary
 
 The decision and synthesis pipeline uses `supporting_relation_recorded` when one or more linked evidence records are labelled as supporting and no conflict is detected. This is deliberately a record of the entered relation labels, not a finding that evidence supports the claim scientifically. It does not establish source authenticity, source-content verification, study independence, methodological quality, risk of bias, or evidential sufficiency. A missing source reference remains a traceability defect and must be surfaced separately; it must never be interpreted as verified support.
+
+
+## Bibliographic source-verification status
+
+The source-verification status is intentionally conservative:
+
+- A match between an evidence record and the researcher's stored search history is indexing provenance only. It can support a `partially_verified` result, but it cannot by itself produce `verified`.
+- `verified` is reserved for a successful live Crossref DOI metadata lookup whose DOI and available bibliographic fields do not conflict with the evidence record.
+- A successful Crossref metadata comparison verifies bibliographic consistency against that provider record only. It does not authenticate the publisher's file, verify an excerpt or page, assess retraction status, or establish claim support.
+- Provider failures and unavailable checks are reported as not checked/partial rather than treated as proof that a source is invalid.
+- Retraction and correction status remain `not_checked` until a reliable provider is configured.
+
+The source-verification label must never be interpreted as scientific validation of the source's findings or of a linked claim.

@@ -195,7 +195,7 @@ def create_external_task(owner_id: int, agent_id: str,
     return _task_dict(row)
 
 
-def claim_external_task(agent: dict, lease_seconds: int = LEASE_SECONDS) -> dict | None:
+def claim_external_task(agent: dict, lease_seconds: int = LEASE_SECONDS,\n                        task_id: str | None = None) -> dict | None:
     allowed_types = _allowed_task_types(agent)
     if not allowed_types:
         return None

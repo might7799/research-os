@@ -162,10 +162,11 @@ def _extract_text(mime_type: str, data: bytes) -> dict:
     return {"text": extracted, "method": method, "characters": len(extracted), "truncated": truncated, "page_spans": page_spans}
 
 
-def _page_for_offset(page_spans: list[dict], offset: int) -> int | None:
-    """Map a text offset to the PDF page whose extracted content contains it."""
+def _page_for_offset(page_spans: list[dict], offset: int, length: int = 1) -> int | None:
+    """Map a complete exact-match range to one PDF page; cross-page matches have no single page."""
+    match_end = offset + length
     for span in page_spans:
-        if span["start"] <= offset < span["end"]:
+        if span["start"] <= offset and match_end <= span["end"]:
             return int(span["page"])
     return None
 
@@ -374,7 +375,7 @@ def create_attachments_router(get_current_user):
 
         page = None
         if attachment["mime_type"] == "application/pdf" and result["status"] == "exact_match" and result["exact_offsets"]:
-            page = _page_for_offset(extracted.get("page_spans", []), result["exact_offsets"][0])
+            page = _page_for_offset(extracted.get("page_spans", []), result["exact_offsets"][0], len(evidence["excerpt"]))
 
         with get_connection() as conn:
             audit_id = insert_and_get_id(

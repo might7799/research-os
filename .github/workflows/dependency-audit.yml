@@ -1,0 +1,56 @@
+name: Frontend dependency audit
+
+on:
+  pull_request:
+    paths:
+      - "frontend/package.json"
+      - "frontend/package-lock.json"
+      - "scripts/summarize_npm_audit.mjs"
+      - "scripts/test_summarize_npm_audit.mjs"
+      - ".github/workflows/dependency-audit.yml"
+  push:
+    branches: [main]
+    paths:
+      - "frontend/package.json"
+      - "frontend/package-lock.json"
+      - "scripts/summarize_npm_audit.mjs"
+      - "scripts/test_summarize_npm_audit.mjs"
+      - ".github/workflows/dependency-audit.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  npm-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Test audit report formatting and security gates
+        run: node --test scripts/test_summarize_npm_audit.mjs
+
+      - name: Install locked dependencies without lifecycle scripts
+        working-directory: frontend
+        run: npm ci --ignore-scripts --no-audit
+
+      - name: Audit all dependencies
+        working-directory: frontend
+        run: npm audit --json > "$RUNNER_TEMP/npm-audit-all.json" || true
+
+      - name: Audit production dependencies
+        working-directory: frontend
+        run: npm audit --omit=dev --json > "$RUNNER_TEMP/npm-audit-production.json" || true
+
+      - name: Summarize direct and transitive advisories
+        run: |
+          node scripts/summarize_npm_audit.mjs \
+            "$RUNNER_TEMP/npm-audit-all.json" \
+            "$RUNNER_TEMP/npm-audit-production.json"

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import AttachmentPicker from './AttachmentPicker';
 import ExternalAgents from './ExternalAgents';
 import { calculateInterRaterAgreement, evaluationRecordKey, mergeEvaluationRecords, parseEvaluationJsonl } from './evaluationAgreement';
+import { currentClaimStorageKey, activeWorkspaceStorageKey, restoreCurrentClaim } from './claimWorkspace';
 
 const API_ROOT = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
 
@@ -41,6 +42,8 @@ export default function App() {
   const [claimForm, setClaimForm] = useState(null);
   const [evidenceForm, setEvidenceForm] = useState(null);
   const [currentClaim, setCurrentClaim] = useState(null);
+  const [workspaces, setWorkspaces] = useState([]);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState(null);
   const [evidenceLoading, setEvidenceLoading] = useState(false);
   const [aiMessages, setAiMessages] = useState([]);
   const [aiSessions, setAiSessions] = useState([]);
@@ -205,6 +208,85 @@ export default function App() {
     }
   }, [session?.token]);
 
+  useEffect(() => {
+    if (!session?.token || !session?.user?.id) {
+      setWorkspaces([]);
+      setActiveWorkspaceId(null);
+      setCurrentClaim(null);
+      return;
+    }
+
+    setWorkspaces([]);
+    setActiveWorkspaceId(null);
+    setCurrentClaim(null);
+    let cancelled = false;
+    const loadWorkspaces = async () => {
+      try {
+        const response = await fetch(`${API_ROOT}/workspaces`, {
+          headers: { Authorization: `Bearer ${session.token}` },
+        });
+        let available = await readApiResponse(response);
+        if (!response.ok) throw new Error(available.detail || 'تعذر تحميل مساحات العمل');
+
+        if (!available.length) {
+          const createdResponse = await fetch(`${API_ROOT}/workspaces`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              title: 'مساحة البحث الرئيسية',
+              research_question: 'مساحة البحث العلمي الشخصية',
+            }),
+          });
+          const created = await readApiResponse(createdResponse);
+          if (!createdResponse.ok) throw new Error(created.detail || 'تعذر إنشاء مساحة البحث الرئيسية');
+          available = [created];
+        }
+
+        if (cancelled) return;
+        const key = activeWorkspaceStorageKey(session.user.id);
+        const savedId = localStorage.getItem(key);
+        const selected = available.find((item) => String(item.id) === savedId) || available[0];
+        localStorage.setItem(key, String(selected.id));
+        setWorkspaces(available);
+        setActiveWorkspaceId(Number(selected.id));
+      } catch (err) {
+        if (!cancelled) setError(err.message || 'تعذر تحميل مساحة البحث');
+      }
+    };
+
+    loadWorkspaces();
+    return () => { cancelled = true; };
+  }, [session?.token, session?.user?.id]);
+
+  useEffect(() => {
+    if (!session?.token || !session?.user?.id || !activeWorkspaceId) {
+      setCurrentClaim(null);
+      return;
+    }
+
+    localStorage.setItem(activeWorkspaceStorageKey(session.user.id), String(activeWorkspaceId));
+    setCurrentClaim(null);
+    let cancelled = false;
+    restoreCurrentClaim({
+      userId: session.user.id,
+      workspaceId: activeWorkspaceId,
+      token: session.token,
+      apiRoot: API_ROOT,
+      storage: localStorage,
+      fetchImpl: fetch,
+      parseResponse: readApiResponse,
+    }).then((claim) => {
+      if (!cancelled) setCurrentClaim(claim);
+    }).catch((err) => {
+      if (!cancelled) {
+        setCurrentClaim(null);
+        setError(err.message || 'تعذر استعادة الادعاء الحالي');
+      }
+    });
+
+    return () => { cancelled = true; };
+  }, [session?.token, session?.user?.id, activeWorkspaceId]);
+
   const submitAuth = async (event) => {
     event.preventDefault();
     setAuthLoading(true);
@@ -272,6 +354,8 @@ export default function App() {
 
   const logout = () => {
     localStorage.removeItem('research-os-session');
+    setWorkspaces([]);
+    setActiveWorkspaceId(null);
     setSession(null);
     setResults([]);
     setHistory([]);
@@ -294,13 +378,15 @@ export default function App() {
     setEvidenceLoading(true);
     setError('');
     try {
+      if (!activeWorkspaceId) throw new Error('لم يتم تحديد مساحة عمل نشطة. أعد تحميل الصفحة ثم حاول مجدداً.');
       const response = await fetch(`${API_ROOT}/claims`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ claim_text: claimForm.claim_text, status: 'draft' }),
+        body: JSON.stringify({ claim_text: claimForm.claim_text, status: 'draft', workspace_id: Number(activeWorkspaceId) }),
       });
       const data = await readApiResponse(response);
       if (!response.ok) throw new Error(data.detail || 'Failed to create claim');
+      localStorage.setItem(currentClaimStorageKey(session.user.id, activeWorkspaceId), String(data.id));
       setCurrentClaim(data);
       setClaimForm(null);
       setEvidenceForm({ claimId: data.id, source: claimForm.source, excerpt: '', evidence_type: 'abstract', relation: 'uncertain', confidence: '' });
@@ -337,6 +423,7 @@ export default function App() {
         headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           source_id: source.source_id || null,
+          workspace_id: Number(activeWorkspaceId),
           source_title: source.title,
           authors: source.authors || [],
           year: source.year || null,
@@ -356,8 +443,9 @@ export default function App() {
         headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ evidence_id: evidence.id }),
       });
-      const claim = await linkResponse.json();
+      const claim = await readApiResponse(linkResponse);
       if (!linkResponse.ok) throw new Error(claim.detail || 'Failed to link evidence');
+      localStorage.setItem(currentClaimStorageKey(session.user.id, activeWorkspaceId), String(claim.id));
       setCurrentClaim(claim);
       setEvidenceForm(null);
     } catch (err) {
@@ -569,6 +657,7 @@ export default function App() {
           <div>
             <p className="eyebrow">مساحة البحث العلمي</p>
             <h1>{activeView === 'search' ? 'ابحث واكتشف' : activeView === 'history' ? 'سجل أبحاثي' : activeView === 'ai' ? 'المساعد البحثي' : activeView === 'evaluation' ? 'مختبر التقييم العلمي' : activeView === 'external-agents' ? 'الوكلاء الخارجيون' : 'الادعاءات والأدلة'}</h1>
+            {workspaces.length > 0 && <label className="workspace-switcher">مساحة العمل النشطة <select value={activeWorkspaceId || ''} onChange={(event) => setActiveWorkspaceId(Number(event.target.value))}>{workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.title}</option>)}</select></label>}
           </div>
           {activeView === 'search' && <button className="primary" onClick={exportCsv} disabled={!results.length}>تصدير النتائج</button>}
         </header>

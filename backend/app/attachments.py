@@ -98,6 +98,7 @@ EXTRACTION_CHUNK_CHARS = 4_500
 
 
 def _extract_text(mime_type: str, data: bytes) -> dict:
+    page_spans = []
     if mime_type == "text/plain":
         extracted = data.decode("utf-8-sig")
         method = "utf8"
@@ -126,11 +127,18 @@ def _extract_text(mime_type: str, data: bytes) -> dict:
             if len(reader.pages) > MAX_PDF_PAGES:
                 raise HTTPException(status_code=413, detail="PDF exceeds the 100-page extraction limit")
             page_text = []
+            cursor = 0
             for page_number, page in enumerate(reader.pages, start=1):
                 text = (page.extract_text() or "").strip()
                 if text:
-                    page_text.append(f"[صفحة {page_number}]\n{text}")
-            extracted = "\n\n".join(page_text)
+                    separator = "\n\n" if page_text else ""
+                    start = cursor + len(separator)
+                    end = start + len(text)
+                    page_text.append(separator + text)
+                    page_spans.append({"page": page_number, "start": start, "end": end})
+                    cursor = end
+            # Page numbers are metadata, not source content; never inject synthetic labels.
+            extracted = "".join(page_text)
         except HTTPException:
             raise
         except Exception as exc:
@@ -144,10 +152,23 @@ def _extract_text(mime_type: str, data: bytes) -> dict:
         raise HTTPException(status_code=422, detail="No selectable text was found; scanned PDFs and image OCR are not supported")
     if len(extracted) > MAX_EXTRACTED_CHARS:
         extracted = extracted[:MAX_EXTRACTED_CHARS]
+        page_spans = [
+            {**span, "end": min(span["end"], MAX_EXTRACTED_CHARS)}
+            for span in page_spans if span["start"] < MAX_EXTRACTED_CHARS
+        ]
         truncated = True
     else:
         truncated = False
-    return {"text": extracted, "method": method, "characters": len(extracted), "truncated": truncated}
+    return {"text": extracted, "method": method, "characters": len(extracted), "truncated": truncated, "page_spans": page_spans}
+
+
+def _page_for_offset(page_spans: list[dict], offset: int, length: int = 1) -> int | None:
+    """Map a complete exact-match range to one PDF page; cross-page matches have no single page."""
+    match_end = offset + length
+    for span in page_spans:
+        if span["start"] <= offset and match_end <= span["end"]:
+            return int(span["page"])
+    return None
 
 
 def ensure_sqlite_attachment_schema() -> None:
@@ -344,18 +365,17 @@ def create_attachments_router(get_current_user):
 
         extracted = _extract_text(attachment["mime_type"], bytes(attachment["content"]))
         result = verify_excerpt_against_source(evidence["excerpt"], extracted["text"])
-        if extracted["truncated"] and result["status"] == "not_found":
+        if extracted["truncated"]:
+            observed_status = result["status"]
             result.update({
                 "status": "not_verifiable",
                 "reason": "source_text_truncated",
+                "observed_status": observed_status,
             })
 
         page = None
         if attachment["mime_type"] == "application/pdf" and result["status"] == "exact_match" and result["exact_offsets"]:
-            offset = result["exact_offsets"][0]
-            markers = list(re.finditer(r"\[صفحة (\d+)\]", extracted["text"][:offset]))
-            if markers:
-                page = int(markers[-1].group(1))
+            page = _page_for_offset(extracted.get("page_spans", []), result["exact_offsets"][0], len(evidence["excerpt"]))
 
         with get_connection() as conn:
             audit_id = insert_and_get_id(
@@ -387,7 +407,7 @@ def create_attachments_router(get_current_user):
             "source_attachment_sha256": attachment["sha256"],
             "source_text_truncated": extracted["truncated"],
             "page": page,
-            "page_status": "derived_from_pdf_text_marker" if page is not None else "not_verified",
+            "page_status": "derived_from_pdf_text_span" if page is not None else "not_verified",
             "verification_id": audit_id,
             "verified_at": str(audit["created_at"]) if audit else None,
             "persisted": True,

@@ -320,3 +320,133 @@ def test_evidence_excerpt_verification_rejects_unrelated_or_other_users_files():
         f"/api/attachments/{general.json()['id']}/verify-excerpt",
         headers=owner_headers,
     ).status_code == 404
+
+
+def test_pdf_synthetic_page_label_cannot_be_verified_as_a_source_quote(monkeypatch):
+    class FakePage:
+        def __init__(self, text):
+            self._text = text
+        def extract_text(self):
+            return self._text
+    class FakeReader:
+        is_encrypted = False
+        def __init__(self, stream, strict=True):
+            self.pages = [FakePage("First page contains ordinary source text."), FakePage("Second page contains a different passage.")]
+    monkeypatch.setattr(attachments_module, "PdfReader", FakeReader)
+    headers = _headers()
+    evidence = client.post("/api/evidence", headers=headers, json={
+        "source_title": "PDF page-label regression fixture", "url": "https://example.org/pdf-page-label-fixture",
+        "excerpt": "[صفحة 2]", "evidence_type": "full_text", "relation": "uncertain",
+    })
+    assert evidence.status_code == 201
+    uploaded = client.post(
+        f"/api/attachments?scope_type=evidence&scope_id={evidence.json()['id']}",
+        headers={**headers, "x-file-name": "page-label-fixture.pdf"}, content=b"%PDF-1.4 fake fixture",
+    )
+    assert uploaded.status_code == 201
+    result = client.post(f"/api/attachments/{uploaded.json()['id']}/verify-excerpt", headers=headers)
+    assert result.status_code == 200
+    assert result.json()["verification"]["status"] == "not_found"
+    assert result.json()["verification"]["occurrence_count"] == 0
+    assert result.json()["page"] is None
+
+
+def test_pdf_page_mapping_uses_extracted_text_spans_not_page_marker_text(monkeypatch):
+    class FakePage:
+        def __init__(self, text):
+            self._text = text
+        def extract_text(self):
+            return self._text
+    class FakeReader:
+        is_encrypted = False
+        def __init__(self, stream, strict=True):
+            self.pages = [FakePage("Alpha passage with a spoofed [صفحة 99] marker."), FakePage("Beta passage on the second page.")]
+    monkeypatch.setattr(attachments_module, "PdfReader", FakeReader)
+    extracted = attachments_module._extract_text("application/pdf", b"%PDF-1.4 fake")
+    alpha_offset = extracted["text"].index("Alpha passage")
+    beta_offset = extracted["text"].index("Beta passage")
+    spoof_offset = extracted["text"].index("[صفحة 99]")
+    assert "[صفحة 1]" not in extracted["text"]
+    assert "[صفحة 2]" not in extracted["text"]
+    assert attachments_module._page_for_offset(extracted["page_spans"], alpha_offset, len("Alpha passage")) == 1
+    assert attachments_module._page_for_offset(extracted["page_spans"], beta_offset, len("Beta passage")) == 2
+    assert attachments_module._page_for_offset(extracted["page_spans"], spoof_offset, len("[صفحة 99]")) == 1
+
+    cross_page_text = "Last words on page one.\\n\\nFirst words on page two."
+    cross_page_offset = cross_page_text.index("page one.")
+    spans = [{"page": 1, "start": 0, "end": len("Last words on page one.")},
+             {"page": 2, "start": len("Last words on page one.") + 2, "end": len(cross_page_text)}]
+    assert attachments_module._page_for_offset(spans, cross_page_offset, len("page one.\\n\\nFirst")) is None
+
+
+def test_pdf_page_verification_reports_actual_page_from_text_span(monkeypatch):
+    class FakePage:
+        def __init__(self, text):
+            self._text = text
+        def extract_text(self):
+            return self._text
+    class FakeReader:
+        is_encrypted = False
+        def __init__(self, stream, strict=True):
+            self.pages = [FakePage("First page content."), FakePage("The quoted passage is on page two.")]
+    monkeypatch.setattr(attachments_module, "PdfReader", FakeReader)
+    headers = _headers()
+    evidence = client.post("/api/evidence", headers=headers, json={
+        "source_title": "PDF page span fixture", "url": "https://example.org/page-span",
+        "excerpt": "The quoted passage is on page two.", "evidence_type": "full_text", "relation": "uncertain",
+    })
+    assert evidence.status_code == 201
+    uploaded = client.post(
+        f"/api/attachments?scope_type=evidence&scope_id={evidence.json()['id']}",
+        headers={**headers, "x-file-name": "page-span.pdf"}, content=b"%PDF-1.4 fake fixture",
+    )
+    assert uploaded.status_code == 201
+    result = client.post(f"/api/attachments/{uploaded.json()['id']}/verify-excerpt", headers=headers)
+    assert result.status_code == 200
+    assert result.json()["verification"]["status"] == "exact_match"
+    assert result.json()["page"] == 2
+    assert result.json()["page_status"] == "derived_from_pdf_text_span"
+
+
+def test_pdf_page_spans_are_clipped_when_extracted_text_is_truncated(monkeypatch):
+    class FakePage:
+        def __init__(self, text):
+            self._text = text
+        def extract_text(self):
+            return self._text
+    class FakeReader:
+        is_encrypted = False
+        def __init__(self, stream, strict=True):
+            self.pages = [FakePage("First page has a long body."), FakePage("Second page body.")]
+    monkeypatch.setattr(attachments_module, "PdfReader", FakeReader)
+    monkeypatch.setattr(attachments_module, "MAX_EXTRACTED_CHARS", 24)
+    extracted = attachments_module._extract_text("application/pdf", b"%PDF-1.4 fake")
+    assert extracted["truncated"] is True
+    assert all(span["end"] <= 24 for span in extracted["page_spans"])
+    assert attachments_module._page_for_offset(extracted["page_spans"], 12) == 1
+    assert attachments_module._page_for_offset(extracted["page_spans"], 24) is None
+
+
+def test_truncated_source_match_is_not_reported_as_verified_or_unique(monkeypatch):
+    headers = _headers()
+    excerpt = "A quote in the retained prefix."
+    evidence = client.post("/api/evidence", headers=headers, json={
+        "source_title": "Truncated matching source", "url": "https://example.org/truncated-match",
+        "excerpt": excerpt, "evidence_type": "full_text", "relation": "uncertain",
+    })
+    assert evidence.status_code == 201
+    monkeypatch.setattr(attachments_module, "MAX_EXTRACTED_CHARS", 48)
+    source_text = excerpt + " Additional source text after the retained prefix."
+    uploaded = client.post(
+        f"/api/attachments?scope_type=evidence&scope_id={evidence.json()['id']}",
+        headers={**headers, "x-file-name": "truncated-match.txt"}, content=source_text.encode("utf-8"),
+    )
+    assert uploaded.status_code == 201
+    result = client.post(f"/api/attachments/{uploaded.json()['id']}/verify-excerpt", headers=headers)
+    assert result.status_code == 200
+    payload = result.json()
+    assert payload["verification"]["status"] == "not_verifiable"
+    assert payload["verification"]["reason"] == "source_text_truncated"
+    assert payload["verification"]["observed_status"] == "exact_match"
+    assert payload["verification"]["occurrence_count"] == 1
+    assert payload["page"] is None

@@ -254,7 +254,7 @@ def claim_external_task(agent: dict, lease_seconds: int = LEASE_SECONDS,
                    WHERE id = (
                        SELECT id FROM external_agent_tasks
                        WHERE external_agent_id = ? AND owner_user_id = ?
-                         AND task_type IN ({placeholders})
+                         AND task_type IN ({placeholders}){task_filter}
                          AND attempt_count < max_attempts
                          AND (status = 'queued'
                               OR (status = 'running' AND lease_expires_at < CURRENT_TIMESTAMP))

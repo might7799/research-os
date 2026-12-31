@@ -6,6 +6,7 @@ import sqlite3
 import subprocess
 import sys
 import uuid
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -2593,7 +2594,7 @@ def test_source_verification_is_deterministic_provenance_aware_and_non_mutating(
     assert before == after
     by_key = {item.source_key: item for item in verifications}
     shared = by_key["doi:10.1000/shared"]
-    assert shared.verification_status == "verified"
+    assert shared.verification_status == "partially_verified"
     assert shared.evidence_ids == [1, 2, 3]
     assert shared.claim_ids == [701]
     assert shared.traceability["source_ids"] == [
@@ -3395,12 +3396,31 @@ def test_evidence_source_locator_is_validated_persisted_and_visible_in_assessmen
         "source_page_start": 4, "source_page_end": 5, "source_section": "Methods",
         "source_paragraph": 2, "source_locator": "p4-p5:Methods:p2",
         "source_location_status": "available", "source_location_method": "manual",
-        "source_location_recorded_at": "2026-12-28T10:00:00Z", "workspace_id": workspace_id,
+        "workspace_id": workspace_id,
     })
     assert response.status_code == 201
     evidence = response.json()
     assert evidence["source_page_start"] == 4
     assert evidence["source_location_status"] == "available"
+    assert evidence["source_location_method"] == "manual"
+    recorded_at = datetime.fromisoformat(evidence["source_location_recorded_at"])
+    assert recorded_at.tzinfo is not None
+
+    forged_ai_method = client.post("/api/evidence", headers=headers, json={
+        "source_title": "Forged AI locator", "doi": "10.1000/forged-ai", "excerpt": "Passage",
+        "evidence_type": "full_text", "source_page_start": 2,
+        "source_location_status": "available", "source_location_method": "ai",
+        "workspace_id": workspace_id,
+    })
+    assert forged_ai_method.status_code == 422
+
+    forged_timestamp = client.post("/api/evidence", headers=headers, json={
+        "source_title": "Forged timestamp", "doi": "10.1000/forged-time", "excerpt": "Passage",
+        "evidence_type": "full_text", "source_page_start": 2,
+        "source_location_status": "available", "source_location_recorded_at": "1990-01-01T00:00:00Z",
+        "workspace_id": workspace_id,
+    })
+    assert forged_timestamp.status_code == 422
 
     claim = client.post("/api/claims", headers=headers, json={"claim_text": "Test claim", "workspace_id": workspace_id})
     assert client.post(f"/api/claims/{claim.json()['id']}/evidence", headers=headers, json={"evidence_id": evidence["id"]}).status_code == 200
@@ -3418,3 +3438,83 @@ def test_evidence_source_locator_is_validated_persisted_and_visible_in_assessmen
     })
     assert legacy.status_code == 201
     assert legacy.json()["source_location_status"] == "missing"
+
+
+def test_local_search_history_match_alone_never_marks_source_verified():
+    evidence = {
+        "id": 8801, "source_id": "https://openalex.org/W8801",
+        "source_title": "Indexed article title", "authors": ["A. Researcher"],
+        "year": 2025, "doi": None, "url": "https://openalex.org/W8801",
+        "excerpt": "A synthetic excerpt.", "evidence_type": "abstract",
+        "relation": "uncertain", "confidence": None,
+    }
+    input_data = CouncilInputContract.model_validate({
+        "workspace": {"id": 880, "research_question": "Check source provenance"},
+        "search_history": {"count": 1, "items": [{
+            "id": 881, "query": "indexed article title",
+            "results": json.dumps([{
+                "title": "Indexed article title", "source": "OpenAlex", "year": 2025,
+                "url": "https://openalex.org/W8801", "doi": None,
+                "source_id": "https://openalex.org/W8801",
+            }]),
+        }]},
+        "claims": [], "evidence": [evidence], "claim_relations": [], "critic": [],
+        "summary": {"search_count": 1, "claim_count": 0, "evidence_count": 1, "claim_relation_count": 0},
+    })
+    result = source_verifications_from_input(input_data)[0]
+    assert result.verification_status == "partially_verified"
+    assert any(check.name == "bibliographic_match" and check.status == "passed" for check in result.verification_checks)
+    assert any(check.name == "indexing_provenance" and check.status == "passed" for check in result.verification_checks)
+    assert not result.external_provenance
+
+
+def test_claim_critic_abstract_only_uses_supporting_evidence_types():
+    username, email = unique_identity("critic_supporting_types")
+    registered = client.post("/api/auth/register", json={"username": username, "email": email, "password": "StrongPass123!"})
+    assert registered.status_code == 201
+    headers = {"Authorization": f"Bearer {registered.json()['token']}"}
+    workspace = client.post("/api/workspaces", headers=headers, json={
+        "title": "Evidence type screening", "research_question": "Which evidence type supports the claim?",
+    })
+    assert workspace.status_code == 201
+    workspace_id = workspace.json()["id"]
+
+    def create_claim_with_evidence(claim_text, evidence_items):
+        claim = client.post("/api/claims", headers=headers, json={"claim_text": claim_text, "workspace_id": workspace_id})
+        assert claim.status_code == 201
+        claim_id = claim.json()["id"]
+        for index, (evidence_type, relation) in enumerate(evidence_items):
+            evidence = client.post("/api/evidence", headers=headers, json={
+                "source_id": f"test-source-{claim_id}-{index}",
+                "source_title": f"Source {claim_id}-{index}",
+                "excerpt": f"Passage {claim_id}-{index}",
+                "evidence_type": evidence_type, "relation": relation, "workspace_id": workspace_id,
+            })
+            assert evidence.status_code == 201
+            linked = client.post(f"/api/claims/{claim_id}/evidence", headers=headers, json={"evidence_id": evidence.json()["id"]})
+            assert linked.status_code == 200
+        response = client.get(f"/api/claims/{claim_id}/critic", headers=headers)
+        assert response.status_code == 200
+        return response.json()
+
+    abstract_only = create_claim_with_evidence("Abstract-only support", [("abstract", "supporting"), ("full_text", "uncertain")])
+    assert abstract_only["audit_status"] == "abstract_only"
+    assert abstract_only["supporting_abstract_count"] == 1
+    assert abstract_only["supporting_full_text_count"] == 0
+    assert any("الأدلة الداعمة المتاحة تعتمد على الملخصات فقط" in issue for issue in abstract_only["issues"])
+
+    full_text_support = create_claim_with_evidence("Full-text support", [("full_text", "supporting"), ("abstract", "uncertain")])
+    assert full_text_support["audit_status"] == "supporting_evidence_present"
+    assert full_text_support["supporting_full_text_count"] == 1
+    assert full_text_support["supporting_abstract_count"] == 0
+    assert not any("الأدلة الداعمة المتاحة تعتمد على الملخصات فقط" in issue for issue in full_text_support["issues"])
+
+    conflicting = create_claim_with_evidence("Conflict", [("full_text", "supporting"), ("abstract", "contradicting")])
+    assert conflicting["audit_status"] == "conflicting"
+    assert not any("الأدلة الداعمة المتاحة تعتمد على الملخصات فقط" in issue for issue in conflicting["issues"])
+
+    mixed_support = create_claim_with_evidence("Mixed support", [("abstract", "supporting"), ("full_text", "supporting")])
+    assert mixed_support["audit_status"] == "supporting_evidence_present"
+    assert mixed_support["supporting_abstract_count"] == 1
+    assert mixed_support["supporting_full_text_count"] == 1
+    assert not any("الأدلة الداعمة المتاحة تعتمد على الملخصات فقط" in issue for issue in mixed_support["issues"])

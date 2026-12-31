@@ -97,8 +97,9 @@ class ExternalAgentClient:
     def get_identity(self) -> dict[str, Any]:
         return self._request("GET", "/agents/me")
 
-    def claim_task(self) -> dict[str, Any] | None:
-        response = self._request("POST", "/tasks/claim", {})
+    def claim_task(self, task_id: str | None = None) -> dict[str, Any] | None:
+        payload = {"task_id": task_id} if task_id else {}
+        response = self._request("POST", "/tasks/claim", payload)
         task = response.get("task")
         if task is not None and not isinstance(task, dict):
             raise ExternalAgentClientError("API returned an invalid task payload")

@@ -36,7 +36,7 @@ record and compares it with locally extracted text from that user's attachment.
 It does not accept arbitrary source text from the request and does not send files
 outside the application. Each verification appends an audit row containing the verification outcome, method,
 source attachment fingerprint, extracted-text and excerpt fingerprints, occurrence
-count, exact offsets, optional extracted PDF page marker, truncation flag, and timestamp.
+count, exact offsets, verified PDF page number derived from source-text spans, truncation flag, and timestamp.
 For PDF files, page attribution is mapped from extraction-time character spans for
 each actual page. Synthetic page labels are never inserted into source text, so they
 cannot create false quotation matches. A page-like string that genuinely occurs in

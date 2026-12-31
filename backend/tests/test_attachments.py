@@ -368,9 +368,15 @@ def test_pdf_page_mapping_uses_extracted_text_spans_not_page_marker_text(monkeyp
     spoof_offset = extracted["text"].index("[صفحة 99]")
     assert "[صفحة 1]" not in extracted["text"]
     assert "[صفحة 2]" not in extracted["text"]
-    assert attachments_module._page_for_offset(extracted["page_spans"], alpha_offset) == 1
-    assert attachments_module._page_for_offset(extracted["page_spans"], beta_offset) == 2
-    assert attachments_module._page_for_offset(extracted["page_spans"], spoof_offset) == 1
+    assert attachments_module._page_for_offset(extracted["page_spans"], alpha_offset, len("Alpha passage")) == 1
+    assert attachments_module._page_for_offset(extracted["page_spans"], beta_offset, len("Beta passage")) == 2
+    assert attachments_module._page_for_offset(extracted["page_spans"], spoof_offset, len("[صفحة 99]")) == 1
+
+    cross_page_text = "Last words on page one.\\n\\nFirst words on page two."
+    cross_page_offset = cross_page_text.index("page one.")
+    spans = [{"page": 1, "start": 0, "end": len("Last words on page one.")},
+             {"page": 2, "start": len("Last words on page one.") + 2, "end": len(cross_page_text)}]
+    assert attachments_module._page_for_offset(spans, cross_page_offset, len("page one.\\n\\nFirst")) is None
 
 
 def test_pdf_page_verification_reports_actual_page_from_text_span(monkeypatch):

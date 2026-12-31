@@ -216,6 +216,9 @@ export default function App() {
       return;
     }
 
+    setWorkspaces([]);
+    setActiveWorkspaceId(null);
+    setCurrentClaim(null);
     let cancelled = false;
     const loadWorkspaces = async () => {
       try {
@@ -262,6 +265,7 @@ export default function App() {
     }
 
     localStorage.setItem(activeWorkspaceStorageKey(session.user.id), String(activeWorkspaceId));
+    setCurrentClaim(null);
     let cancelled = false;
     restoreCurrentClaim({
       userId: session.user.id,

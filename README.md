@@ -1,19 +1,39 @@
-# Research OS v1.4.0
+# Research OS v1.4.1
 
-نظام ويب عربي للبحث الأكاديمي يجمع نتائج البحث من OpenAlex وSemantic Scholar وCrossref، ثم يزيل التكرار ويعرض النتائج في واجهة بسيطة ومباشرة.
+منصة عربية لتنظيم البحث الأكاديمي وإدارة مساحات العمل والادعاءات والأدلة، مع أدوات لتتبع المصادر والتحقق النصي المحافظ من الاقتباسات. تعتمد المنصة على FastAPI وReact/Vite وPostgreSQL، وتستخدم SQLite للتطوير والاختبارات المعزولة.
 
-## المميزات
-- FastAPI كخادم API
-- بحث متوازٍ عبر عدة مصادر أكاديمية
-- إزالة التكرار تلقائيًا
-- واجهة عربية مبسطة
-- جاهز لـ Docker و Render
+## نطاق الوظائف الحالية
 
-## التشغيل محلي
+- البحث الأكاديمي عبر OpenAlex وSemantic Scholar وCrossref، مع توحيد النتائج وإزالة التكرار.
+- مساحات عمل بحثية، وسجل للادعاءات والأدلة والعلاقات بينها.
+- تسجيل بيانات المصدر والاقتباس وموضع الدليل عند توفره.
+- إرفاق ملفات بالأدلة واستخراج النص محلياً، ثم فحص ظهور الاقتباس داخل النص المستخرج.
+- محادثات مساعدة بحثية وأدوات تقييم علمي ذات قواعد وحدود موثقة.
+- بنية لمهام الوكلاء ومراجعاتهم وسجل الأحداث؛ تشغيل العامل يتطلب عملية منفصلة وإعداد مزود مناسب.
+
+## حدود علمية وتشغيلية مهمة
+
+- مطابقة الاقتباس تثبت ظهوره في النص المقدم أو المستخرج فقط؛ ولا تثبت أصالة المنشور أو صحة الصفحة والسياق أو أن المقطع يدعم الادعاء.
+- تصنيف علاقة الدليل بالادعاء لا يساوي إثبات صحة الادعاء.
+- فحص الادعاءات الحالي ليس مراجعة منهجية كاملة، ولا تقييماً شاملاً لمخاطر التحيز، ولا تحليلاً تلوياً.
+- تمريرات المراجعة ذات الأدوار المختلفة لا تُعد corroboration مستقلاً إذا استخدمت المزود والنموذج نفسيهما.
+- عامل الوكلاء عملية منفصلة (`python -m app.worker`). توثيق التشغيل الحالي يذكر أن بيئة Railway الإنتاجية لا تحتوي خدمة عامل مستقلة؛ لذلك لا تفترض أن المهام الموضوعة في قائمة الانتظار قد نُفذت، بل تحقق من وجود عامل نشط ونتيجة المهمة.
+- غرفة التعاون مع الوكلاء الخارجيين والتطوير الذاتي المستقل قدرات مستهدفة في خارطة «السهم»، وليستا ميزتين مكتملتين لمجرد وجود تصميم أو وثائق لهما.
+
+## البنية
+
+- Frontend: React وVite.
+- Backend: FastAPI.
+- Database: PostgreSQL في الإنتاج، وSQLite للتطوير والاختبارات المعزولة.
+- Container: Docker.
+- Android: Capacitor ضمن مسار التطبيق المحمول.
+- API documentation: `/docs` عند تشغيل الخادم.
+
+## التشغيل المحلي
+
 ```bash
-cp .env.example .env
 python3 -m venv .venv
-. .venv/bin/activate
+source .venv/bin/activate
 pip install -r backend/requirements.txt
 export APP_ENV=development
 export DATABASE_URL="sqlite:///$PWD/backend/data/research_os.db"
@@ -21,68 +41,88 @@ export JWT_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48)
 export PYTHONPATH="$PWD/backend"
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
-افتح المتصفح على:
-`http://127.0.0.1:8000`
 
-## تشغيل الواجهة الأمامية
+افتح `http://127.0.0.1:8000`، ووثائق API على `http://127.0.0.1:8000/docs`.
+
+## تشغيل الواجهة الأمامية منفصلة
+
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev -- --host 0.0.0.0 --port 5173
 ```
-افتح:
-`http://localhost:5173`
+
+افتح `http://localhost:5173`. راجع `frontend/vite.config.*` وإعداد `VITE_API_BASE_URL` قبل التشغيل المنفصل للتأكد من توجيه طلبات API إلى الخادم الصحيح.
 
 ## إعدادات البيئة
+
 ```env
 APP_ENV=development
-DATABASE_URL=sqlite:////workspaces/research-os/backend/data/research_os.db
+DATABASE_URL=sqlite:////absolute/path/to/research-os/backend/data/research_os.db
 JWT_SECRET=<generate-a-random-key-of-at-least-32-bytes>
 JWT_ALGORITHM=HS256
 ```
-يُستخدم SQLite للتطوير والاختبارات المعزولة فقط. في الإنتاج، اضبط `APP_ENV=production` ووفّر `DATABASE_URL` لـ PostgreSQL و`JWT_SECRET` قويًا من متغيرات بيئة المنصة. يتوقف التطبيق عند غياب الإعدادات أو فشل الاتصال، في الإنتاج، ينفّذ التطبيق فحصاً تمهيدياً غير هدّام لمخطط PostgreSQL عند بدء التشغيل افتراضياً (`RESEARCH_OS_AUTO_MIGRATE_POSTGRES=1` أو عدم ضبط المتغير). ينشئ الجداول والفهارس الناقصة فقط، ويوقف العملية إذا اكتشف مخططاً قائماً غير مكتمل أو جداول Research OS في مخطط آخر. لتعطيل هذا الفحص اضبط `RESEARCH_OS_AUTO_MIGRATE_POSTGRES=0` بعد التأكد من أن المخطط مكتمل.
 
-لـ PostgreSQL استخدم قيمة مثل:
-```env
-DATABASE_URL=postgresql://user:password@host:5432/dbname
-```
-طبّق ملفات `backend/migrations/` يدويًا بعد مراجعتها، ولا تستخدم بيانات اتصال الإنتاج في الاختبارات.
-
-## التحقق السريع
-```bash
-pytest backend/tests -q
-```
-تُشغّل الاختبارات على قاعدة SQLite مؤقتة منفصلة، ولا تستخدم قاعدة التطبيق المحلية أو الإنتاجية.
-
-## تشغيل Docker
-```bash
-docker build -t research-os .
-docker run -p 8000:3000 research-os
-```
-
-## النشر على Render
-- ارفع المشروع إلى GitHub
-- أنشئ Web Service جديد
-- استخدم Dockerfile الموجود
-- ثم قم بربطه بالنشر التلقائي أو التشغيل اليدوي
-
-## نقاط النهاية
-- `GET /` — الصفحة الرئيسية
-- `GET /api/health` — فحص الخدمة
-- `GET /api/search?q=AI` — البحث الأكاديمي
+لا تضع أسرار الإنتاج في ملفات المستودع أو في الواجهة الأمامية. في الإنتاج استخدم متغيرات بيئة المنصة، ووفّر `DATABASE_URL` لـ PostgreSQL و`JWT_SECRET` قوياً.
 
 ## PostgreSQL production schema bootstrap
 
-The production API runs a non-destructive PostgreSQL bootstrap on startup.
-It can be disabled by setting `RESEARCH_OS_AUTO_MIGRATE_POSTGRES=0` on the
-API service.
+تُنفّذ واجهة API عند بدء التشغيل تهيئة PostgreSQL غير هدّامة افتراضياً (`RESEARCH_OS_AUTO_MIGRATE_POSTGRES=1` أو عند عدم ضبط المتغير). تنشئ التهيئة الجداول والفهارس الناقصة في المخطط النشط، وتضيف فقط مجموعة أعمدة محددة صراحةً ذات قيم افتراضية آمنة إلى بعض الجداول القديمة.
 
-The bootstrap creates only missing Research OS tables in the active PostgreSQL
-schema. It does not drop, truncate, rename, or alter existing tables. It stops
-before issuing DDL if a required existing table is incomplete or if Research OS
-tables are found in another user schema. After creation it verifies all columns
-required by application startup. Remove the opt-in variable after a successful
-bootstrap if you do not want the check to run at subsequent startups.
+لا تحذف التهيئة الجداول أو تفرغها أو تعيد تسميتها. تتحقق من الأعمدة المطلوبة غير الإضافية قبل تنفيذ تغييرات المخطط، وتتوقف عند اكتشاف جدول قائم غير مكتمل أو جداول Research OS في مخطط آخر. بعد ذلك تتحقق من الاتصال وتنفذ استعلامات المخطط التي يحتاجها بدء التطبيق؛ وهذا ليس تدقيقاً شاملاً لسلامة المخطط.
 
-Never recreate the PostgreSQL service or its persistent volume to resolve a
-missing-table error.
+يمكن تعطيل التهيئة عبر `RESEARCH_OS_AUTO_MIGRATE_POSTGRES=0` فقط بعد التحقق المستقل من اكتمال مخطط الإنتاج. لا تطبق ملفات `backend/migrations/` يدوياً على قاعدة الإنتاج كخطوة تشغيل اعتيادية؛ استخدمها فقط عند تنفيذ تغيير مخطط موثق ومراجع وفي بيئة مناسبة. لا تستخدم بيانات اتصال الإنتاج في الاختبارات، ولا تحذف خدمة PostgreSQL أو وحدة التخزين الدائمة لمعالجة أخطاء المخطط.
+
+## الاختبارات
+
+اختبارات Backend وFrontend والبناء:
+
+```bash
+export APP_ENV=development
+export DATABASE_URL="sqlite:////tmp/research-os-tests.db"
+export JWT_SECRET="ci-only-secret-key-at-least-32-bytes-long"
+export PYTHONPATH="$PWD/backend"
+pytest backend/tests -q
+cd frontend && npm ci && npm test && npm run build
+```
+
+اختبارات PostgreSQL التكاملية تتطلب قاعدة اختبار مستقلة، مع `RESEARCH_OS_TEST_POSTGRES=1`. لا توجه الاختبارات مطلقاً إلى قاعدة الإنتاج. يستخدم CI خدمة PostgreSQL مؤقتة للاختبارات المحددة.
+
+## Docker
+
+```bash
+docker build -t research-os .
+docker run --rm -p 8000:3000 research-os
+```
+
+تُبنى الواجهة الأمامية داخل الصورة ويخدمها FastAPI. يستخدم الحاوي المنفذ `PORT`، وقيمته الافتراضية داخل Docker هي `3000`.
+
+## الاستضافة
+
+Railway هو مسار الاستضافة المعتمد للمشروع. يعتمد البناء على `Dockerfile`، ويجب أن يمر أي تغيير على إعدادات الخدمة أو متغيرات البيئة أو قاعدة الإنتاج بمراجعة مستقلة. وجود إعداد نشر أو نجاح CI لا يثبت أن الإصدار منشور أو يعمل حالياً.
+
+يحتوي المستودع أيضاً على `render.yaml` كإعداد نشر بديل؛ لا تستخدم أكثر من بيئة إنتاج دون قرار تشغيلي موثق.
+
+## نقاط نهاية أساسية
+
+- `GET /` — واجهة التطبيق.
+- `GET /api/health` — فحص صحة الخدمة.
+- `GET /api/search?q=AI` — البحث الأكاديمي.
+
+## خارطة العمل
+
+خارطة التطوير الرسمية هي **السهم (SAHM)**. توثق مراحل تطوير مختبر البحث، وموثوقية الأدلة، والتعاون الداخلي والخارجي بين الوكلاء، والتطوير الذاتي الآمن، والتكاملات، والحوكمة. راجع وثيقة الخارطة وملف ربط المراحل بالكود والاختبارات قبل اعتبار أي قدرة مستقبلية مكتملة.
+
+- خارطة السهم: [وثيقة التنفيذ](https://github.com/might7799/research-os/blob/docs/execution-roadmap-2026-12-29/docs/roadmap/research-os-execution-roadmap-2026-12-29.md) (ضمن طلب الدمج التوثيقي #76).
+- وثائق الأدلة والاقتباسات: `docs/research/`.
+- معمارية الوكلاء والتعاون: `docs/architecture/`.
+- التقييم العلمي: `docs/evaluation/`.
+- التشغيل والصيانة: `docs/operations/`.
+
+## المساهمة والتغيير الآمن
+
+- نفّذ التغييرات في فرع مستقل وافتح Pull Request.
+- أرفق اختبارات مناسبة ونتائجها وحدودها.
+- لا تدمج أو تنشر اعتماداً على نجاح البناء وحده.
+- لا تعدّل قاعدة الإنتاج أو أسرارها أو إعدادات الاستضافة دون مراجعة وتفويض مناسب.
+- لا تدّعِ صحة علمية أو استقلالاً بين الوكلاء دون تقييم يثبت ذلك.

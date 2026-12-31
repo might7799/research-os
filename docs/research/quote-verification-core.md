@@ -13,7 +13,9 @@ source text. It reports one of:
 
 It records SHA-256 fingerprints for the supplied source text and quotation.
 Offsets are returned only for literal matches. Multiple occurrences are surfaced
-rather than silently selecting one.
+rather than silently selecting one. If extraction is truncated, the endpoint reports
+`not_verifiable` even when a match was observed in the retained prefix, because the
+unseen remainder could contain additional occurrences.
 
 ## What it does not prove
 
@@ -35,6 +37,12 @@ It does not accept arbitrary source text from the request and does not send file
 outside the application. Each verification appends an audit row containing the verification outcome, method,
 source attachment fingerprint, extracted-text and excerpt fingerprints, occurrence
 count, exact offsets, optional extracted PDF page marker, truncation flag, and timestamp.
+For PDF files, page attribution is mapped from extraction-time character spans for
+each actual page. Synthetic page labels are never inserted into source text, so they
+cannot create false quotation matches. A page-like string that genuinely occurs in
+the PDF remains source content. Truncated extraction never receives a verified
+quotation status or a page attribution.
+
 The audit history is available through the authenticated
 `GET /api/attachments/{attachment_id}/verification-history` endpoint. The evidence
 status itself is not changed. The evidence attachment UI exposes the verification
